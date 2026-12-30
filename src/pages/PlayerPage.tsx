@@ -212,30 +212,38 @@ export function PlayerPage() {
   const [subRetryNonce, setSubRetryNonce] = useState(0);
   const [activeSubIdx, setActiveSubIdx] = useState<number>(-1);
   const [subOffsetSec, setSubOffsetSec] = useState<number>(0);
-  const crispEnhancer = state?.settings.crispEnhancer ?? true;
-  const [sharpMode, setSharpMode] = useState<'off' | 'og' | 'ultra'>(() => {
-    try {
-      const saved = localStorage.getItem('airbluem_sharp_mode_v1');
-      if (saved === 'off' || saved === 'og' || saved === 'ultra') return saved;
-    } catch {
-      // ignore
-    }
-    return (state?.settings.crispEnhancer ?? true) ? 'og' : 'off';
-  });
   const [realVideoSize, setRealVideoSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [realBitrateMbps, setRealBitrateMbps] = useState<number>(0);
+  const [showMoreQuality, setShowMoreQuality] = useState(false);
+  const autoUpgradedStreamRef = useRef<string>('');
   const [skipSegments, setSkipSegments] = useState<SkipSegment[]>([]);
 
-  const selectSharpMode = (next: 'off' | 'og' | 'ultra') => {
-    setSharpMode(next);
+  // Silent hardware + network auto-detection (zero manual toggles needed on TV, Phone, or Web!)
+  const isLowEndDevice = useMemo(() => {
     try {
-      localStorage.setItem('airbluem_sharp_mode_v1', next);
+      const mem = (navigator as unknown as { deviceMemory?: number }).deviceMemory;
+      const cores = navigator.hardwareConcurrency || 8;
+      const ua = navigator.userAgent || '';
+      const isTv = /Android TV|SmartTV|SMART-TV|Tizen|Web0S|FireTV|AFT|BRAVIA|MiTV|Leanback|CrKey/i.test(ua);
+      const effType = (navigator as unknown as { connection?: { effectiveType?: string } }).connection?.effectiveType || '';
+      const slowNet = /^(slow-2g|2g|3g)$/i.test(effType);
+      return Boolean((mem && mem <= 2) || cores <= 4 || isTv || slowNet);
     } catch {
-      // ignore
+      return false;
     }
-    void updateSettings({ crispEnhancer: next !== 'off' });
-    showOsd(next === 'ultra' ? 'Sharpness: Ultra Sharp' : next === 'og' ? 'Sharpness: OG Crisp' : 'Sharpness: Off');
-  };
+  }, []);
+
+  // Automatically pick crispest universal GPU clarity class based on real decoded resolution + bitrate
+  const autoSharpClass = useMemo(() => {
+    const claimsHd = /1080p|2160p|4k/i.test(`${activeStream?.quality || ''} ${activeStream?.source || ''}`);
+    const isBlurryOrFake =
+      (realVideoSize.h > 0 && realVideoSize.h < 580) ||
+      (claimsHd && realBitrateMbps > 0 && realBitrateMbps < 1.35);
+    if (isBlurryOrFake) return 'sharp-ultra';
+    if (realVideoSize.h >= 580 && realVideoSize.h < 980) return 'sharp-og';
+    if (isLowEndDevice) return 'sharp-og';
+    return 'sharp-cinema';
+  }, [realVideoSize.h, realBitrateMbps, activeStream?.quality, activeStream?.source, isLowEndDevice]);
 
   const [audioTracks, setAudioTracks] = useState<Array<{ index: number; codec: string; lang: string; title: string }>>([]);
   const [audioProbeStatus, setAudioProbeStatus] = useState<'idle' | 'scanning' | 'done' | 'error'>('idle');
@@ -1481,6 +1489,98 @@ export function PlayerPage() {
     }
   };
 
+  // Automatic fake-1080p / blurry stream self-upgrade (runs silently, max once per title/mirror)
+  useEffect(() => {
+    if (!playing || !activeStream?.url || realVideoSize.h <= 0) return;
+    const claimsHd = /1080p|2160p|4k/i.test(`${activeStream.quality || ''} ${activeStream.source || ''}`);
+    const isBlurry = realVideoSize.h < 580 || (claimsHd && realBitrateMbps > 0 && realBitrateMbps < 1.15);
+    if (!isBlurry) return;
+    if (autoUpgradedStreamRef.current === activeStream.url) return;
+    const sharper = allStreams.find(
+      (s) =>
+        s.url !== activeStream.url &&
+        !failedUrlsRef.current.has(s.url) &&
+        /\b(web[\s._-]*dl|blu[\s._-]*ray|remux|1080p|2160p|4k)\b/i.test(`${s.quality || ''} ${s.source || ''} ${s.description || ''}`) &&
+        !/\b(cam|hdcam|hdts|telesync|scr|yify|yts)\b/i.test(`${s.source || ''} ${s.description || ''}`),
+    );
+    if (!sharper) return;
+    autoUpgradedStreamRef.current = sharper.url;
+    switchToStream(sharper, 'Auto-upgraded to sharper mirror');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, realVideoSize.h, realBitrateMbps, activeStream?.url, allStreams.length]);
+
+  // Unified YouTube / Netflix-style Quality Choices (merges HLS levels + distinct mirror resolutions!)
+  const qualityChoices = useMemo(() => {
+    const parseLabel = (raw?: string): { key: string; rank: number; label: string; badge: string } | null => {
+      const s = String(raw || '').toLowerCase();
+      if (/2160p|4k|uhd/.test(s)) return { key: '2160p', rank: 2160, label: '2160p', badge: '4K' };
+      if (/1080p|fhd/.test(s)) return { key: '1080p', rank: 1080, label: '1080p', badge: 'FHD' };
+      if (/720p|\bhd\b/.test(s)) return { key: '720p', rank: 720, label: '720p', badge: 'HD' };
+      if (/480p|\bsd\b/.test(s)) return { key: '480p', rank: 480, label: '480p', badge: 'SD' };
+      if (/360p/.test(s)) return { key: '360p', rank: 360, label: '360p', badge: 'Lite' };
+      return null;
+    };
+
+    const items: Array<{
+      id: string;
+      label: string;
+      badge: string;
+      rank: number;
+      active: boolean;
+      kind: 'auto' | 'hls' | 'mirror';
+      hlsIndex?: number;
+      stream?: StreamSource;
+    }> = [];
+
+    if (hlsLevels.length > 1) {
+      items.push({ id: 'auto', label: 'Auto (Recommended)', badge: 'OG', rank: 9999, active: activeLevel === -1, kind: 'auto' });
+      const seenHls = new Set<string>();
+      for (const lvl of hlsLevels) {
+        const meta = parseLabel(lvl.label) || { key: lvl.label, rank: parseInt(lvl.label, 10) || 500, label: lvl.label, badge: '' };
+        if (seenHls.has(meta.key)) continue;
+        seenHls.add(meta.key);
+        items.push({
+          id: `hls_${lvl.index}`,
+          label: meta.label,
+          badge: meta.badge,
+          rank: meta.rank,
+          active: activeLevel === lvl.index,
+          kind: 'hls',
+          hlsIndex: lvl.index,
+        });
+      }
+      return items.sort((a, b) => b.rank - a.rank);
+    }
+
+    const bestByKey = new Map<string, { meta: { key: string; rank: number; label: string; badge: string }; stream: StreamSource }>();
+    for (const s of allStreams) {
+      const meta = parseLabel(`${s.quality || ''} ${s.source || ''}`);
+      if (!meta) continue;
+      if (!bestByKey.has(meta.key)) bestByKey.set(meta.key, { meta, stream: s });
+    }
+    items.push({
+      id: 'auto',
+      label: 'Auto (Best Clarity)',
+      badge: 'OG',
+      rank: 9999,
+      active: activeStream ? allStreams[0]?.url === activeStream.url : true,
+      kind: 'auto',
+      stream: allStreams[0],
+    });
+    for (const { meta, stream } of bestByKey.values()) {
+      items.push({
+        id: `m_${meta.key}`,
+        label: meta.label,
+        badge: meta.badge,
+        rank: meta.rank,
+        active: activeStream?.url === stream.url,
+        kind: 'mirror',
+        stream,
+      });
+    }
+    return items.sort((a, b) => b.rank - a.rank);
+  }, [hlsLevels, activeLevel, allStreams, activeStream]);
+
   if (!item) {
     return <Navigate to="/home" replace />;
   }
@@ -1678,20 +1778,9 @@ export function PlayerPage() {
           font-family: 'Outfit', sans-serif;
         }
       `}</style>
-      {/* Zero-CPU Hardware-Accelerated Unsharp Clarity Kernels (sum = 1.00, zero brightness shift) */}
-      <svg width="0" height="0" style={{ position: 'absolute', pointerEvents: 'none' }} aria-hidden="true">
-        <defs>
-          <filter id="ab-og-sharp">
-            <feConvolveMatrix order="3" preserveAlpha="true" kernelMatrix="0 -0.18 0 -0.18 1.72 -0.18 0 -0.18 0" />
-          </filter>
-          <filter id="ab-ultra-sharp">
-            <feConvolveMatrix order="3" preserveAlpha="true" kernelMatrix="0 -0.32 0 -0.32 2.28 -0.32 0 -0.32 0" />
-          </filter>
-        </defs>
-      </svg>
       <video
         ref={videoRef}
-        className={`player-video fit-${aspectMode}${sharpMode === 'ultra' ? ' sharp-ultra' : sharpMode === 'og' || crispEnhancer ? ' sharp-og' : ''}`}
+        className={`player-video fit-${aspectMode} ${autoSharpClass}`}
         crossOrigin="anonymous"
         preload="auto"
         playsInline
@@ -1995,7 +2084,7 @@ export function PlayerPage() {
               <Zap size={13} style={{ color: realVideoSize.h >= 1000 ? '#10b981' : '#ff6b9d' }} />
               <span className="player-btn-label">
                 {realVideoSize.h > 0 ? `${realVideoSize.h}p` : activeLevel === -1 ? 'Auto HD' : hlsLevels.find((l) => l.index === activeLevel)?.label || 'HD'}
-                {realBitrateMbps > 0 ? ` · ${realBitrateMbps}M` : sharpMode !== 'off' ? ' · OG' : ''}
+                {realBitrateMbps > 0 ? ` · ${realBitrateMbps}M` : ''}
               </span>
             </button>
             <button
@@ -2448,109 +2537,76 @@ export function PlayerPage() {
 
             {drawer === 'quality' && (
               <div className="nm-quality-layout thin-scrollbar">
-                {/* Resolution / Adaptive Quality */}
-                <div className="nm-col-title">
-                  <Zap size={13} /> Video Quality
-                </div>
-                <div className="nm-chip-row">
-                  <button
-                    type="button"
-                    className={`pill-btn tv-focusable${activeLevel === -1 ? ' primary' : ''}`}
-                    style={{ padding: '6px 13px', fontSize: 12.5 }}
-                    onClick={() => {
-                      if (hlsRef.current) hlsRef.current.currentLevel = -1;
-                      setActiveLevel(-1);
-                      showOsd('Quality: Auto (Zero Buffer)');
-                    }}
-                  >
-                    Auto (Zero Buffer)
-                  </button>
-                  {hlsLevels.map((lvl) => (
+                {/* Dead-Simple YouTube / Netflix / NetMirror Quality Picker */}
+                <div className="nm-sheet-list thin-scrollbar" style={{ maxHeight: 260 }}>
+                  {qualityChoices.map((opt) => (
                     <button
-                      key={lvl.index}
+                      key={opt.id}
                       type="button"
-                      className={`pill-btn tv-focusable${activeLevel === lvl.index ? ' primary' : ''}`}
-                      style={{ padding: '6px 13px', fontSize: 12.5 }}
+                      className={`nm-option-row tv-focusable${opt.active ? ' active' : ''}`}
                       onClick={() => {
-                        if (hlsRef.current) hlsRef.current.currentLevel = lvl.index;
-                        setActiveLevel(lvl.index);
-                        showOsd(`Quality: ${lvl.label}`);
+                        if (opt.kind === 'hls' && opt.hlsIndex !== undefined) {
+                          if (hlsRef.current) hlsRef.current.currentLevel = opt.hlsIndex;
+                          setActiveLevel(opt.hlsIndex);
+                          showOsd(`Quality: ${opt.label}`);
+                        } else if (opt.kind === 'auto') {
+                          if (hlsLevels.length > 1) {
+                            if (hlsRef.current) hlsRef.current.currentLevel = -1;
+                            setActiveLevel(-1);
+                          } else if (opt.stream && opt.stream.url !== activeStream.url) {
+                            switchToStream(opt.stream, 'Quality: Auto (Best Clarity)');
+                          }
+                          showOsd('Quality: Auto');
+                        } else if (opt.kind === 'mirror' && opt.stream) {
+                          switchToStream(opt.stream, `Quality: ${opt.label}`);
+                        }
+                        setDrawer('none');
                       }}
                     >
-                      {lvl.label}
+                      <span>{opt.label}</span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        {opt.badge && <span className={`badge${opt.active ? ' accent' : ''}`}>{opt.badge}</span>}
+                        {opt.active && <span style={{ fontSize: 13, color: 'var(--primary)' }}>✓</span>}
+                      </div>
                     </button>
                   ))}
                 </div>
 
-                {/* Device Quality Profile & OG Clarity Sharpness Engine (Website + Phone + TV) */}
-                <div className="nm-sub-label">Sharpness Engine (Zero-CPU · Fixes Blurry Video)</div>
+                {/* Compact Speed Selector */}
+                <div className="nm-sub-label">Speed</div>
                 <div className="nm-chip-row">
-                  {(
-                    [
-                      { id: 'off', label: 'Off (Raw)' },
-                      { id: 'og', label: '✨ OG Crisp' },
-                      { id: 'ultra', label: '🔥 Ultra Sharp' },
-                    ] as const
-                  ).map((sm) => (
+                  {[0.75, 1, 1.25, 1.5, 2].map((sp) => (
                     <button
-                      key={sm.id}
+                      key={sp}
                       type="button"
-                      className={`pill-btn tv-focusable${sharpMode === sm.id ? ' primary' : ''}`}
-                      style={{ padding: '6px 13px', fontSize: 12 }}
-                      onClick={() => selectSharpMode(sm.id)}
-                    >
-                      {sm.label}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="nm-sub-label">TV &amp; Device Mode</div>
-                <div className="nm-chip-row">
-                  {(
-                    [
-                      { id: 'tv_hq', label: 'TV 1080p / 4K' },
-                      { id: 'auto', label: 'Auto OG' },
-                      { id: 'data_saver', label: 'Crisp Lite (480p–720p)' },
-                    ] as const
-                  ).map((prof) => (
-                    <button
-                      key={prof.id}
-                      type="button"
-                      className={`pill-btn tv-focusable${qualityProfile === prof.id ? ' primary' : ''}`}
+                      className={`pill-btn tv-focusable${speed === sp ? ' primary' : ''}`}
                       style={{ padding: '5px 12px', fontSize: 12 }}
                       onClick={() => {
-                        void updateSettings({ qualityProfile: prof.id });
-                        showOsd(`Profile: ${prof.label}`);
+                        setSpeed(sp);
+                        if (videoRef.current) videoRef.current.playbackRate = sp;
+                        showOsd(`Speed ${sp}x`);
                       }}
                     >
-                      {prof.label}
+                      {sp}x
                     </button>
                   ))}
                 </div>
 
-                {/* Playback Speed & Aspect Ratio */}
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18 }}>
-                  <div>
-                    <div className="nm-sub-label">Speed</div>
-                    <div className="nm-chip-row">
-                      {[0.75, 1, 1.25, 1.5, 2].map((sp) => (
-                        <button
-                          key={sp}
-                          type="button"
-                          className={`pill-btn tv-focusable${speed === sp ? ' primary' : ''}`}
-                          style={{ padding: '5px 11px', fontSize: 12 }}
-                          onClick={() => {
-                            setSpeed(sp);
-                            if (videoRef.current) videoRef.current.playbackRate = sp;
-                            showOsd(`Speed ${sp}x`);
-                          }}
-                        >
-                          {sp}x
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div>
+                {/* Collapsed Advanced Section (keeps primary sheet zero-clutter!) */}
+                <button
+                  type="button"
+                  className="nm-option-row tv-focusable"
+                  style={{ marginTop: 6, background: 'transparent' }}
+                  onClick={() => setShowMoreQuality((v) => !v)}
+                >
+                  <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                    {showMoreQuality ? 'Hide Advanced' : `More Options · Aspect & Servers (${allStreams.length})`}
+                  </span>
+                  <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{showMoreQuality ? '▲' : '▼'}</span>
+                </button>
+
+                {showMoreQuality && (
+                  <>
                     <div className="nm-sub-label">Aspect Ratio</div>
                     <div className="nm-chip-row">
                       {(['contain', 'cover', 'cinema', 'fill'] as AspectMode[]).map((mode) => (
@@ -2568,52 +2624,46 @@ export function PlayerPage() {
                         </button>
                       ))}
                     </div>
-                  </div>
-                </div>
 
-                {/* Servers / Mirrors */}
-                <div className="nm-sub-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span>Servers &amp; Mirrors ({allStreams.length})</span>
-                  {engineMode !== 'remux' && (
-                    <button
-                      type="button"
-                      className="pill-btn"
-                      style={{ padding: '3px 10px', fontSize: 11 }}
-                      onClick={() => {
-                        setRemuxTrigger({ startSec: Math.floor(currentTime), forceTranscode: false, nonce: Date.now() });
-                        setDrawer('none');
-                      }}
-                    >
-                      <Wrench size={11} /> Compatibility Mode
-                    </button>
-                  )}
-                </div>
-                <div className="nm-sheet-list thin-scrollbar" style={{ maxHeight: 200 }}>
-                  {allStreams.map((s, idx) => (
-                    <button
-                      key={`${s.url}_${idx}`}
-                      type="button"
-                      className={`nm-option-row tv-focusable${s.url === activeStream.url ? ' active' : ''}`}
-                      onClick={() => {
-                        switchToStream(s, s.quality ? `Server: ${s.quality}` : 'Switched server');
-                        setDrawer('none');
-                      }}
-                    >
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {idx === 0 ? '⚡ ' : ''}{s.source}
-                      </span>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
-                        {s.isDualAudio && (
-                          <span className="badge" style={{ color: '#fbbf24', borderColor: 'rgba(251,191,36,0.35)' }}>
-                            Dual
+                    <div className="nm-sub-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span>Servers ({allStreams.length})</span>
+                      {engineMode !== 'remux' && (
+                        <button
+                          type="button"
+                          className="pill-btn"
+                          style={{ padding: '3px 10px', fontSize: 11 }}
+                          onClick={() => {
+                            setRemuxTrigger({ startSec: Math.floor(currentTime), forceTranscode: false, nonce: Date.now() });
+                            setDrawer('none');
+                          }}
+                        >
+                          <Wrench size={11} /> Fix Audio
+                        </button>
+                      )}
+                    </div>
+                    <div className="nm-sheet-list thin-scrollbar" style={{ maxHeight: 160 }}>
+                      {allStreams.map((s, idx) => (
+                        <button
+                          key={`${s.url}_${idx}`}
+                          type="button"
+                          className={`nm-option-row tv-focusable${s.url === activeStream.url ? ' active' : ''}`}
+                          onClick={() => {
+                            switchToStream(s, s.quality ? `Server: ${s.quality}` : 'Switched server');
+                            setDrawer('none');
+                          }}
+                        >
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {idx === 0 ? '⚡ ' : ''}{s.source}
                           </span>
-                        )}
-                        {!s.isDualAudio && s.languages?.[0] && <span className="badge">{s.languages[0]}</span>}
-                        {s.quality && <span className="badge accent">{s.quality}</span>}
-                      </div>
-                    </button>
-                  ))}
-                </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+                            {!s.isDualAudio && s.languages?.[0] && <span className="badge">{s.languages[0]}</span>}
+                            {s.quality && <span className="badge accent">{s.quality}</span>}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
               </div>
             )}
 

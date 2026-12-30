@@ -45,8 +45,27 @@ const HOME_LANGUAGES = [
 
 const INREG_MANIFEST = 'https://indian-regional-catalog.vercel.app/manifest.json';
 const OTT_CACHE_KEY = 'airbluem_ott_cache_v2';
+const HOME_LANG_KEY = 'airbluem_home_lang_v1';
 const ottFeedCache = new Map<string, FeedSection[]>();
 const langFeedCache = new Map<string, FeedSection[]>();
+
+function readSavedHomeLang(): string {
+  try {
+    const v = localStorage.getItem(HOME_LANG_KEY);
+    if (v && v.trim()) return v.trim();
+  } catch {
+    // ignore
+  }
+  return 'all';
+}
+
+function writeSavedHomeLang(langId: string) {
+  try {
+    localStorage.setItem(HOME_LANG_KEY, langId || 'all');
+  } catch {
+    // ignore
+  }
+}
 
 function hydrateOttCacheFromStorage() {
   try {
@@ -148,18 +167,24 @@ export function HomePage() {
   const [langModalOpen, setLangModalOpen] = useState(false);
   const [viewAll, setViewAll] = useState<{ title: string; items: MediaItem[] } | null>(null);
   const [activeOtt, setActiveOtt] = useState<string>('all');
-  const [activeLang, setActiveLang] = useState<string>(() => state?.settings.preferredCatalogLang || 'all');
+  const [activeLang, setActiveLang] = useState<string>(() => readSavedHomeLang() || state?.settings.preferredCatalogLang || 'all');
   const [ottSections, setOttSections] = useState<FeedSection[] | null>(null);
-  const [langSections, setLangSections] = useState<FeedSection[] | null>(null);
+  const [langSections, setLangSections] = useState<FeedSection[] | null>(() => {
+    const saved = readSavedHomeLang();
+    return saved && saved !== 'all' ? langFeedCache.get(saved) || null : null;
+  });
   const [ottLoading, setOttLoading] = useState(false);
 
+  // Ensure selected language (e.g. Malayalam) ALWAYS reloads on page refresh / cold reload!
   useEffect(() => {
-    const savedLang = state?.settings.preferredCatalogLang;
-    if (savedLang && savedLang !== 'all' && savedLang !== activeLang) {
-      setActiveLang(savedLang);
-      const cached = langFeedCache.get(savedLang);
-      if (cached) setLangSections(cached);
-      else void loadLanguageFeed(savedLang, false);
+    const savedLang = readSavedHomeLang() !== 'all' ? readSavedHomeLang() : state?.settings.preferredCatalogLang || 'all';
+    if (savedLang && savedLang !== 'all') {
+      if (savedLang !== activeLang) setActiveLang(savedLang);
+      if (!langSections || langSections.length === 0) {
+        const cached = langFeedCache.get(savedLang);
+        if (cached && cached.length > 0) setLangSections(cached);
+        void loadLanguageFeed(savedLang, false, !cached);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state?.settings.preferredCatalogLang]);
@@ -403,9 +428,10 @@ export function HomePage() {
     }
   };
 
-  const loadLanguageFeed = async (langId: string, persist = true) => {
+  const loadLanguageFeed = async (langId: string, persist = true, forceRefresh = false) => {
     const langObj = HOME_LANGUAGES.find((l) => l.id === langId) || HOME_LANGUAGES[0];
     setActiveLang(langId);
+    writeSavedHomeLang(langId);
     setLangModalOpen(false);
     if (persist) {
       void updateSettings({
@@ -420,7 +446,7 @@ export function HomePage() {
     // Reset OTT view back to All when picking a language so the user immediately sees their language's movies!
     setActiveOtt('all');
     setOttSections(null);
-    const cached = langFeedCache.get(langId);
+    const cached = !forceRefresh ? langFeedCache.get(langId) : undefined;
     if (cached && cached.length > 0) {
       setLangSections(cached);
       setOttLoading(false);
@@ -541,10 +567,19 @@ export function HomePage() {
       <button
         type="button"
         className="glass-circle"
-        onClick={() => void loadFeed(true)}
+        onClick={() => {
+          if (activeOtt !== 'all') {
+            ottFeedCache.delete(activeOtt);
+            void selectOtt(activeOtt);
+          } else if (activeLang !== 'all') {
+            void loadLanguageFeed(activeLang, false, true);
+          } else {
+            void loadFeed(true);
+          }
+        }}
         title="Refresh Feed"
       >
-        <RefreshCw size={16} className={loading ? 'spin' : ''} />
+        <RefreshCw size={16} className={loading || ottLoading ? 'spin' : ''} />
       </button>
       <button
         type="button"
@@ -864,25 +899,34 @@ export function HomePage() {
       )}
 
       {viewAll && (
-        <div className="modal-backdrop" onClick={() => setViewAll(null)}>
-          <div className="modal-card" style={{ maxWidth: 1040 }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
-              <h2 style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>{viewAll.title}</h2>
-              <button type="button" className="icon-circle" onClick={() => setViewAll(null)}>
+        <div className="modal-backdrop" style={{ zIndex: 95 }} onClick={() => setViewAll(null)}>
+          <div
+            className="modal-card"
+            style={{ maxWidth: 1080, width: '100%', maxHeight: '88dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden', padding: 18 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexShrink: 0 }}>
+              <h2 style={{ margin: 0, fontSize: 21, fontWeight: 800 }}>
+                {viewAll.title} <span style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 600 }}>({viewAll.items.length})</span>
+              </h2>
+              <button type="button" className="icon-circle" onClick={() => setViewAll(null)} aria-label="Close">
                 <X size={18} />
               </button>
             </div>
-            <div className="media-grid">
-              {viewAll.items.map((item) => (
-                <MediaCard
-                  key={item.id}
-                  item={item}
-                  onClick={(it) => {
-                    setViewAll(null);
-                    openDetails(it);
-                  }}
-                />
-              ))}
+            <div className="thin-scrollbar" style={{ overflowY: 'auto', paddingBottom: 16, flex: 1, minHeight: 180 }}>
+              <div className="media-grid">
+                {viewAll.items.map((item) => (
+                  <MediaCard
+                    key={item.id}
+                    item={item}
+                    eager
+                    onClick={(it) => {
+                      setViewAll(null);
+                      openDetails(it);
+                    }}
+                  />
+                ))}
+              </div>
             </div>
           </div>
         </div>

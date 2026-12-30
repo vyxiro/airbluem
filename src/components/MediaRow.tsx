@@ -22,11 +22,13 @@ export function MediaCard({
   subtitle,
   onClick,
   onQuickPlay,
+  eager = false,
 }: {
   item: MediaItem;
   subtitle?: string;
   onClick: (item: MediaItem) => void;
   onQuickPlay?: (item: MediaItem) => void;
+  eager?: boolean;
 }) {
   const [imgError, setImgError] = useState(false);
   const [fallbackSrc, setFallbackSrc] = useState<string | null>(null);
@@ -56,7 +58,7 @@ export function MediaCard({
             src={effectiveSrc}
             alt={item.title}
             className="media-poster"
-            loading="lazy"
+            loading={eager ? 'eager' : 'lazy'}
             decoding="async"
             onLoad={(e) => {
               if (e.currentTarget.naturalWidth <= 2 && !fallbackSrc && !effectiveSrc.startsWith('/api/poster')) {

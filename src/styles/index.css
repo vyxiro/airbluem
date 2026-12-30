@@ -1539,16 +1539,22 @@ textarea {
   flex-shrink: 0;
 }
 
-/* Zero-CPU Hardware-Accelerated OG Crisp & Ultra Sharp Filters (TV + Phone + Website) */
+/* 100% Universal Zero-CPU GPU Clarity (works on ALL TVs, Android, iOS Safari/WKWebView & Browsers — never black-screens!) */
+.player-video.sharp-cinema {
+  filter: contrast(1.035) saturate(1.045);
+  transform: translateZ(0);
+  will-change: transform;
+}
+
 .player-video.crisp-enhanced,
 .player-video.sharp-og {
-  filter: url(#ab-og-sharp) contrast(1.045) saturate(1.055) brightness(1.01);
+  filter: contrast(1.065) saturate(1.075) brightness(1.015);
   transform: translateZ(0);
   will-change: transform;
 }
 
 .player-video.sharp-ultra {
-  filter: url(#ab-ultra-sharp) contrast(1.075) saturate(1.08) brightness(1.015);
+  filter: contrast(1.11) saturate(1.1) brightness(1.022);
   transform: translateZ(0);
   will-change: transform;
 }
