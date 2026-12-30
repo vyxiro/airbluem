@@ -1,5 +1,5 @@
-const CACHE_NAME = 'airlume-shell-v6';
-const PRECACHE = ['/', '/logo.png', '/favicon.png', '/manifest.webmanifest', '/wasm/cinehole_core.wasm'];
+const CACHE_NAME = 'airbluem-shell-v7';
+const PRECACHE = ['/', '/favicon.svg', '/logo.png', '/manifest.webmanifest', '/wasm/cinehole_core.wasm'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

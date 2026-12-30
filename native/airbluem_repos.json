@@ -1,7 +1,7 @@
 {
-  "brand": "Airlume",
-  "version": "2.0.0",
-  "appId": "app.airlume.client",
+  "brand": "AirBluem",
+  "version": "3.0.0",
+  "appId": "app.airbluem.client",
   "defaultDoh": {
     "enabled": true,
     "provider": "cloudflare",
@@ -67,6 +67,27 @@
       "url": "https://raw.githubusercontent.com/Niloy-Sarker/skystream-bdix-plugins/main/repo.json"
     }
   ],
+  "extraNuvioRepositories": [
+    {
+      "name": "Ray's Nuvio Plugins",
+      "url": "https://raw.githubusercontent.com/hihihihihiiray/nuvio-plugins/main/manifest.json",
+      "scrapers": 18
+    },
+    {
+      "name": "Hindi-Nuvio",
+      "url": "https://raw.githubusercontent.com/D3adlyRocket/Hindi-Nuvio/refs/heads/main/manifest.json",
+      "scrapers": 14
+    },
+    {
+      "name": "All-in-One-Nuvio",
+      "url": "https://raw.githubusercontent.com/NuvioPlugin/All-in-One-Nuvio/refs/heads/main/manifest.json",
+      "scrapers": 66
+    },
+    {
+      "name": "CB Providers",
+      "url": "https://raw.githubusercontent.com/SA7ANI/cb-providers/main/manifest.json"
+    }
+  ],
   "stremioAddons": [
     {
       "id": "org.malayalam.cinema.hub",
@@ -84,6 +105,12 @@
       "id": "in.rdata.indiastreams",
       "name": "IndiaStreams",
       "url": "https://indiastreams.rdata.in/manifest.json",
+      "role": "catalog"
+    },
+    {
+      "id": "pw.ers.netflix-catalog",
+      "name": "Streaming Catalogs (OTT Switcher)",
+      "url": "https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/manifest.json",
       "role": "catalog"
     },
     {

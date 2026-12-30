@@ -304,12 +304,12 @@ export const CINEMETA_ADDON = PREINSTALLED_ADDONS[0];
 
 export const DEMO_PLUGIN_MANIFEST = {
   packageName: 'dev.cinehole.showcase',
-  name: 'Airlume Showcase',
+  name: 'AirBluem Showcase',
   version: 2,
   repositoryId: 'LocalShowcase',
   sourceUrl: 'builtin://showcase',
   description: 'Built-in open cinema & adaptive HLS/MP4 showcase (Blender Foundation & Mux)',
-  authors: ['Airlume'],
+  authors: ['AirBluem'],
   languages: ['en'],
   categories: ['Movie', 'Series'],
   status: 1,
@@ -324,7 +324,7 @@ export const ARCHIVE_PLUGIN_MANIFEST = {
   repositoryId: 'LocalShowcase',
   sourceUrl: 'builtin://archive',
   description: 'Classic public-domain feature films, sci-fi, and animation streamed live from Internet Archive',
-  authors: ['Airlume'],
+  authors: ['AirBluem'],
   languages: ['en'],
   categories: ['Movie'],
   status: 1,
@@ -364,6 +364,8 @@ export const PREINSTALLED_NUVIO_REPOS = [
   { name: 'BDIX Providers', url: 'https://raw.githubusercontent.com/azbashar/nuvio-bdix/main/manifest.json' },
   { name: 'Arabic Nuvio', url: 'https://raw.githubusercontent.com/SafaaSalam/Arabic-Nuvio/main/manifest.json' },
   { name: 'PT Nuvio Turkiye', url: 'https://raw.githubusercontent.com/ptmy53/nuvio-plugins/main/manifest.json' },
+  { name: "Ray's Nuvio Plugins", url: 'https://raw.githubusercontent.com/hihihihihiiray/nuvio-plugins/main/manifest.json' },
+  { name: 'Hindi-Nuvio', url: 'https://raw.githubusercontent.com/D3adlyRocket/Hindi-Nuvio/refs/heads/main/manifest.json' },
 ];
 
 export const EXCLUDED_ADDON_IDS = new Set([
@@ -526,7 +528,7 @@ export const DEMO_PLUGIN_SCRIPT = `(function() {
       status: "completed",
       contentRating: "PG",
       tags: ["Anthology", "Open Source", "HLS"],
-      description: "A curated multi-episode showcase demonstrating Airlume's episode switcher, resume playback, and adaptive HLS streaming.",
+      description: "A curated multi-episode showcase demonstrating AirBluem's episode switcher, resume playback, and adaptive HLS streaming.",
       episodes: [
         {
           name: "Episode 1: Tears of Steel",

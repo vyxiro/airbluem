@@ -365,7 +365,7 @@ export function SettingsPage() {
             )}
 
             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              Copy these into the Airlume Android / TV APK (replaces archived <code>bwyw0Mcv</code>):
+              Copy these into the AirBluem Android / TV APK (replaces archived <code>bwyw0Mcv</code>):
             </div>
 
             {csRepos.map((repo) => (

@@ -3,10 +3,10 @@ import cors from 'cors';
 import crypto from 'node:crypto';
 
 process.on('uncaughtException', (err) => {
-  console.error('[Airlume] Uncaught exception kept alive:', err?.message || err);
+  console.error('[AirBluem] Uncaught exception kept alive:', err?.message || err);
 });
 process.on('unhandledRejection', (err) => {
-  console.error('[Airlume] Unhandled rejection kept alive:', err?.message || err);
+  console.error('[AirBluem] Unhandled rejection kept alive:', err?.message || err);
 });
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -139,8 +139,8 @@ app.post('/api/verify-human', (req, res) => {
 app.get('/api/health', (_, res) => {
   res.json({
     ok: true,
-    app: 'Airlume',
-    version: '2.0.0',
+    app: 'AirBluem',
+    version: '3.0.0',
     doh: getDohStatus().status,
     cloudstreamReposCount: CLOUDSTREAM_REPOS.length,
   });
@@ -183,7 +183,7 @@ app.get('/api/cloudstream/repos', (_, res) => {
   res.json({
     repos: CLOUDSTREAM_REPOS,
     archivedRedirects: ARCHIVED_REPO_REDIRECTS,
-    note: 'CloudStream (.cs3) plugins are Android/Kotlin DEX bytecode and execute natively in the Airlume Android / Android TV APK via cs3_engine. On Web/iOS, Airlume uses SkyStream JS, Nuvio JS, and Stremio addons.',
+    note: 'CloudStream (.cs3) plugins are Android/Kotlin DEX bytecode and execute natively in the AirBluem Android / Android TV APK via cs3_engine. On Web/iOS, AirBluem uses SkyStream JS, Nuvio JS, and Stremio addons.',
   });
 });
 
@@ -728,7 +728,7 @@ app.post('/api/extensions/resolve-repo', rateLimit(15), async (req, res) => {
   );
   if (csRepo) {
     res.status(422).json({
-      error: `${csRepo.name} uses CloudStream (.cs3) Android/Kotlin bytecode. Open it inside the Airlume Android / Android TV APK (cs3_engine).`,
+      error: `${csRepo.name} uses CloudStream (.cs3) Android/Kotlin bytecode. Open it inside the AirBluem Android / Android TV APK (cs3_engine).`,
       runtime: 'cs3-native',
       repo: csRepo,
     });
@@ -1154,7 +1154,7 @@ app.get('/api/subtitles/search', async (req, res) => {
       if (Number(episode) > 0) url.searchParams.set('episode_number', String(episode));
 
       const r = await fetch(url.toString(), {
-        headers: { 'Api-Key': String(osKey), 'User-Agent': 'Airlume v2.0.0', Accept: 'application/json' },
+        headers: { 'Api-Key': String(osKey), 'User-Agent': 'AirBluem v3.0.0', Accept: 'application/json' },
       });
       if (r.ok) {
         const data = await r.json();
@@ -1224,7 +1224,7 @@ app.post('/api/subtitles/opensubtitles/download', async (req, res) => {
       method: 'POST',
       headers: {
         'Api-Key': String(osKey),
-        'User-Agent': 'Airlume v2.0.0',
+        'User-Agent': 'AirBluem v3.0.0',
         'Content-Type': 'application/json',
         Accept: 'application/json',
       },
@@ -1319,7 +1319,7 @@ cleanupOrphanedVlcCache()
   .catch(() => {})
   .finally(() => {
     app.listen(PORT, () => {
-      console.log(`Airlume API & Proxy server running at http://localhost:${PORT} (http://127.0.0.1:${PORT})`);
+      console.log(`AirBluem API & Proxy server running at http://localhost:${PORT} (http://127.0.0.1:${PORT})`);
       void warmOnBoot();
     });
   });

@@ -1,40 +1,20 @@
-# Airlume (formerly CineHole)
+# AirBluem
 
-Hybrid web, mobile, and TV media streaming client & extension aggregator uniting **SkyStream JS**, **Nuvio JS**, **Stremio**, and **CloudStream (`.cs3`)** repositories — engineered for everything from **low-end 1 GB RAM Android TVs** to **high-end 4K HDR TVs**, phones, and **unsigned iOS IPAs**.
+**Beyond NetMirror** — Ultra-fast mobile, TV, and web streaming client & extension aggregator uniting **SkyStream JS**, **Nuvio JS (24 repos)**, **Stremio (53 addons)**, and **CloudStream (`.cs3`, 4 repos)** with an **animated Sakura blossom SVG logo & splash intro**, **OTT platform switcher**, **Top 10 ranked shelf**, **zero-buffer HLS recovery**, and **Cloudflare DoH** ISP bypass.
 
-- **Web/API:** React 18 + TypeScript + Vite + Express (Node 22) + local WebAssembly worker
-- **Native Releases (APK / Android TV / Unsigned IPA):** See [RELEASES.md](RELEASES.md) and [`.github/workflows/release.yml`](.github/workflows/release.yml)
-- **Shared Repository Manifest:** [`native/airlume_repos.json`](native/airlume_repos.json)
+- **Releases (APK · Low-End TV · 4K TV · Unsigned IPA):** [RELEASES.md](RELEASES.md) · [release.yml](.github/workflows/release.yml)
+- **Canonical Repo Manifest:** [native/airbluem_repos.json](native/airbluem_repos.json)
+- **Custom Sakura Intro Video:** Place your video at `public/intro.mp4` (automatically plays on launch; falls back to the animated Sakura tree SVG intro).
 
 ## Disclaimer
 
-> **Airlume does NOT host, upload, store, distribute, or publish any copyrighted or pirated media content.**
->
-> Airlume is strictly a client interface and stream-service aggregator that queries independent third-party metadata APIs, community add-ons, and external streaming providers on the user's request. All video streams, metadata, and artwork originate from independent third-party hosts outside Airlume's control.
+> **AirBluem does NOT host, upload, store, distribute, or publish any copyrighted or pirated media content.** It strictly aggregates independent third-party metadata APIs, add-ons, and streaming services on user request.
 
-## Quick Start (Local)
+## Local Quick Start
 
 ```bash
 npm install
-npm run bootstrap   # Pre-installs SkyStream (incl. BDIX), Nuvio & Stremio (incl. Malayalam) catalogs
-npm run build       # Compiles WASM core + TypeScript + Vite bundle
+npm run bootstrap   # Syncs SkyStream (incl. BDIX), 24 Nuvio repos (incl. Ray's & Hindi-Nuvio), and 53 Stremio addons
+npm run build       # Compiles WASM core + TypeScript + code-split Vite bundle
 npm start
 ```
-
-Open `http://localhost:4747` (`npm run dev` runs Vite HMR on `:5173` alongside the Express server on `:4747`).
-
-## Key Features (v2.0)
-
-- **Malayalam & South Indian Coverage:** Built-in **Malayalam Cinema Hub**, **Indian Regional Catalog**, **IndiaStreams**, **Sky-Universe** (`TJ-Plugins`, `MiraiExt`, `Hindmovie`), **BDIX Plugins**, **Einthusan**, plus native `.cs3` support in the Android/TV APK (**Phisher Repo**, **CNC Verse**, **CloudStream MegaRepo**, **Raghav Repo**).
-- **TV Playback Quality Profiles:** Choose `TV 1080p / 4K High Quality`, `Auto (Balanced)`, or `Low-End TV / Data Saver` in **Settings** or inside the player HUD.
-- **Cloudflare DoH (ISP Bypass):** Built-in DNS-over-HTTPS resolver with negative caching & circuit breaker for Jio / Airtel / Wi-Fi domain blocks.
-- **Hybrid Packaging:** Option B Capacitor Lite APK/IPA (`capacitor.config.ts`) + Option A Native Flutter APK/TV APK/Unsigned IPA (`release.yml`).
-
-## Docker Deployment
-
-```bash
-docker build -t airlume .
-docker run -p 7860:7860 airlume
-```
-
-Health check: `GET /api/health`.

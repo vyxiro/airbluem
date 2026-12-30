@@ -418,7 +418,7 @@ export function srtToVtt(srtText) {
 function sendBufferEntry(res, entry, rangeHeader) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
-  res.setHeader('X-Airlume-Cache', 'HIT');
+  res.setHeader('X-AirBluem-Cache', 'HIT');
 
   // If caller asked for Range=bytes=A-B and we cached 0-(1.5MB-1), slice exact range!
   if (rangeHeader && entry.buf.length > 0 && /^bytes=\d+-\d*$/i.test(rangeHeader) && entry.status === 206 && entry.contentRange) {

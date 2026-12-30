@@ -1,10 +1,9 @@
-// Capacitor Hybrid Shell configuration for Airlume (Option B: Lite APK / Low-End TV / Lite Unsigned IPA)
-// Run `npx cap add android && npx cap add ios` once, then `npm run cap:sync`.
-const serverUrl = process.env.AIRLUME_SERVER_URL || undefined;
+// Capacitor Hybrid Shell configuration for AirBluem (Option B: Lite APK / Low-End TV / Lite Unsigned IPA)
+const serverUrl = process.env.AIRBLUEM_SERVER_URL || process.env.AIRLUME_SERVER_URL || undefined;
 
 const config = {
-  appId: 'app.airlume.client',
-  appName: 'Airlume',
+  appId: 'app.airbluem.client',
+  appName: 'AirBluem',
   webDir: 'dist',
   bundledWebRuntime: false,
   server: serverUrl
@@ -20,11 +19,11 @@ const config = {
   android: {
     allowMixedContent: true,
     webContentsDebuggingEnabled: false,
-    backgroundColor: '#000000',
+    backgroundColor: '#050507',
   },
   ios: {
     contentInset: 'automatic',
-    backgroundColor: '#000000',
+    backgroundColor: '#050507',
     allowsLinkPreview: false,
     preferredContentMode: 'mobile',
   },

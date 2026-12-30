@@ -43,25 +43,26 @@
 
 :root,
 [data-theme='dark'] {
-  --bg: #000000;
-  --bg-elevated: #0d0d11;
-  --surface: #141418;
-  --surface-2: #1d1d24;
-  --dock-bg: #000000;
-  --dock-border: #1e1e24;
-  --pill-active: rgba(255, 255, 255, 0.16);
-  --border: #202028;
-  --border-strong: #2d2d38;
-  --primary: #448aff;
-  --primary-hover: #5c9bff;
-  --primary-glow: rgba(68, 138, 255, 0.25);
+  --bg: #050507;
+  --bg-elevated: #0d0d13;
+  --surface: #13131b;
+  --surface-2: #1c1c28;
+  --dock-bg: rgba(5, 5, 8, 0.9);
+  --dock-border: rgba(255, 255, 255, 0.08);
+  --pill-active: linear-gradient(135deg, rgba(255, 107, 157, 0.28), rgba(76, 168, 255, 0.24));
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --primary: #ff6b9d;
+  --primary-2: #4ca8ff;
+  --primary-hover: #ff85af;
+  --primary-glow: rgba(255, 107, 157, 0.22);
   --secondary: #10b981;
   --danger: #ef4444;
   --amber: #f59e0b;
   --text: #f9fafb;
   --text-muted: #9ca3af;
   --text-subtle: #6b7280;
-  --card-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+  --card-shadow: 0 14px 36px rgba(0, 0, 0, 0.7);
 }
 
 [data-theme='light'] {
@@ -876,13 +877,13 @@ textarea {
 }
 
 .pill-btn.primary {
-  background: var(--primary);
-  border-color: var(--primary);
+  background: linear-gradient(135deg, #ff6b9d, #4ca8ff);
+  border-color: transparent;
   color: #ffffff;
 }
 
 .pill-btn.primary:hover {
-  background: var(--primary-hover);
+  filter: brightness(1.08);
 }
 
 .pill-btn.ghost {
@@ -1259,4 +1260,259 @@ textarea {
   opacity: 0;
   cursor: pointer;
   margin: 0;
+}
+
+/* ── AirBluem Animated Sakura Tree Logo & Splash Intro ────────────────────── */
+.ab-logo-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ab-logo-svg {
+  display: block;
+  overflow: visible;
+}
+
+.ab-wordmark {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.7);
+}
+
+.ab-wordmark-accent {
+  background: linear-gradient(135deg, #ff6b9d, #4ca8ff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.ab-branch-sway {
+  transform-origin: 18px 54px;
+  animation: abSway 5.4s ease-in-out infinite;
+}
+
+@keyframes abSway {
+  0%, 100% { transform: rotate(-1.6deg); }
+  50% { transform: rotate(2.1deg); }
+}
+
+.ab-petal {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: abPetalDrift 3.6s ease-in infinite;
+}
+.ab-p2 { animation-delay: 0.9s; animation-duration: 4.1s; }
+.ab-p3 { animation-delay: 1.8s; animation-duration: 3.4s; }
+.ab-p4 { animation-delay: 2.5s; animation-duration: 4.3s; }
+
+@keyframes abPetalDrift {
+  0% { opacity: 0; transform: translate(0, 0) rotate(0deg); }
+  18% { opacity: 0.95; }
+  85% { opacity: 0.65; }
+  100% { opacity: 0; transform: translate(-18px, 28px) rotate(140deg); }
+}
+
+.ab-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: radial-gradient(circle at 50% 42%, #1d0e26 0%, #050507 72%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  transition: opacity 0.45s ease;
+}
+
+.ab-splash.fading {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ab-splash-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ab-splash-center {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  animation: abFadePop 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.ab-splash-brand {
+  font-size: clamp(32px, 6vw, 48px);
+  font-weight: 900;
+  letter-spacing: -0.025em;
+  color: #fff;
+}
+
+.ab-splash-brand span {
+  background: linear-gradient(135deg, #ff6b9d, #4ca8ff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.ab-splash-tag {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: rgba(255, 228, 239, 0.72);
+}
+
+.ab-splash-petals {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.ab-falling-petal {
+  position: absolute;
+  top: -24px;
+  border-radius: 80% 10% 80% 10%;
+  opacity: 0;
+  animation: abRainDown 3s linear infinite;
+}
+
+@keyframes abRainDown {
+  0% { transform: translateY(0) translateX(0) rotate(0deg); opacity: 0; }
+  12% { opacity: 0.9; }
+  90% { opacity: 0.7; }
+  100% { transform: translateY(105vh) translateX(-70px) rotate(320deg); opacity: 0; }
+}
+
+@keyframes abFadePop {
+  from { opacity: 0; transform: scale(0.92) translateY(8px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.ab-splash-skip {
+  position: absolute;
+  right: 22px;
+  bottom: 24px;
+  z-index: 3;
+  padding: 7px 16px;
+  font-size: 12.5px;
+}
+
+/* ── NetMirror OTT Switcher Strip ─────────────────────────────────────────── */
+.ott-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 4px 2px 18px;
+  margin-bottom: 6px;
+}
+
+.ott-tile {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border-radius: 14px;
+  background: rgba(20, 20, 30, 0.85);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+
+.ott-tile:hover {
+  transform: translateY(-2px);
+  border-color: var(--primary);
+}
+
+.ott-tile.active {
+  background: rgba(255, 107, 157, 0.14);
+}
+
+.ott-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+/* ── NetMirror / Netflix Top 10 Ranked Shelf ──────────────────────────────── */
+.top10-card {
+  position: relative;
+  flex: 0 0 206px;
+  height: 222px;
+  display: flex;
+  align-items: flex-end;
+  cursor: pointer;
+  transition: transform 0.18s ease;
+  scroll-snap-align: start;
+}
+
+.top10-card:hover {
+  transform: translateY(-4px);
+}
+
+.top10-rank {
+  position: relative;
+  z-index: 1;
+  font-size: 138px;
+  font-weight: 900;
+  line-height: 0.78;
+  letter-spacing: -0.06em;
+  color: #050507;
+  -webkit-text-stroke: 3px rgba(255, 255, 255, 0.55);
+  margin-right: -24px;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.top10-poster-wrap {
+  position: relative;
+  z-index: 2;
+  width: 146px;
+  height: 218px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.65);
+  flex-shrink: 0;
+}
+
+.top10-card:hover .top10-poster-wrap {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary), 0 14px 30px rgba(255, 107, 157, 0.28);
+}
+
+@media (max-width: 768px) {
+  .top10-card {
+    flex: 0 0 162px;
+    height: 174px;
+  }
+  .top10-rank {
+    font-size: 102px;
+    margin-right: -18px;
+  }
+  .top10-poster-wrap {
+    width: 114px;
+    height: 170px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ab-branch-sway,
+  .ab-petal,
+  .ab-falling-petal {
+    animation: none;
+  }
 }

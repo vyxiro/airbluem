@@ -18,7 +18,7 @@ import { installSkyPackage, resolveRepoUrl } from './skyJsEngine.mjs';
 import { invalidateNuvioCodeCache } from './nuvioEngine.mjs';
 import { isAllowedPublicUrl } from './proxy.mjs';
 
-const BOOTSTRAP_VERSION = 6;
+const BOOTSTRAP_VERSION = 7;
 
 async function mapPool(items, limit, worker) {
   const results = [];
@@ -52,7 +52,7 @@ export async function installAllNuvioRepos() {
   const manifestResults = await mapPool(PREINSTALLED_NUVIO_REPOS, 8, async (repo) => {
     const r = await fetch(repo.url, {
       signal: AbortSignal.timeout(7000),
-      headers: { 'User-Agent': 'Airlume/2.0' },
+      headers: { 'User-Agent': 'AirBluem/3.0' },
     });
     if (!r.ok) return null;
     const manifest = await r.json();
@@ -125,7 +125,7 @@ export async function installAllNuvioRepos() {
     }
     const res = await fetch(item.url, {
       signal: AbortSignal.timeout(7000),
-      headers: { 'User-Agent': 'Airlume/2.0' },
+      headers: { 'User-Agent': 'AirBluem/3.0' },
     });
     if (!res.ok) return;
     const code = await res.text();

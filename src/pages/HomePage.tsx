@@ -5,8 +5,23 @@ import { addonsApi, extensionsApi, normalizeExtensionItem } from '../api/client'
 import { useApp } from '../context/AppContext';
 import type { MediaItem } from '../types';
 import { HeroCarousel } from '../components/HeroCarousel';
-import { ContinueWatchingCard, MediaCard, MediaRow } from '../components/MediaRow';
+import { ContinueWatchingCard, MediaCard, MediaRow, TopTenRow } from '../components/MediaRow';
 import { DisclaimerModal } from '../components/DisclaimerModal';
+import { AirBluemLogo } from '../components/AirBluemLogo';
+
+const OTT_PLATFORMS = [
+  { id: 'all', label: 'All', color: '#ff6b9d', manifest: '', type: 'movie', catId: '' },
+  { id: 'nfx', label: 'Netflix', color: '#e50914', manifest: 'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/manifest.json', type: 'movie', catId: 'nfx' },
+  { id: 'amp', label: 'Prime', color: '#00a8e1', manifest: 'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/manifest.json', type: 'movie', catId: 'amp' },
+  { id: 'dnp', label: 'Disney+', color: '#1f80e0', manifest: 'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/manifest.json', type: 'movie', catId: 'dnp' },
+  { id: 'atp', label: 'Apple TV+', color: '#e5e7eb', manifest: 'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/manifest.json', type: 'movie', catId: 'atp' },
+  { id: 'hbm', label: 'Max', color: '#6366f1', manifest: 'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/manifest.json', type: 'movie', catId: 'hbm' },
+  { id: 'hstzee', label: 'Hotstar+', color: '#22c55e', manifest: 'https://indiastreams.rdata.in/manifest.json', type: 'movie', catId: 'hstzee' },
+  { id: 'ml', label: 'Malayalam', color: '#f59e0b', manifest: 'https://tcl65.pythonanywhere.com/manifest.json', type: 'movie', catId: 'ml_movies_latest' },
+  { id: 'anime', label: 'Anime', color: '#c084fc', manifest: 'https://anime-kitsu.strem.fun/manifest.json', type: 'anime', catId: 'kitsu-anime-trending' },
+] as const;
+
+const ottFeedCache = new Map<string, FeedSection[]>();
 
 type FeedSection = { title: string; items: MediaItem[]; badge?: string };
 
@@ -17,7 +32,7 @@ let cachedHero: MediaItem[] = [];
 let cachedSections: FeedSection[] = [];
 const refreshedKeysInSession = new Set<string>();
 
-const HOME_SNAPSHOT_KEY = 'airlume_home_snapshot_v2';
+const HOME_SNAPSHOT_KEY = 'airbluem_home_snapshot_v3';
 
 interface HomeSnapshot {
   extKey: string;
@@ -75,7 +90,9 @@ export function HomePage() {
   const [catalogQuery, setCatalogQuery] = useState('');
   const [disclaimerOpen, setDisclaimerOpen] = useState(false);
   const [viewAll, setViewAll] = useState<{ title: string; items: MediaItem[] } | null>(null);
-  const [homeFilter, setHomeFilter] = useState<'all' | 'malayalam' | 'movie' | 'series' | 'anime'>('all');
+  const [activeOtt, setActiveOtt] = useState<string>('all');
+  const [ottSections, setOttSections] = useState<FeedSection[] | null>(null);
+  const [ottLoading, setOttLoading] = useState(false);
 
   const activeExt =
     state?.extensions.find((e) => e.packageName === state.settings.activeExtensionId) ||
@@ -238,29 +255,73 @@ export function HomePage() {
 
   const history = state?.history || [];
 
+  const selectOtt = async (ottId: string) => {
+    setActiveOtt(ottId);
+    if (ottId === 'all') {
+      setOttSections(null);
+      return;
+    }
+    const cached = ottFeedCache.get(ottId);
+    if (cached) {
+      setOttSections(cached);
+      return;
+    }
+    const plat = OTT_PLATFORMS.find((p) => p.id === ottId);
+    if (!plat || !plat.manifest) return;
+    setOttLoading(true);
+    try {
+      const requests: Array<Promise<MediaItem[]>> = [addonsApi.catalog(plat.manifest, plat.type, plat.catId)];
+      if (plat.id === 'nfx' || plat.id === 'amp' || plat.id === 'dnp' || plat.id === 'atp' || plat.id === 'hbm') {
+        requests.push(addonsApi.catalog(plat.manifest, 'series', plat.catId));
+      } else if (plat.id === 'ml') {
+        requests.push(addonsApi.catalog(plat.manifest, 'movie', 'ml_movies_popular'));
+        requests.push(addonsApi.catalog(plat.manifest, 'series', 'ml_series_latest'));
+      } else if (plat.id === 'hstzee') {
+        requests.push(addonsApi.catalog(plat.manifest, 'series', 'hstzeetv'));
+      }
+      const res = await Promise.allSettled(requests);
+      const out: FeedSection[] = [];
+      if (res[0]?.status === 'fulfilled' && res[0].value.length > 0) {
+        out.push({ title: `${plat.label} · Movies`, badge: plat.label, items: res[0].value.slice(0, 24) });
+      }
+      if (res[1]?.status === 'fulfilled' && res[1].value.length > 0) {
+        out.push({
+          title: plat.id === 'ml' ? 'Malayalam · Fan Favorites' : `${plat.label} · Series`,
+          badge: plat.label,
+          items: res[1].value.slice(0, 24),
+        });
+      }
+      if (res[2]?.status === 'fulfilled' && res[2].value.length > 0) {
+        out.push({ title: 'Malayalam · Web Series', badge: plat.label, items: res[2].value.slice(0, 24) });
+      }
+      ottFeedCache.set(ottId, out);
+      setOttSections(out);
+    } finally {
+      setOttLoading(false);
+    }
+  };
+
   const homeTopLeft = (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flexWrap: 'wrap' }}>
-      <span style={{ fontSize: 20, fontWeight: 800, color: '#fff', textShadow: '0 2px 10px rgba(0,0,0,0.6)', whiteSpace: 'nowrap' }}>
-        Airlume
-      </span>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flexWrap: 'wrap' }}>
+      <AirBluemLogo size={34} showWordmark />
       <button
         type="button"
         onClick={() => {
           setCatalogQuery('');
           setCatalogModalOpen(true);
         }}
-        className="pill-btn ghost"
+        className="pill-btn ghost tv-focusable"
         style={{
           padding: '5px 11px',
           fontSize: 12,
-          borderColor: 'rgba(255,255,255,0.28)',
-          background: 'rgba(0,0,0,0.52)',
-          maxWidth: 'min(220px, 52vw)',
+          borderColor: 'rgba(255,255,255,0.22)',
+          background: 'rgba(5,5,10,0.58)',
+          maxWidth: 'min(200px, 46vw)',
         }}
-        title="Select Home Extension / Catalog"
+        title="Switch Source Catalog"
       >
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {activeExt?.name || 'Extensions'}
+          {activeExt?.name || 'Sources'}
         </span>
         {switchingExt ? <Loader2 size={13} className="spin" /> : <ChevronDown size={14} />}
       </button>
@@ -307,13 +368,37 @@ export function HomePage() {
       ) : (
         <>
           <HeroCarousel
-            items={heroItems}
+            items={ottSections?.[0]?.items || heroItems}
             onOpenDetails={openDetails}
             topLeft={homeTopLeft}
             topRight={homeTopRight}
           />
 
           <div className="content-pad">
+            {/* Signature NetMirror OTT Platform Switcher */}
+            <div className="ott-strip no-scrollbar" role="tablist" aria-label="Streaming Platforms">
+              {OTT_PLATFORMS.map((p) => {
+                const active = activeOtt === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    className={`ott-tile tv-focusable${active ? ' active' : ''}`}
+                    style={
+                      active
+                        ? { borderColor: p.color, boxShadow: `0 0 18px ${p.color}44` }
+                        : undefined
+                    }
+                    onClick={() => void selectOtt(p.id)}
+                  >
+                    <span className="ott-dot" style={{ background: p.color }} />
+                    <span>{p.label}</span>
+                  </button>
+                );
+              })}
+            </div>
             {error && (
               <div
                 className="panel"
@@ -370,50 +455,30 @@ export function HomePage() {
               </section>
             )}
 
-            {sections.length > 0 && (
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 20 }}>
-                {(
-                  [
-                    { id: 'all', label: 'All' },
-                    { id: 'malayalam', label: 'Malayalam' },
-                    { id: 'movie', label: 'Movies' },
-                    { id: 'series', label: 'Series' },
-                    { id: 'anime', label: 'Anime' },
-                  ] as const
-                ).map((chip) => (
-                  <button
-                    key={chip.id}
-                    type="button"
-                    className={`pill-btn tv-focusable${homeFilter === chip.id ? ' primary' : ''}`}
-                    style={{ padding: '6px 14px', fontSize: 12.5 }}
-                    onClick={() => setHomeFilter(chip.id)}
-                  >
-                    {chip.label}
-                  </button>
+            {ottLoading && (
+              <div style={{ display: 'flex', gap: 14, overflow: 'hidden', marginBottom: 24 }}>
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <div key={i} className="skeleton" style={{ width: 162, height: 243, borderRadius: 12, flexShrink: 0 }} />
                 ))}
               </div>
             )}
 
-            {sections
-              .filter((sec) => {
-                if (homeFilter === 'all') return true;
-                if (homeFilter === 'malayalam') return /malayalam|india/i.test(sec.title);
-                if (homeFilter === 'anime') return /anime/i.test(sec.title) || sec.items.some((i) => i.type === 'anime');
-                if (homeFilter === 'series') return /series|show/i.test(sec.title) || sec.items.some((i) => i.type === 'series');
-                return /movie|cinema|open/i.test(sec.title) || sec.items.some((i) => i.type === 'movie');
-              })
-              .map((sec) => (
-                <MediaRow
-                  key={`${sec.title}_${sec.badge || ''}`}
-                  title={sec.title}
-                  badge={sec.badge}
-                  items={sec.items}
-                  onSelect={openDetails}
-                  onViewAll={() => setViewAll({ title: sec.title, items: sec.items })}
-                />
-              ))}
+            {activeOtt === 'all' && heroItems.length >= 3 && (
+              <TopTenRow title="Top 10 Today" items={heroItems} onSelect={openDetails} />
+            )}
 
-            {!loading && sections.length === 0 && (
+            {(ottSections || sections).map((sec) => (
+              <MediaRow
+                key={`${sec.title}_${sec.badge || ''}`}
+                title={sec.title}
+                badge={sec.badge}
+                items={sec.items}
+                onSelect={openDetails}
+                onViewAll={() => setViewAll({ title: sec.title, items: sec.items })}
+              />
+            ))}
+
+            {!loading && !ottLoading && (ottSections || sections).length === 0 && (
               <div className="panel" style={{ textAlign: 'center', padding: 40, marginBottom: 24 }}>
                 <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 8 }}>Couldn&apos;t load catalogs right now</div>
                 <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 14 }}>
@@ -445,7 +510,7 @@ export function HomePage() {
               }}
             >
               <span>
-                Airlume does not host, store, or publish any media files — it only aggregates external third-party stream services.
+                AirBluem does not host, store, or publish any media files — it only aggregates external third-party stream services.
               </span>
               <button
                 type="button"

@@ -800,7 +800,7 @@ async function runSingleStremioStreamLookup(addon, media, season, episode) {
     const res = await undiciFetch(`${baseUrl}/stream/${encodeURIComponent(stremioType)}/${encodeURIComponent(id)}.json`, {
       dispatcher: probePool,
       signal: AbortSignal.timeout(4500),
-      headers: { 'User-Agent': 'Airlume/2.0' },
+      headers: { 'User-Agent': 'AirBluem/3.0' },
     });
     if (!res.ok) {
       await recordProviderStat(key, { ok: false, latencyMs: Date.now() - t0 });

@@ -280,3 +280,80 @@ export function MediaRow({
     </section>
   );
 }
+
+export function TopTenRow({
+  title = 'Top 10 Today',
+  items,
+  onSelect,
+}: {
+  title?: string;
+  items: MediaItem[];
+  onSelect: (item: MediaItem) => void;
+}) {
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const top = items.slice(0, 10);
+  if (top.length === 0) return null;
+
+  return (
+    <section className="shelf">
+      <div className="shelf-header">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div className="shelf-title-wrap">
+            <h2 className="shelf-title">{title}</h2>
+            <span className="shelf-underline" />
+          </div>
+          <span className="badge accent">HOT</span>
+        </div>
+      </div>
+
+      <div className="shelf-scroll-outer">
+        <button
+          type="button"
+          className="shelf-scroll-btn left"
+          aria-label={`Scroll ${title} left`}
+          onClick={() => scrollerRef.current?.scrollBy({ left: -620, behavior: 'smooth' })}
+        >
+          <ChevronLeft size={18} />
+        </button>
+        <div ref={scrollerRef} className="shelf-scroll no-scrollbar" style={{ gap: 18 }}>
+          {top.map((item, idx) => (
+            <div
+              key={item.id}
+              className="top10-card tv-focusable"
+              tabIndex={0}
+              role="button"
+              onClick={() => onSelect(item)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSelect(item);
+                }
+              }}
+            >
+              <span className="top10-rank" aria-hidden="true">
+                {idx + 1}
+              </span>
+              <div className="top10-poster-wrap">
+                {item.posterUrl ? (
+                  <img src={item.posterUrl} alt={item.title} className="media-poster" loading="lazy" decoding="async" />
+                ) : (
+                  <div className="media-poster" style={{ display: 'grid', placeItems: 'center', background: 'var(--surface)' }}>
+                    <Film size={24} />
+                  </div>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="shelf-scroll-btn right"
+          aria-label={`Scroll ${title} right`}
+          onClick={() => scrollerRef.current?.scrollBy({ left: 620, behavior: 'smooth' })}
+        >
+          <ChevronRight size={18} />
+        </button>
+      </div>
+    </section>
+  );
+}

@@ -31,7 +31,7 @@ export function DisclaimerModal({ open, onClose }: { open: boolean; onClose: () 
         </div>
 
         <p style={{ margin: '0 0 12px', fontSize: 13.5, color: 'var(--text)' }}>
-          <strong>Airlume</strong> is strictly a client interface and stream-service aggregator. It{' '}
+          <strong>AirBluem</strong> is strictly a client interface and stream-service aggregator. It{' '}
           <strong>does not host, upload, store, distribute, or publish</strong> any movies, TV shows, anime, or
           copyrighted files on its own servers.
         </p>
@@ -40,7 +40,7 @@ export function DisclaimerModal({ open, onClose }: { open: boolean; onClose: () 
           time from independent, publicly available third-party APIs, add-ons, and streaming service providers.
         </p>
         <p style={{ margin: '0 0 18px', fontSize: 13, color: 'var(--text-muted)' }}>
-          Airlume has no control over, and assumes no responsibility for, the content, legality, or availability of
+          AirBluem has no control over, and assumes no responsibility for, the content, legality, or availability of
           external third-party streams. Any copyright or DMCA takedown concerns should be directed directly to the
           respective third-party content hosts.
         </p>

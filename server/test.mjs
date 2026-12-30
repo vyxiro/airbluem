@@ -193,7 +193,7 @@ async function run() {
   assert.equal(saverRanked[0].source, 'Fast 720p', 'data_saver profile should prefer fast 720p HLS for low-end TVs');
 
   console.log(
-    `All Airlume v2 tests passed! (ext: ${state.extensions.length}, nuvio: ${state.nuvioPlugins.length} across ${state.nuvioRepos.length} repos, addons: ${state.addons.length}, cs3Repos: ${CLOUDSTREAM_REPOS.length})`,
+    `All AirBluem v3 tests passed! (ext: ${state.extensions.length}, nuvio: ${state.nuvioPlugins.length} across ${state.nuvioRepos.length} repos, addons: ${state.addons.length}, cs3Repos: ${CLOUDSTREAM_REPOS.length})`,
   );
 }
 

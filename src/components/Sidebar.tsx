@@ -3,6 +3,7 @@ import { Home, Info, Search, LayoutGrid, Library, Settings, Sun, Moon } from 'lu
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { DisclaimerModal } from './DisclaimerModal';
+import { AirBluemLogo } from './AirBluemLogo';
 
 const DESTINATIONS = [
   { path: '/home', label: 'Home', icon: Home },
@@ -30,7 +31,7 @@ export function Sidebar() {
         <button
           type="button"
           onClick={() => navigate('/home')}
-          title="Airlume"
+          title="AirBluem"
           style={{
             background: 'transparent',
             border: 'none',
@@ -38,7 +39,7 @@ export function Sidebar() {
             padding: 4,
           }}
         >
-          <img src="/logo.png" alt="Airlume" width={38} height={38} style={{ objectFit: 'contain', display: 'block' }} />
+          <AirBluemLogo size={42} />
         </button>
 
         <nav className="sidebar-nav-list">

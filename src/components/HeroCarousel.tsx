@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Calendar, ChevronLeft, ChevronRight, Play } from 'lucide-react';
+import { Calendar, Check, ChevronLeft, ChevronRight, Info, Play, Plus } from 'lucide-react';
 import { godSpeedApi } from '../api/client';
+import { useApp } from '../context/AppContext';
 import type { MediaItem } from '../types';
 
 interface HeroCarouselProps {
@@ -11,6 +12,7 @@ interface HeroCarouselProps {
 }
 
 export function HeroCarousel({ items, onOpenDetails, topLeft, topRight }: HeroCarouselProps) {
+  const { isBookmarked, toggleBookmark } = useApp();
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [logoFailed, setLogoFailed] = useState<Record<string, boolean>>({});
@@ -171,21 +173,45 @@ export function HeroCarousel({ items, onOpenDetails, topLeft, topRight }: HeroCa
           )}
         </div>
 
-        <div style={{ pointerEvents: 'auto', marginBottom: 14 }}>
+        <div style={{ pointerEvents: 'auto', marginBottom: 14, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
           <button
             type="button"
             className="pill-btn primary tv-focusable"
             style={{
-              padding: '9px 22px',
-              fontSize: 13.5,
-              boxShadow: '0 8px 26px rgba(68,138,255,0.45)',
+              padding: '10px 24px',
+              fontSize: 14,
+              fontWeight: 700,
+              boxShadow: '0 10px 28px rgba(255,107,157,0.4)',
             }}
             onClick={(e) => {
               e.stopPropagation();
               onOpenDetails(active);
             }}
           >
-            <Play size={15} fill="currentColor" /> Watch Now
+            <Play size={15} fill="currentColor" /> Play Now
+          </button>
+          <button
+            type="button"
+            className="pill-btn ghost tv-focusable"
+            style={{ padding: '10px 18px', fontSize: 13.5 }}
+            onClick={(e) => {
+              e.stopPropagation();
+              void toggleBookmark(active);
+            }}
+          >
+            {isBookmarked(active.id) ? <Check size={15} /> : <Plus size={15} />}
+            {isBookmarked(active.id) ? 'Saved' : 'My List'}
+          </button>
+          <button
+            type="button"
+            className="pill-btn ghost tv-focusable"
+            style={{ padding: '10px 16px', fontSize: 13.5 }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenDetails(active);
+            }}
+          >
+            <Info size={15} /> Info
           </button>
         </div>
 

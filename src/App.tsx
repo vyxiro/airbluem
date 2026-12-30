@@ -4,6 +4,7 @@ import { ShieldCheck } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import { Sidebar } from './components/Sidebar';
 import { ToastOverlay } from './components/ToastOverlay';
+import { AirBluemLogo, SakuraSplashIntro } from './components/AirBluemLogo';
 import { HomePage } from './pages/HomePage';
 import { SearchPage } from './pages/SearchPage';
 import { ExplorePage } from './pages/ExplorePage';
@@ -64,15 +65,17 @@ function BotProtectionGate({ onVerified }: { onVerified: () => void }) {
           borderRadius: 20,
         }}
       >
-        <img src="/logo.png" alt="Airlume" width={82} height={82} style={{ marginBottom: 14, objectFit: 'contain' }} />
+        <div style={{ marginBottom: 14 }}>
+          <AirBluemLogo size={76} />
+        </div>
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
           <ShieldCheck size={20} style={{ color: '#10b981' }} />
           <h2 style={{ margin: 0, fontSize: 19, fontWeight: 800 }}>Security Check</h2>
         </div>
         <p style={{ margin: '0 0 18px', fontSize: 13.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
           {status === 'checking'
-            ? 'Checking your browser to protect stream speed from automated bots...'
-            : 'Click below to confirm you are a real visitor and enter Airlume.'}
+            ? 'Checking your browser to keep streaming fast...'
+            : 'Click below to enter AirBluem.'}
         </p>
         <button
           type="button"
@@ -81,7 +84,7 @@ function BotProtectionGate({ onVerified }: { onVerified: () => void }) {
           disabled={status === 'checking'}
           onClick={() => void runCheck(true)}
         >
-          {status === 'checking' ? 'Verifying Browser...' : 'Enter Airlume'}
+          {status === 'checking' ? 'Verifying...' : 'Enter AirBluem'}
         </button>
       </div>
     </div>
@@ -91,6 +94,7 @@ function BotProtectionGate({ onVerified }: { onVerified: () => void }) {
 function AppRoutes() {
   const { state, loading } = useApp();
   const defaultLanding = state?.settings.defaultHomeScreen || '/home';
+  const [showSplash, setShowSplash] = useState(true);
   const [humanOk, setHumanOk] = useState<boolean>(() => {
     try {
       return localStorage.getItem(HUMAN_LOCAL_KEY) === '1';
@@ -112,10 +116,10 @@ function AppRoutes() {
 
   if (loading && !state) {
     return (
-      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>
-        <div style={{ textAlign: 'center' }}>
-          <img src="/logo.png" alt="Airlume" width={88} height={88} style={{ marginBottom: 12, objectFit: 'contain' }} />
-          <div style={{ fontWeight: 700, fontSize: 18 }}>Loading Airlume...</div>
+      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: 'var(--bg)' }}>
+        <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
+          <AirBluemLogo size={84} />
+          <div style={{ fontWeight: 700, fontSize: 18 }}>Loading AirBluem...</div>
         </div>
       </div>
     );
@@ -127,6 +131,7 @@ function AppRoutes() {
 
   return (
     <div className="app-shell">
+      {showSplash && <SakuraSplashIntro onDone={() => setShowSplash(false)} />}
       <Sidebar />
       <main className="main-viewport">
         <Routes>

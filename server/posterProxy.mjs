@@ -24,7 +24,7 @@ function escapeXml(str) {
 }
 
 function buildFallbackSvg(title, year) {
-  const cleanTitle = String(title || 'Airlume').trim().slice(0, 64);
+  const cleanTitle = String(title || 'AirBluem').trim().slice(0, 64);
   const words = cleanTitle.split(/\s+/);
   const lines = [];
   let line = '';
@@ -144,7 +144,7 @@ export async function handlePosterProxy(req, res) {
   if (cached && Date.now() - cached.ts < POSTER_TTL_MS) {
     res.setHeader('Content-Type', cached.contentType);
     res.setHeader('Cache-Control', 'public, max-age=86400');
-    res.setHeader('X-Airlume-Poster', cached.source || 'CACHE');
+    res.setHeader('X-AirBluem-Poster', cached.source || 'CACHE');
     res.send(cached.buffer);
     return;
   }
@@ -196,7 +196,7 @@ export async function handlePosterProxy(req, res) {
     } else {
       resolved = {
         contentType: 'image/svg+xml; charset=utf-8',
-        buffer: buildFallbackSvg(title || imdbId || 'Airlume', year),
+        buffer: buildFallbackSvg(title || imdbId || 'AirBluem', year),
         source: 'SVG_FALLBACK',
       };
     }
@@ -210,6 +210,6 @@ export async function handlePosterProxy(req, res) {
       ? 'public, max-age=3600'
       : 'public, max-age=86400',
   );
-  res.setHeader('X-Airlume-Poster', resolved.source);
+  res.setHeader('X-AirBluem-Poster', resolved.source);
   res.send(resolved.buffer);
 }
