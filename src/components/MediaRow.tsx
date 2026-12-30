@@ -21,10 +21,12 @@ export function MediaCard({
   item,
   subtitle,
   onClick,
+  onQuickPlay,
 }: {
   item: MediaItem;
   subtitle?: string;
   onClick: (item: MediaItem) => void;
+  onQuickPlay?: (item: MediaItem) => void;
 }) {
   const [imgError, setImgError] = useState(false);
   const [fallbackSrc, setFallbackSrc] = useState<string | null>(null);
@@ -92,6 +94,20 @@ export function MediaCard({
             <Film size={26} />
             <span style={{ fontSize: 12, fontWeight: 600 }}>{item.title}</span>
           </div>
+        )}
+        {onQuickPlay && (
+          <button
+            type="button"
+            className="card-quick-play"
+            aria-label={`Fast play ${item.title}`}
+            title="Fast Play · Zero Buffer"
+            onClick={(e) => {
+              e.stopPropagation();
+              onQuickPlay(item);
+            }}
+          >
+            <Play size={13} fill="currentColor" />
+          </button>
         )}
       </div>
       {showTitle && <p className="media-title">{subtitle ? `${item.title} · ${subtitle}` : item.title}</p>}
@@ -220,12 +236,14 @@ export function MediaRow({
   title,
   items,
   onSelect,
+  onQuickPlay,
   onViewAll,
   badge,
 }: {
   title: string;
   items: MediaItem[];
   onSelect: (item: MediaItem) => void;
+  onQuickPlay?: (item: MediaItem) => void;
   onViewAll?: () => void;
   badge?: string;
 }) {
@@ -265,7 +283,7 @@ export function MediaRow({
         </button>
         <div ref={scrollerRef} className="shelf-scroll no-scrollbar">
           {items.map((item) => (
-            <MediaCard key={item.id} item={item} onClick={onSelect} />
+            <MediaCard key={item.id} item={item} onClick={onSelect} onQuickPlay={onQuickPlay} />
           ))}
         </div>
         <button

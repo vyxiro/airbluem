@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search as SearchIcon, Loader2, X, History, Trash2 } from 'lucide-react';
+import { Search as SearchIcon, Loader2, X, History, Trash2, Zap, Info, Play, Bookmark, BookmarkCheck, Star, Calendar } from 'lucide-react';
 import {
   godSpeedApi,
   normalizeAnilistItem,
@@ -8,6 +8,7 @@ import {
   normalizeStremioMeta,
   type FastSearchSection,
 } from '../api/client';
+import { useApp } from '../context/AppContext';
 import { filterAndRankWithWasm } from '../lib/wasmEngine';
 import type { MediaItem } from '../types';
 import { MediaRow } from '../components/MediaRow';
@@ -112,6 +113,7 @@ function mapFastSections(raw: FastSearchSection[]): SearchSectionView[] {
 
 export function SearchPage() {
   const navigate = useNavigate();
+  const { state, isBookmarked, toggleBookmark } = useApp();
   const initialSnapshotRef = useRef<SavedSearchSnapshot | null | undefined>(undefined);
   if (initialSnapshotRef.current === undefined) {
     initialSnapshotRef.current = loadLastSearch();
@@ -254,10 +256,64 @@ export function SearchPage() {
     navigate(`/details/${encodeURIComponent(item.id)}`, { state: { item } });
   };
 
+  const fastPlayItem = (item: MediaItem) => {
+    if (submitted || query.trim()) recordHistory(submitted || query);
+    persistLastSearch({ query: submitted || query, submitted: submitted || query, typeFilter, sections });
+    godSpeedApi.prewarm({
+      title: item.title,
+      imdbId: item.imdbId,
+      tmdbId: item.tmdbId,
+      type: item.type,
+    });
+    const historyEntry = state?.history.find((h) => h.id === item.id);
+    navigate('/watch', {
+      state: {
+        item,
+        autoStart: true,
+        resumeSec: historyEntry?.positionSec || 0,
+      },
+    });
+  };
+
+  const filteredSections = sections
+    .map((sec) => ({
+      ...sec,
+      items:
+        typeFilter === 'all'
+          ? sec.items
+          : sec.items.filter((it) => {
+              if (typeFilter === 'anime') return sec.kind === 'anilist' || it.type === 'anime';
+              return it.type === typeFilter;
+            }),
+    }))
+    .filter((sec) => sec.items.length > 0);
+
+  const topMatch = filteredSections[0]?.items[0] || null;
+
+  // Automatically pre-warm #1 search match in RAM so Fast Play launches in ~0ms!
+  useEffect(() => {
+    if (!topMatch?.title) return;
+    const t = window.setTimeout(() => {
+      godSpeedApi.prewarm({
+        title: topMatch.title,
+        imdbId: topMatch.imdbId,
+        tmdbId: topMatch.tmdbId,
+        type: topMatch.type,
+      });
+    }, 220);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [topMatch?.id]);
+
   return (
     <div className="page-pad">
       <div className="top-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-        <h1 style={{ margin: 0, fontSize: 26, fontWeight: 800 }}>Search</h1>
+        <div>
+          <h1 style={{ margin: 0, fontSize: 26, fontWeight: 800 }}>Search</h1>
+          <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
+            All OTT in one search · Zero-buffer Fast Play first
+          </div>
+        </div>
       </div>
 
       <form
@@ -452,27 +508,96 @@ export function SearchPage() {
         </div>
       )}
 
-      {sections
-        .map((sec) => ({
-          ...sec,
-          items:
-            typeFilter === 'all'
-              ? sec.items
-              : sec.items.filter((it) => {
-                  if (typeFilter === 'anime') return sec.kind === 'anilist' || it.type === 'anime';
-                  return it.type === typeFilter;
-                }),
-        }))
-        .filter((sec) => sec.items.length > 0)
-        .map((sec) => (
-          <MediaRow
-            key={sec.source}
-            title={sec.source}
-            badge={sec.badge}
-            items={sec.items}
-            onSelect={openDetails}
-          />
-        ))}
+      {topMatch && (
+        <section className="search-fastplay-card" aria-label="Top Fast Play Result">
+          {(topMatch.bannerUrl || topMatch.posterUrl) && (
+            <img
+              src={topMatch.bannerUrl || topMatch.posterUrl}
+              alt=""
+              aria-hidden="true"
+              className="search-fastplay-bg"
+            />
+          )}
+          <div className="search-fastplay-scrim" />
+          <div className="search-fastplay-body">
+            {topMatch.posterUrl && (
+              <img
+                src={topMatch.posterUrl}
+                alt={topMatch.title}
+                className="search-fastplay-poster"
+                onClick={() => openDetails(topMatch)}
+              />
+            )}
+            <div className="search-fastplay-info">
+              <div className="search-fastplay-eyebrow">
+                <Zap size={12} fill="currentColor" /> TOP MATCH · ZERO-BUFFER FAST PLAY
+              </div>
+              <h2 className="search-fastplay-title">{topMatch.title}</h2>
+              <div className="search-fastplay-meta">
+                <span className="badge outline">{topMatch.type.toUpperCase()}</span>
+                {topMatch.year && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <Calendar size={12} /> {topMatch.year}
+                  </span>
+                )}
+                {topMatch.score ? (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#fbbf24', fontWeight: 700 }}>
+                    <Star size={12} fill="#fbbf24" /> {topMatch.score.toFixed(1)}
+                  </span>
+                ) : null}
+                {topMatch.tags && topMatch.tags.length > 0 && (
+                  <span>{topMatch.tags.slice(0, 3).join(' · ')}</span>
+                )}
+              </div>
+              {topMatch.description && (
+                <p className="search-fastplay-desc">{topMatch.description}</p>
+              )}
+              <div className="search-fastplay-actions">
+                <button
+                  type="button"
+                  className="pill-btn primary tv-focusable"
+                  style={{
+                    padding: '10px 22px',
+                    fontSize: 14,
+                    fontWeight: 700,
+                    boxShadow: '0 8px 26px rgba(255,107,157,0.42)',
+                  }}
+                  onClick={() => fastPlayItem(topMatch)}
+                >
+                  <Play size={15} fill="currentColor" /> Fast Play
+                </button>
+                <button
+                  type="button"
+                  className="pill-btn ghost tv-focusable"
+                  style={{ padding: '10px 16px', fontSize: 13 }}
+                  onClick={() => openDetails(topMatch)}
+                >
+                  <Info size={14} /> Details
+                </button>
+                <button
+                  type="button"
+                  className="icon-circle tv-focusable"
+                  title={isBookmarked(topMatch.id) ? 'Saved in My List' : 'Save to My List'}
+                  onClick={() => void toggleBookmark(topMatch)}
+                >
+                  {isBookmarked(topMatch.id) ? <BookmarkCheck size={16} color="var(--primary)" /> : <Bookmark size={16} />}
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {filteredSections.map((sec) => (
+        <MediaRow
+          key={sec.source}
+          title={sec.source}
+          badge={sec.badge}
+          items={sec.items}
+          onSelect={openDetails}
+          onQuickPlay={fastPlayItem}
+        />
+      ))}
     </div>
   );
 }

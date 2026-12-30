@@ -8,7 +8,6 @@ import {
   FastForward,
   Gauge,
   Languages,
-  Layers,
   ListVideo,
   Loader2,
   Lock,
@@ -25,6 +24,7 @@ import {
   VolumeX,
   Wrench,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   addonsApi,
@@ -42,7 +42,8 @@ import type { Episode, MediaItem, SkipSegment, StreamSource, SubtitleTrack } fro
 interface PlayerRouteState {
   item: MediaItem;
   episode?: Episode;
-  stream: StreamSource;
+  stream?: StreamSource;
+  autoStart?: boolean;
   allStreams?: StreamSource[];
   preferredLanguage?: string;
   activeAudioIndex?: number;
@@ -147,11 +148,11 @@ export function PlayerPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const rawRouteState = location.state as PlayerRouteState | null;
-  const fallbackSessionRef = useRef(rawRouteState?.item && rawRouteState?.stream ? null : loadLastWatchSession());
+  const fallbackSessionRef = useRef(rawRouteState?.item ? null : loadLastWatchSession());
   const savedFallback = fallbackSessionRef.current;
   const fallbackExpired = Boolean(savedFallback && Date.now() - savedFallback.savedAt > 6 * 3600 * 1000);
   const effectiveState: PlayerRouteState | null =
-    rawRouteState?.item && rawRouteState?.stream
+    rawRouteState?.item
       ? rawRouteState
       : savedFallback && !fallbackExpired
         ? savedFallback
@@ -178,6 +179,9 @@ export function PlayerPage() {
   const switchResumeSecRef = useRef<number | null>(null);
 
   const [activeStream, setActiveStream] = useState<StreamSource | null>(effectiveState?.stream || null);
+  const [liveRaceStreams, setLiveRaceStreams] = useState<StreamSource[]>(effectiveState?.allStreams || []);
+  const [raceStatus, setRaceStatus] = useState<'idle' | 'racing' | 'done'>('idle');
+  const [raceRetryNonce, setRaceRetryNonce] = useState(0);
   const [episodeStreams, setEpisodeStreams] = useState<StreamSource[] | null>(null);
   const [activeEpisode, setActiveEpisode] = useState<Episode | undefined>(effectiveState?.episode);
   const qualityProfile = state?.settings.qualityProfile || 'auto';
@@ -226,7 +230,7 @@ export function PlayerPage() {
   const [codecSummary, setCodecSummary] = useState<{ video?: string; audio?: string; res?: string }>({});
   const [showStats, setShowStats] = useState(false);
   const [osdText, setOsdText] = useState<string | null>(null);
-  const [drawer, setDrawer] = useState<'none' | 'sources' | 'episodes' | 'subtitles' | 'quality' | 'audio'>('none');
+  const [drawer, setDrawer] = useState<'none' | 'audioSubs' | 'quality' | 'episodes'>('none');
   const [playerError, setPlayerError] = useState<string | null>(null);
   const [remuxTrigger, setRemuxTrigger] = useState<{ startSec: number; forceTranscode: boolean; nonce: number } | null>(
     effectiveState?.activeAudioIndex && effectiveState.activeAudioIndex > 0
@@ -236,9 +240,22 @@ export function PlayerPage() {
 
   const item = effectiveState?.item;
   const allStreams = useMemo(() => {
-    const raw = episodeStreams || effectiveState?.allStreams || (activeStream ? [activeStream] : []);
-    return raw.map((s) => enrichStreamLanguages(s, item?.title));
-  }, [episodeStreams, effectiveState?.allStreams, activeStream, item?.title]);
+    const raw =
+      episodeStreams ||
+      (liveRaceStreams.length > 0 ? liveRaceStreams : null) ||
+      effectiveState?.allStreams ||
+      (activeStream ? [activeStream] : []);
+    const merged = activeStream && !raw.some((s) => s.url === activeStream.url) ? [activeStream, ...raw] : raw;
+    const seen = new Set<string>();
+    const deduped: StreamSource[] = [];
+    for (const s of merged) {
+      const key = s.rawUrl || s.url;
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      deduped.push(enrichStreamLanguages(s, item?.title));
+    }
+    return deduped;
+  }, [episodeStreams, liveRaceStreams, effectiveState?.allStreams, activeStream, item?.title]);
 
   const activeStreamEnriched = useMemo(
     () => (activeStream ? enrichStreamLanguages(activeStream, item?.title) : null),
@@ -565,9 +582,63 @@ export function PlayerPage() {
     setActiveHlsAudioIndex(0);
   }, [activeStream?.url]);
 
-  // Automatically inspect embedded audio tracks if user opens Language drawer while tracks weren't probed yet
+  // Instant-play God-Speed race: when entering /watch directly (from Search Fast Play, Hero Play Now,
+  // or Details Play before streams finish), lock onto the #1 zero-buffer stream immediately AND keep
+  // filling backup qualities/mirrors/languages into the in-player Audio & Quality drawers in the background!
   useEffect(() => {
-    if (drawer !== 'audio' || !activeStream?.url) return;
+    if (!item || !state) return;
+    if (episodeStreams && episodeStreams.length > 0) return;
+    const alreadyHasRichPool = Boolean(effectiveState?.stream && (effectiveState?.allStreams?.length || 0) >= 4);
+    if (alreadyHasRichPool && raceRetryNonce === 0) return;
+
+    let cancelled = false;
+    setRaceStatus('racing');
+    const ep = activeEpisode;
+    const unsub = godSpeedApi.subscribeLiveStreams(
+      {
+        title: item.title,
+        imdbId: item.imdbId,
+        tmdbId: item.tmdbId,
+        type: ep ? item.type : 'movie',
+        season: ep?.season,
+        episode: ep?.episode,
+        description: item.description,
+        qualityProfile,
+      },
+      {
+        onStreams: (incoming) => {
+          if (cancelled || !incoming.length) return;
+          const enriched = incoming.map((s) => enrichStreamLanguages(s, item.title));
+          setLiveRaceStreams(enriched);
+          setActiveStream((prev) => {
+            if (prev) return prev;
+            const pref = selectedPreferredLangRef.current;
+            const best =
+              pref && pref !== 'all'
+                ? enriched.find((s) => s.languages?.includes(pref) || s.isDualAudio) || enriched[0]
+                : enriched[0];
+            return best || null;
+          });
+        },
+        onDone: () => {
+          if (!cancelled) setRaceStatus('done');
+        },
+        onError: () => {
+          if (!cancelled) setRaceStatus('done');
+        },
+      },
+    );
+
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item?.id, activeEpisode?.url, Boolean(state), raceRetryNonce]);
+
+  // Automatically inspect embedded audio tracks if user opens Audio & Subs drawer while tracks weren't probed yet
+  useEffect(() => {
+    if (drawer !== 'audioSubs' || !activeStream?.url) return;
     if (hlsAudioTracks.length > 1 || audioTracks.length > 0 || audioProbeStatus === 'scanning') return;
     let cancelled = false;
     setAudioProbeStatus('scanning');
@@ -1349,7 +1420,11 @@ export function PlayerPage() {
     }
   };
 
-  if (!item || !activeStream) {
+  if (!item) {
+    return <Navigate to="/home" replace />;
+  }
+
+  if (!activeStream) {
     if (fallbackExpired && savedFallback?.item) {
       return (
         <Navigate
@@ -1359,7 +1434,91 @@ export function PlayerPage() {
         />
       );
     }
-    return <Navigate to="/home" replace />;
+    const bg = item.bannerUrl || item.posterUrl;
+    return (
+      <div className="player-root" style={{ flexDirection: 'column', gap: 18 }}>
+        {bg && (
+          <img
+            src={bg}
+            alt={item.title}
+            style={{
+              position: 'absolute',
+              inset: 0,
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              opacity: 0.28,
+              filter: 'blur(16px)',
+              transform: 'scale(1.06)',
+            }}
+          />
+        )}
+        <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(circle, rgba(5,5,7,0.45) 0%, rgba(5,5,7,0.92) 85%)' }} />
+        <button
+          type="button"
+          className="glass-circle"
+          style={{ position: 'absolute', top: 20, left: 20, zIndex: 10 }}
+          onClick={() => (window.history.length > 2 ? navigate(-1) : navigate('/home'))}
+          aria-label="Back"
+        >
+          <ArrowLeft size={18} />
+        </button>
+        <div style={{ position: 'relative', zIndex: 5, textAlign: 'center', padding: 24, maxWidth: 420 }}>
+          {raceStatus !== 'done' ? (
+            <>
+              <div
+                style={{
+                  width: 64,
+                  height: 64,
+                  margin: '0 auto 16px',
+                  borderRadius: 999,
+                  background: 'linear-gradient(135deg, rgba(255,107,157,0.22), rgba(76,168,255,0.22))',
+                  border: '1px solid rgba(255,107,157,0.45)',
+                  display: 'grid',
+                  placeItems: 'center',
+                }}
+              >
+                <Zap size={26} style={{ color: '#ff6b9d' }} className="spin" />
+              </div>
+              <div style={{ fontSize: 19, fontWeight: 800, color: '#fff', marginBottom: 6 }}>
+                Fast Play · {item.title}
+              </div>
+              <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.72)' }}>
+                Locking onto fastest zero-buffer server...
+              </div>
+              <div style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.52)', marginTop: 6 }}>
+                Switch Audio, Subtitles &amp; Quality anytime inside player
+              </div>
+            </>
+          ) : (
+            <>
+              <div style={{ fontSize: 19, fontWeight: 800, color: '#fff', marginBottom: 8 }}>
+                No fast stream found yet
+              </div>
+              <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 18 }}>
+                Try retrying or inspect available details for {item.title}.
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="pill-btn primary"
+                  onClick={() => setRaceRetryNonce((n) => n + 1)}
+                >
+                  <Zap size={14} /> Retry Fast Play
+                </button>
+                <button
+                  type="button"
+                  className="pill-btn ghost"
+                  onClick={() => navigate(`/details/${encodeURIComponent(item.id)}`, { state: { item } })}
+                >
+                  Open Details
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    );
   }
 
   const activeSkip = skipSegments.find((seg) => currentTime >= seg.startSec && currentTime < seg.endSec - 1);
@@ -1579,7 +1738,7 @@ export function PlayerPage() {
               className="pill-btn primary tv-focusable"
               style={{ padding: '6px 14px', fontSize: 12 }}
               onClick={() => {
-                if (!tryFailoverOrRemux('Manual fast switch')) setDrawer('sources');
+                if (!tryFailoverOrRemux('Manual fast switch')) setDrawer('quality');
               }}
             >
               Slow? Try Next Mirror
@@ -1644,8 +1803,8 @@ export function PlayerPage() {
               <Wrench size={14} /> Safe Playback Mode
             </button>
             {allStreams.length > 1 && (
-              <button type="button" className="pill-btn" onClick={() => setDrawer('sources')}>
-                Try Another Source ({allStreams.length})
+              <button type="button" className="pill-btn" onClick={() => setDrawer('quality')}>
+                Try Another Server ({allStreams.length})
               </button>
             )}
             <button type="button" className="pill-btn" onClick={() => navigate(-1)}>
@@ -1748,17 +1907,12 @@ export function PlayerPage() {
           <div className="player-top-actions no-scrollbar">
             <button
               type="button"
-              className={`pill-btn ${qualityProfile === 'tv_hq' ? 'primary' : 'ghost'}`}
-              title="Cycle Playback Quality Profile (TV 1080p+ / Auto / Low-End TV)"
-              onClick={() => {
-                const order = ['tv_hq', 'auto', 'data_saver'] as const;
-                const next = order[(order.indexOf(qualityProfile) + 1) % order.length];
-                void updateSettings({ qualityProfile: next });
-                const label = next === 'tv_hq' ? 'TV 1080p/4K' : next === 'data_saver' ? 'Low-End TV (720p)' : 'Auto';
-                showOsd(`Profile: ${label}`);
-              }}
+              className="pill-btn ghost"
+              title="Stream Stats"
+              onClick={() => setShowStats((prev) => !prev)}
             >
-              <span>{qualityProfile === 'tv_hq' ? 'TV HD' : qualityProfile === 'data_saver' ? 'Lite TV' : 'Auto'}</span>
+              <Zap size={13} style={{ color: '#ff6b9d' }} />
+              <span className="player-btn-label">{activeLevel === -1 ? 'Auto HD' : hlsLevels.find((l) => l.index === activeLevel)?.label || 'HD'}</span>
             </button>
             <button
               type="button"
@@ -1779,9 +1933,6 @@ export function PlayerPage() {
                 <ListVideo size={15} /> <span className="player-btn-label">Episodes</span>
               </button>
             )}
-            <button type="button" className="pill-btn ghost" onClick={() => setDrawer('sources')}>
-              <Layers size={15} /> <span className="player-btn-label">Sources ({allStreams.length})</span>
-            </button>
           </div>
         </div>
 
@@ -1891,55 +2042,36 @@ export function PlayerPage() {
             </div>
 
             <div className="player-controls-right no-scrollbar">
+              {/* NetMirror / Netflix Unified Bottom Action Bar */}
               <button
                 type="button"
-                className="pill-btn ghost player-ctrl-pill"
-                onClick={() => {
-                  const order: AspectMode[] = ['contain', 'cover', 'cinema', 'fill'];
-                  const next = order[(order.indexOf(aspectMode) + 1) % order.length];
-                  setAspectMode(next);
-                  showOsd(`Aspect: ${ASPECT_LABELS[next]}`);
-                }}
-                title="Cycle Aspect Ratio (C)"
+                className={`pill-btn ${drawer === 'audioSubs' ? 'primary' : 'ghost'} player-ctrl-pill tv-focusable`}
+                onClick={() => setDrawer('audioSubs')}
+                title="Audio & Subtitles"
               >
-                <Ratio size={14} /> <span className="player-btn-label">{ASPECT_LABELS[aspectMode]}</span>
+                <Languages size={15} />
+                <span>Audio &amp; Subs</span>
+                {(activeAudioDisplay !== 'Language' || selectedSub) && (
+                  <span style={{ opacity: 0.78, fontSize: 11 }}>
+                    · {activeAudioDisplay !== 'Language' ? activeAudioDisplay : 'CC'}
+                  </span>
+                )}
               </button>
               <button
                 type="button"
-                className="pill-btn ghost player-ctrl-pill"
-                onClick={() => {
-                  const speeds = [0.75, 1, 1.25, 1.5, 2];
-                  const next = speeds[(speeds.indexOf(speed) + 1) % speeds.length];
-                  setSpeed(next);
-                  if (videoRef.current) videoRef.current.playbackRate = next;
-                  showOsd(`Speed ${next}x`);
-                }}
+                className={`pill-btn ${drawer === 'quality' ? 'primary' : 'ghost'} player-ctrl-pill tv-focusable`}
+                onClick={() => setDrawer('quality')}
+                title="Quality, Speed & Servers"
               >
-                <Gauge size={14} /> {speed}x
-              </button>
-              {hlsLevels.length > 0 && (
-                <button
-                  type="button"
-                  className="pill-btn ghost player-ctrl-pill"
-                  onClick={() => setDrawer('quality')}
-                >
-                  {activeLevel === -1 ? 'Auto' : hlsLevels.find((l) => l.index === activeLevel)?.label || 'Quality'}
-                </button>
-              )}
-              <button
-                type="button"
-                className="pill-btn ghost player-ctrl-pill"
-                onClick={() => setDrawer('audio')}
-                title="Select Audio Language"
-              >
-                <Languages size={15} /> <span>{activeAudioDisplay}</span>
-              </button>
-              <button
-                type="button"
-                className="pill-btn ghost player-ctrl-pill"
-                onClick={() => setDrawer('subtitles')}
-              >
-                <Captions size={15} /> <span className="player-btn-label">Subs ({subtitles.length})</span>
+                <Gauge size={14} />
+                <span>
+                  {activeLevel === -1
+                    ? 'Quality'
+                    : hlsLevels.find((l) => l.index === activeLevel)?.label || 'Quality'}
+                </span>
+                {allStreams.length > 1 && (
+                  <span style={{ opacity: 0.72, fontSize: 11 }}>· {allStreams.length}</span>
+                )}
               </button>
               <button
                 type="button"
@@ -1947,7 +2079,7 @@ export function PlayerPage() {
                 onClick={() => void togglePiP()}
                 title="Picture in Picture (P)"
               >
-                <PictureInPicture2 size={15} /> <span>PiP</span>
+                <PictureInPicture2 size={15} /> <span className="player-btn-label">PiP</span>
               </button>
               <button type="button" className="icon-circle" onClick={() => void toggleFullscreen()} title="Fullscreen / Landscape (F)">
                 {isFullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
@@ -1957,334 +2089,394 @@ export function PlayerPage() {
         </div>
       </div>
 
-      {/* Drawers */}
+      {/* NetMirror / Netflix Frosted Glass Bottom Sheet Drawers */}
       {drawer !== 'none' && (
-        <div className="modal-backdrop" onClick={() => setDrawer('none')}>
-          <div className="modal-card" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, textTransform: 'capitalize' }}>
-                {drawer === 'audio' ? 'Audio & Language' : drawer}
-              </h3>
-              <button type="button" className="icon-circle" onClick={() => setDrawer('none')}>
+        <div className="nm-sheet-backdrop" onClick={() => setDrawer('none')}>
+          <div className="nm-sheet-card" onClick={(e) => e.stopPropagation()}>
+            <div className="nm-sheet-grabber" aria-hidden="true" />
+            <div className="nm-sheet-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                {drawer === 'audioSubs' && <Languages size={18} style={{ color: 'var(--primary)' }} />}
+                {drawer === 'quality' && <Gauge size={18} style={{ color: 'var(--primary)' }} />}
+                {drawer === 'episodes' && <ListVideo size={18} style={{ color: 'var(--primary)' }} />}
+                <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>
+                  {drawer === 'audioSubs'
+                    ? 'Audio & Subtitles'
+                    : drawer === 'quality'
+                      ? 'Quality, Speed & Servers'
+                      : 'Episodes'}
+                </h3>
+              </div>
+              <button type="button" className="icon-circle" onClick={() => setDrawer('none')} aria-label="Close">
                 <X size={16} />
               </button>
             </div>
 
-            {drawer === 'sources' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {engineMode !== 'remux' && (
-                  <button
-                    type="button"
-                    className="pill-btn primary"
-                    style={{ borderRadius: 12, justifyContent: 'space-between', marginBottom: 6 }}
-                    onClick={() => {
-                      setRemuxTrigger({ startSec: Math.floor(currentTime), forceTranscode: false, nonce: Date.now() });
-                      setDrawer('none');
-                    }}
-                  >
-                    <span>Compatibility Mode (Fix Audio)</span>
-                    <Wrench size={14} />
-                  </button>
-                )}
-                {allStreams.map((s, idx) => (
-                  <button
-                    key={`${s.url}_${idx}`}
-                    type="button"
-                    className="pill-btn"
-                    style={{
-                      justifyContent: 'space-between',
-                      borderRadius: 12,
-                      borderColor: s.url === activeStream.url ? 'var(--primary)' : undefined,
-                    }}
-                    onClick={() => {
-                      switchToStream(s);
-                      setDrawer('none');
-                    }}
-                  >
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.source}</span>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                      {s.isDualAudio && (
-                        <span className="badge" style={{ color: '#fbbf24', borderColor: 'rgba(251,191,36,0.35)' }}>
-                          Dual Audio
-                        </span>
-                      )}
-                      {!s.isDualAudio && s.languages?.[0] && <span className="badge">{s.languages[0]}</span>}
-                      {s.quality && <span className="badge accent">{s.quality}</span>}
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {drawer === 'audio' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                {hlsAudioTracks.length > 1 && (
-                  <>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                      Stream Audio Tracks
-                    </div>
-                    {hlsAudioTracks.map((tr) => (
-                      <button
-                        key={`hls_${tr.index}`}
-                        type="button"
-                        className={`pill-btn${activeHlsAudioIndex === tr.index ? ' primary' : ''}`}
-                        style={{ borderRadius: 12, justifyContent: 'space-between' }}
-                        onClick={() => {
-                          const canon = extractCanonicalLanguage(tr.title, tr.lang);
-                          if (canon) {
-                            setSelectedPreferredLang(canon);
-                            selectedPreferredLangRef.current = canon;
-                            void updateSettings({ preferredAudioLang: canon });
-                          }
-                          switchHlsAudioImmediately(tr.index, tr.title);
-                          setDrawer('none');
-                        }}
-                      >
-                        <span>{tr.title}</span>
-                        <span className="badge">{tr.lang.toUpperCase()}</span>
-                      </button>
-                    ))}
-                  </>
-                )}
-
-                {audioTracks.length > 1 && (
-                  <>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                      Embedded Audio Tracks
-                    </div>
-                    {audioTracks.map((tr) => (
-                      <button
-                        key={tr.index}
-                        type="button"
-                        className={`pill-btn${activeAudioIndex === tr.index ? ' primary' : ''}`}
-                        style={{ borderRadius: 12, justifyContent: 'space-between' }}
-                        onClick={() => {
-                          manualAudioOverrideRef.current = true;
-                          const canon = extractCanonicalLanguage(tr.title, tr.lang);
-                          if (canon) {
-                            setSelectedPreferredLang(canon);
-                            selectedPreferredLangRef.current = canon;
-                            void updateSettings({ preferredAudioLang: canon });
-                          }
-                          setActiveAudioIndex(tr.index);
-                          setRemuxTrigger({
-                            startSec: Math.floor(currentTime),
-                            forceTranscode: false,
-                            nonce: Date.now(),
-                          });
-                          showOsd(`Switching Audio: ${tr.title}`);
-                          setDrawer('none');
-                        }}
-                      >
-                        <span>{tr.title}</span>
-                        <span className="badge">{tr.lang.toUpperCase()}</span>
-                      </button>
-                    ))}
-                  </>
-                )}
-
-                {hlsAudioTracks.length <= 1 && audioTracks.length <= 1 && (
-                  <div style={{ fontSize: 13, color: 'var(--text-soft)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 12px', borderRadius: 12, background: 'var(--bg-elevated)', gap: 8 }}>
-                    {audioProbeStatus === 'scanning' ? (
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                        <Loader2 size={14} className="spin" style={{ color: 'var(--primary)' }} />
-                        Detecting available audio languages...
-                      </span>
-                    ) : (
-                      <>
-                        <span>
-                          {audioTracks.length === 1 || hlsAudioTracks.length === 1
-                            ? 'Single Audio Track Only'
-                            : 'Current Audio'}
-                        </span>
-                        <span className="badge primary">
-                          {audioTracks[0]?.title ||
-                            hlsAudioTracks[0]?.title ||
-                            (activeStreamEnriched?.languages?.length === 1 && !activeStreamEnriched.isDualAudio
-                              ? activeStreamEnriched.languages[0]
-                              : 'Original Audio')}
-                        </span>
-                      </>
-                    )}
+            {drawer === 'audioSubs' && (
+              <div className="nm-audio-subs-grid">
+                {/* Left Column: Audio */}
+                <div className="nm-sheet-col">
+                  <div className="nm-col-title">
+                    <Languages size={13} /> Audio
                   </div>
-                )}
+                  <div className="nm-sheet-list thin-scrollbar">
+                    {hlsAudioTracks.length > 1 &&
+                      hlsAudioTracks.map((tr) => (
+                        <button
+                          key={`hls_${tr.index}`}
+                          type="button"
+                          className={`nm-option-row tv-focusable${activeHlsAudioIndex === tr.index ? ' active' : ''}`}
+                          onClick={() => {
+                            const canon = extractCanonicalLanguage(tr.title, tr.lang);
+                            if (canon) {
+                              setSelectedPreferredLang(canon);
+                              selectedPreferredLangRef.current = canon;
+                              void updateSettings({ preferredAudioLang: canon });
+                            }
+                            switchHlsAudioImmediately(tr.index, tr.title);
+                            setDrawer('none');
+                          }}
+                        >
+                          <span>{tr.title}</span>
+                          <span className="badge">{tr.lang.toUpperCase()}</span>
+                        </button>
+                      ))}
 
-                {audioTracks.length <= 1 && allStreams.some((s) => s.url !== activeStream.url && s.languages && s.languages.length > 0) && (
-                  <>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginTop: 2 }}>
-                      Alternate Language Servers
-                    </div>
-                    <div className="thin-scrollbar" style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 190, overflowY: 'auto' }}>
-                      {(() => {
-                        const seen = new Set<string>();
-                        return allStreams
-                          .filter((s) => s.url !== activeStream.url && s.languages && s.languages.length > 0)
-                          .filter((s) => {
-                            const key = `${s.provider || s.source}__${s.quality || ''}__${[...(s.languages || [])].sort().join(',')}`;
-                            if (seen.has(key)) return false;
-                            seen.add(key);
-                            return true;
-                          })
-                          .slice(0, 10);
-                      })().map((s, idx) => (
+                    {audioTracks.length > 1 &&
+                      audioTracks.map((tr) => (
+                        <button
+                          key={`emb_${tr.index}`}
+                          type="button"
+                          className={`nm-option-row tv-focusable${activeAudioIndex === tr.index ? ' active' : ''}`}
+                          onClick={() => {
+                            manualAudioOverrideRef.current = true;
+                            const canon = extractCanonicalLanguage(tr.title, tr.lang);
+                            if (canon) {
+                              setSelectedPreferredLang(canon);
+                              selectedPreferredLangRef.current = canon;
+                              void updateSettings({ preferredAudioLang: canon });
+                            }
+                            setActiveAudioIndex(tr.index);
+                            setRemuxTrigger({
+                              startSec: Math.floor(currentTime),
+                              forceTranscode: false,
+                              nonce: Date.now(),
+                            });
+                            showOsd(`Switching Audio: ${tr.title}`);
+                            setDrawer('none');
+                          }}
+                        >
+                          <span>{tr.title}</span>
+                          <span className="badge">{tr.lang.toUpperCase()}</span>
+                        </button>
+                      ))}
+
+                    {hlsAudioTracks.length <= 1 && audioTracks.length <= 1 && (
+                      <div className="nm-option-row active" style={{ cursor: 'default' }}>
+                        {audioProbeStatus === 'scanning' ? (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                            <Loader2 size={14} className="spin" style={{ color: 'var(--primary)' }} />
+                            Scanning audio tracks...
+                          </span>
+                        ) : (
+                          <>
+                            <span>
+                              {audioTracks[0]?.title ||
+                                hlsAudioTracks[0]?.title ||
+                                (activeStreamEnriched?.languages?.length === 1 && !activeStreamEnriched.isDualAudio
+                                  ? activeStreamEnriched.languages[0]
+                                  : 'Original Audio')}
+                            </span>
+                            <span className="badge accent">Active</span>
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    {allStreams.some((s) => s.url !== activeStream.url && s.languages && s.languages.length > 0) && (
+                      <>
+                        <div className="nm-sub-label">Switch Language Server</div>
+                        {(() => {
+                          const seen = new Set<string>();
+                          return allStreams
+                            .filter((s) => s.url !== activeStream.url && s.languages && s.languages.length > 0)
+                            .filter((s) => {
+                              const key = `${s.provider || s.source}__${s.quality || ''}__${[...(s.languages || [])].sort().join(',')}`;
+                              if (seen.has(key)) return false;
+                              seen.add(key);
+                              return true;
+                            })
+                            .slice(0, 8);
+                        })().map((s, idx) => (
                           <button
                             key={`lang_mirror_${idx}`}
                             type="button"
-                            className="pill-btn"
-                            style={{ borderRadius: 12, justifyContent: 'space-between' }}
+                            className="nm-option-row tv-focusable"
                             onClick={() => {
                               switchToStream(s, s.languages?.[0] ? `Audio: ${s.languages[0]}` : undefined);
                               setDrawer('none');
                             }}
                           >
                             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.source}</span>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
                               {s.languages?.length ? <span className="badge">{s.languages.join('/')}</span> : null}
                               {s.quality && <span className="badge accent">{s.quality}</span>}
                             </div>
                           </button>
                         ))}
-                    </div>
-                  </>
-                )}
+                      </>
+                    )}
 
-                {/* SkyStream-style Default Audio Language Preference */}
-                <div>
-                  <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 8 }}>
-                    Default Audio Language (Auto-Select)
-                  </div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                    {['Original', 'Hindi', 'English', 'Tamil', 'Telugu', 'Malayalam', 'Kannada', 'Japanese', 'Korean', 'Spanish'].map((langOpt) => {
-                      const activePref = (state?.settings.preferredAudioLang || 'Original') === langOpt;
-                      return (
-                        <button
-                          key={`pref_audio_${langOpt}`}
-                          type="button"
-                          className={`pill-btn${activePref ? ' primary' : ''}`}
-                          style={{ padding: '5px 11px', fontSize: 12 }}
-                          onClick={() => {
-                            void applyLanguageSelection(langOpt, true);
-                          }}
-                        >
-                          {langOpt}
-                        </button>
-                      );
-                    })}
+                    <div className="nm-sub-label">Default Audio Preference</div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      {['Original', 'Malayalam', 'Hindi', 'English', 'Tamil', 'Telugu', 'Kannada', 'Japanese', 'Korean'].map((langOpt) => {
+                        const activePref = (state?.settings.preferredAudioLang || 'Original') === langOpt;
+                        return (
+                          <button
+                            key={`pref_audio_${langOpt}`}
+                            type="button"
+                            className={`pill-btn${activePref ? ' primary' : ''}`}
+                            style={{ padding: '4px 10px', fontSize: 11.5 }}
+                            onClick={() => void applyLanguageSelection(langOpt, true)}
+                          >
+                            {langOpt}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {audioProbeStatus === 'error' && hlsAudioTracks.length <= 1 && audioTracks.length === 0 && (
+                      <button
+                        type="button"
+                        className="pill-btn"
+                        style={{ alignSelf: 'flex-start', padding: '5px 11px', fontSize: 11.5, marginTop: 4 }}
+                        onClick={() => setAudioProbeStatus('idle')}
+                      >
+                        Retry Audio Scan
+                      </button>
+                    )}
                   </div>
                 </div>
 
-                {audioProbeStatus === 'error' && hlsAudioTracks.length <= 1 && audioTracks.length === 0 && (
-                  <button
-                    type="button"
-                    className="pill-btn"
-                    style={{ alignSelf: 'flex-start', padding: '6px 12px', fontSize: 12 }}
-                    onClick={() => {
-                      setAudioProbeStatus('idle');
-                    }}
-                  >
-                    Retry Audio Track Detection
-                  </button>
-                )}
+                {/* Right Column: Subtitles */}
+                <div className="nm-sheet-col">
+                  <div className="nm-col-title">
+                    <Captions size={13} /> Subtitles ({subtitles.length})
+                  </div>
+                  <div className="nm-sheet-list thin-scrollbar">
+                    {selectedSub && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: '7px 10px',
+                          borderRadius: 10,
+                          background: 'rgba(255,255,255,0.06)',
+                          marginBottom: 4,
+                        }}
+                      >
+                        <span style={{ fontSize: 12 }}>
+                          Sync: <strong>{subOffsetSec >= 0 ? '+' : ''}{subOffsetSec}s</strong>
+                        </span>
+                        <div style={{ display: 'flex', gap: 5 }}>
+                          <button type="button" className="pill-btn" style={{ padding: '3px 9px', fontSize: 11.5 }} onClick={() => adjustSubOffset(-0.5)}>
+                            -0.5s
+                          </button>
+                          <button type="button" className="pill-btn" style={{ padding: '3px 9px', fontSize: 11.5 }} onClick={() => adjustSubOffset(0.5)}>
+                            +0.5s
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      className={`nm-option-row tv-focusable${activeSubIdx === -1 ? ' active' : ''}`}
+                      onClick={() => {
+                        void selectSubtitle(-1);
+                        setDrawer('none');
+                      }}
+                    >
+                      <span>Off</span>
+                      {activeSubIdx === -1 && <span className="badge accent">On</span>}
+                    </button>
+                    {subtitles.map((sub, i) => (
+                      <button
+                        key={`${sub.id || i}`}
+                        type="button"
+                        className={`nm-option-row tv-focusable${activeSubIdx === i ? ' active' : ''}`}
+                        onClick={() => {
+                          void selectSubtitle(i);
+                          setDrawer('none');
+                        }}
+                      >
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sub.label}</span>
+                        <span className="badge">{sub.lang.toUpperCase()}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
 
             {drawer === 'quality' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <button
-                  type="button"
-                  className={`pill-btn${activeLevel === -1 ? ' primary' : ''}`}
-                  style={{ borderRadius: 12 }}
-                  onClick={() => {
-                    if (hlsRef.current) hlsRef.current.currentLevel = -1;
-                    setActiveLevel(-1);
-                    setDrawer('none');
-                  }}
-                >
-                  Auto (Adaptive)
-                </button>
-                {hlsLevels.map((lvl) => (
+              <div className="nm-quality-layout thin-scrollbar">
+                {/* Resolution / Adaptive Quality */}
+                <div className="nm-col-title">
+                  <Zap size={13} /> Video Quality
+                </div>
+                <div className="nm-chip-row">
                   <button
-                    key={lvl.index}
                     type="button"
-                    className={`pill-btn${activeLevel === lvl.index ? ' primary' : ''}`}
-                    style={{ borderRadius: 12 }}
+                    className={`pill-btn tv-focusable${activeLevel === -1 ? ' primary' : ''}`}
+                    style={{ padding: '6px 13px', fontSize: 12.5 }}
                     onClick={() => {
-                      if (hlsRef.current) hlsRef.current.currentLevel = lvl.index;
-                      setActiveLevel(lvl.index);
-                      setDrawer('none');
+                      if (hlsRef.current) hlsRef.current.currentLevel = -1;
+                      setActiveLevel(-1);
+                      showOsd('Quality: Auto (Zero Buffer)');
                     }}
                   >
-                    {lvl.label}
+                    Auto (Zero Buffer)
                   </button>
-                ))}
-              </div>
-            )}
+                  {hlsLevels.map((lvl) => (
+                    <button
+                      key={lvl.index}
+                      type="button"
+                      className={`pill-btn tv-focusable${activeLevel === lvl.index ? ' primary' : ''}`}
+                      style={{ padding: '6px 13px', fontSize: 12.5 }}
+                      onClick={() => {
+                        if (hlsRef.current) hlsRef.current.currentLevel = lvl.index;
+                        setActiveLevel(lvl.index);
+                        showOsd(`Quality: ${lvl.label}`);
+                      }}
+                    >
+                      {lvl.label}
+                    </button>
+                  ))}
+                </div>
 
-            {drawer === 'subtitles' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {selectedSub && (
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '8px 12px',
-                      borderRadius: 12,
-                      background: 'var(--bg-elevated)',
-                      marginBottom: 4,
-                    }}
-                  >
-                    <span style={{ fontSize: 13 }}>Subtitle Delay: <strong>{subOffsetSec >= 0 ? '+' : ''}{subOffsetSec}s</strong></span>
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <button type="button" className="pill-btn" style={{ padding: '4px 10px', fontSize: 12 }} onClick={() => adjustSubOffset(-0.5)}>
-                        -0.5s
-                      </button>
-                      <button type="button" className="pill-btn" style={{ padding: '4px 10px', fontSize: 12 }} onClick={() => adjustSubOffset(0.5)}>
-                        +0.5s
-                      </button>
+                {/* Device Quality Profile */}
+                <div className="nm-sub-label">TV &amp; Network Profile</div>
+                <div className="nm-chip-row">
+                  {(
+                    [
+                      { id: 'tv_hq', label: 'TV 1080p / 4K' },
+                      { id: 'auto', label: 'Auto Balanced' },
+                      { id: 'data_saver', label: 'Lite TV (≤720p)' },
+                    ] as const
+                  ).map((prof) => (
+                    <button
+                      key={prof.id}
+                      type="button"
+                      className={`pill-btn tv-focusable${qualityProfile === prof.id ? ' primary' : ''}`}
+                      style={{ padding: '5px 12px', fontSize: 12 }}
+                      onClick={() => {
+                        void updateSettings({ qualityProfile: prof.id });
+                        showOsd(`Profile: ${prof.label}`);
+                      }}
+                    >
+                      {prof.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Playback Speed & Aspect Ratio */}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18 }}>
+                  <div>
+                    <div className="nm-sub-label">Speed</div>
+                    <div className="nm-chip-row">
+                      {[0.75, 1, 1.25, 1.5, 2].map((sp) => (
+                        <button
+                          key={sp}
+                          type="button"
+                          className={`pill-btn tv-focusable${speed === sp ? ' primary' : ''}`}
+                          style={{ padding: '5px 11px', fontSize: 12 }}
+                          onClick={() => {
+                            setSpeed(sp);
+                            if (videoRef.current) videoRef.current.playbackRate = sp;
+                            showOsd(`Speed ${sp}x`);
+                          }}
+                        >
+                          {sp}x
+                        </button>
+                      ))}
                     </div>
                   </div>
-                )}
-                <button
-                  type="button"
-                  className={`pill-btn${activeSubIdx === -1 ? ' primary' : ''}`}
-                  style={{ borderRadius: 12 }}
-                  onClick={() => {
-                    void selectSubtitle(-1);
-                    setDrawer('none');
-                  }}
-                >
-                  Off
-                </button>
-                {subtitles.map((sub, i) => (
-                  <button
-                    key={`${sub.id || i}`}
-                    type="button"
-                    className={`pill-btn${activeSubIdx === i ? ' primary' : ''}`}
-                    style={{ borderRadius: 12, justifyContent: 'space-between' }}
-                    onClick={() => {
-                      void selectSubtitle(i);
-                      setDrawer('none');
-                    }}
-                  >
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sub.label}</span>
-                    <span className="badge">{sub.lang}</span>
-                  </button>
-                ))}
+                  <div>
+                    <div className="nm-sub-label">Aspect Ratio</div>
+                    <div className="nm-chip-row">
+                      {(['contain', 'cover', 'cinema', 'fill'] as AspectMode[]).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          className={`pill-btn tv-focusable${aspectMode === mode ? ' primary' : ''}`}
+                          style={{ padding: '5px 11px', fontSize: 12 }}
+                          onClick={() => {
+                            setAspectMode(mode);
+                            showOsd(`Aspect: ${ASPECT_LABELS[mode]}`);
+                          }}
+                        >
+                          <Ratio size={12} /> {ASPECT_LABELS[mode]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Servers / Mirrors */}
+                <div className="nm-sub-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span>Servers &amp; Mirrors ({allStreams.length})</span>
+                  {engineMode !== 'remux' && (
+                    <button
+                      type="button"
+                      className="pill-btn"
+                      style={{ padding: '3px 10px', fontSize: 11 }}
+                      onClick={() => {
+                        setRemuxTrigger({ startSec: Math.floor(currentTime), forceTranscode: false, nonce: Date.now() });
+                        setDrawer('none');
+                      }}
+                    >
+                      <Wrench size={11} /> Compatibility Mode
+                    </button>
+                  )}
+                </div>
+                <div className="nm-sheet-list thin-scrollbar" style={{ maxHeight: 200 }}>
+                  {allStreams.map((s, idx) => (
+                    <button
+                      key={`${s.url}_${idx}`}
+                      type="button"
+                      className={`nm-option-row tv-focusable${s.url === activeStream.url ? ' active' : ''}`}
+                      onClick={() => {
+                        switchToStream(s, s.quality ? `Server: ${s.quality}` : 'Switched server');
+                        setDrawer('none');
+                      }}
+                    >
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {idx === 0 ? '⚡ ' : ''}{s.source}
+                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+                        {s.isDualAudio && (
+                          <span className="badge" style={{ color: '#fbbf24', borderColor: 'rgba(251,191,36,0.35)' }}>
+                            Dual
+                          </span>
+                        )}
+                        {!s.isDualAudio && s.languages?.[0] && <span className="badge">{s.languages[0]}</span>}
+                        {s.quality && <span className="badge accent">{s.quality}</span>}
+                      </div>
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
             {drawer === 'episodes' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div className="nm-sheet-list thin-scrollbar" style={{ maxHeight: '52vh' }}>
                 {(item.episodes || []).map((ep) => (
                   <button
                     key={`${ep.season}_${ep.episode}`}
                     type="button"
-                    className={`pill-btn${ep.url === activeEpisode?.url ? ' primary' : ''}`}
-                    style={{ borderRadius: 12, justifyContent: 'space-between' }}
-                    onClick={() => {
-                      switchEpisodeInPlayer(ep);
-                    }}
+                    className={`nm-option-row tv-focusable${ep.url === activeEpisode?.url ? ' active' : ''}`}
+                    onClick={() => switchEpisodeInPlayer(ep)}
                   >
                     <span>
                       S{ep.season}·E{ep.episode} {ep.name}

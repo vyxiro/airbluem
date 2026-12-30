@@ -8,6 +8,7 @@ import { HeroCarousel } from '../components/HeroCarousel';
 import { ContinueWatchingCard, MediaCard, MediaRow, TopTenRow } from '../components/MediaRow';
 import { DisclaimerModal } from '../components/DisclaimerModal';
 import { AirBluemWordmark } from '../components/AirBluemLogo';
+import { OttBrandLogo } from '../components/OttLogos';
 
 const OTT_PLATFORMS = [
   { id: 'all', label: 'All', color: '#ff6b9d', manifest: '', type: 'movie', catId: '' },
@@ -303,6 +304,17 @@ export function HomePage() {
     }
   };
 
+  const fastPlay = (item: MediaItem) => {
+    const historyEntry = state?.history.find((h) => h.id === item.id);
+    navigate('/watch', {
+      state: {
+        item,
+        autoStart: true,
+        resumeSec: historyEntry?.positionSec || 0,
+      },
+    });
+  };
+
   const homeTopLeft = (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flexWrap: 'wrap' }}>
       <AirBluemWordmark height={42} />
@@ -372,12 +384,13 @@ export function HomePage() {
           <HeroCarousel
             items={ottSections?.[0]?.items || heroItems}
             onOpenDetails={openDetails}
+            onFastPlay={fastPlay}
             topLeft={homeTopLeft}
             topRight={homeTopRight}
           />
 
           <div className="content-pad">
-            {/* Signature NetMirror OTT Platform Switcher */}
+            {/* Signature NetMirror OTT Platform Switcher with Official Brand Logos */}
             <div className="ott-strip no-scrollbar" role="tablist" aria-label="Streaming Platforms">
               {OTT_PLATFORMS.map((p) => {
                 const active = activeOtt === p.id;
@@ -387,16 +400,20 @@ export function HomePage() {
                     type="button"
                     role="tab"
                     aria-selected={active}
+                    aria-label={p.label}
                     className={`ott-tile tv-focusable${active ? ' active' : ''}`}
                     style={
                       active
-                        ? { borderColor: p.color, boxShadow: `0 0 18px ${p.color}44` }
+                        ? {
+                            borderColor: p.color,
+                            background: `linear-gradient(135deg, ${p.color}2e, rgba(16,16,24,0.92))`,
+                            boxShadow: `0 0 22px ${p.color}44, inset 0 1px 0 rgba(255,255,255,0.22)`,
+                          }
                         : undefined
                     }
                     onClick={() => void selectOtt(p.id)}
                   >
-                    <span className="ott-dot" style={{ background: p.color }} />
-                    <span>{p.label}</span>
+                    <OttBrandLogo id={p.id} />
                   </button>
                 );
               })}

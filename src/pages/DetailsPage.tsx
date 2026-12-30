@@ -87,7 +87,6 @@ export function DetailsPage() {
   const [sourceRetryNonce, setSourceRetryNonce] = useState(0);
   const [resolvingSources, setResolvingSources] = useState(false);
   const [selectedLanguage, setSelectedLanguage] = useState<string>('all');
-  const [activeSourcePicker, setActiveSourcePicker] = useState<ProviderSourceCard | null>(null);
   const [trailerUrl, setTrailerUrl] = useState<string | null>(null);
   const sourcesScrollRef = useRef<HTMLDivElement>(null);
 
@@ -107,7 +106,6 @@ export function DetailsPage() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setActiveSourcePicker(null);
         setTrailerUrl(null);
       }
     };
@@ -486,8 +484,7 @@ export function DetailsPage() {
   const bg = item.bannerUrl || item.posterUrl;
   const runtimeStr = formatRuntime(item.duration);
 
-  const launchStream = (stream: StreamSource, allStreams: StreamSource[], ep?: Episode) => {
-    setActiveSourcePicker(null);
+  const launchStream = (stream: StreamSource | undefined, allStreams: StreamSource[], ep?: Episode) => {
     const defaultAudio =
       state?.settings.preferredAudioLang && state.settings.preferredAudioLang !== 'Original'
         ? state.settings.preferredAudioLang
@@ -496,11 +493,14 @@ export function DetailsPage() {
       item,
       episode: ep,
       stream,
+      autoStart: !stream,
       allStreams,
       preferredLanguage: selectedLanguage !== 'all' ? selectedLanguage : defaultAudio,
       resumeSec: historyEntry && (!ep || historyEntry.episodeUrl === ep.url) ? historyEntry.positionSec : 0,
     };
-    saveLastWatchSession(watchPayload);
+    if (stream) {
+      saveLastWatchSession({ ...watchPayload, stream });
+    }
     navigate('/watch', { state: watchPayload });
   };
 
@@ -653,46 +653,28 @@ export function DetailsPage() {
             </div>
           )}
 
-          {/* Pre-Selected Instant Play Hero Action */}
+          {/* NetMirror Instant Play — never blocks with a pre-play quality picker! */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 22 }}>
             <button
               type="button"
-              className="pill-btn primary"
-              disabled={!primaryStream}
+              className="pill-btn primary tv-focusable"
               style={{
-                opacity: primaryStream ? 1 : 0.65,
-                cursor: primaryStream ? 'pointer' : 'wait',
-                boxShadow: primaryStream ? '0 8px 28px rgba(68,138,255,0.45)' : 'none',
+                padding: '11px 26px',
+                fontSize: 14.5,
+                fontWeight: 700,
+                boxShadow: '0 8px 28px rgba(255,107,157,0.42)',
               }}
-              onClick={() => {
-                if (primaryStream) launchStream(primaryStream, prioritizedBackups, selectedEpisode);
-              }}
+              onClick={() => launchStream(primaryStream, prioritizedBackups, selectedEpisode)}
             >
-              {primaryStream ? (
-                <>
-                  <Play size={16} fill="currentColor" />
-                  <span>
-                    {historyEntry && historyEntry.positionSec > 10 ? 'Resume' : 'Play'}
-                    {primaryStream.quality ? ` · ${primaryStream.quality}` : ''}
-                    {primaryStream.isDualAudio
-                      ? ' · Dual Audio'
-                      : primaryStream.languages?.[0]
-                        ? ` · ${primaryStream.languages[0]}`
-                        : ''}
-                  </span>
-                </>
-              ) : resolvingSources ? (
-                <>
-                  <Loader2 size={15} className="spin" />
-                  <span>Preparing Stream...</span>
-                </>
-              ) : (
-                <>
-                  <RefreshCw size={15} />
-                  <span>No Stream Available</span>
-                </>
-              )}
+              <Play size={16} fill="currentColor" />
+              <span>
+                {historyEntry && historyEntry.positionSec > 10 ? 'Resume Now' : 'Play Now'}
+                {selectedLanguage !== 'all' ? ` · ${selectedLanguage}` : ''}
+              </span>
             </button>
+            <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.68)' }}>
+              Audio, Quality &amp; Servers inside player
+            </span>
           </div>
 
           {availableLanguages.length > 1 && (
@@ -780,11 +762,7 @@ export function DetailsPage() {
                         ...src.streams,
                         ...prioritizedBackups.filter((r) => !src.streams.some((x) => x.url === r.url)),
                       ];
-                      if (src.streams.length === 1) {
-                        launchStream(src.streams[0], orderedBackups, selectedEpisode);
-                      } else {
-                        setActiveSourcePicker({ ...src, backups: orderedBackups });
-                      }
+                      launchStream(src.streams[0], orderedBackups, selectedEpisode);
                     }}
                   >
                     {src.posterUrl ? (
@@ -931,7 +909,7 @@ export function DetailsPage() {
                               ) || enrichedEps[0];
                         launchStream(chosen, enrichedEps, ep);
                       } else {
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                        launchStream(undefined, [], ep);
                       }
                     }}
                     style={{
@@ -1105,54 +1083,6 @@ export function DetailsPage() {
           />
         )}
       </div>
-
-      {/* Quality / Link Picker Modal when a source card has multiple streams */}
-      {activeSourcePicker && (
-        <div className="modal-backdrop" onClick={() => setActiveSourcePicker(null)}>
-          <div
-            className="modal-card"
-            style={{ maxWidth: 480, maxHeight: '78vh', display: 'flex', flexDirection: 'column' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexShrink: 0 }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>{activeSourcePicker.providerName}</h3>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{activeSourcePicker.title}</div>
-              </div>
-              <button type="button" className="icon-circle" onClick={() => setActiveSourcePicker(null)}>
-                <X size={16} />
-              </button>
-            </div>
-            <div className="thin-scrollbar" style={{ display: 'flex', flexDirection: 'column', gap: 8, overflowY: 'auto', paddingRight: 4 }}>
-              {activeSourcePicker.streams.map((s, idx) => (
-                <button
-                  key={`${s.url}_${idx}`}
-                  type="button"
-                  className="pill-btn"
-                  style={{ borderRadius: 12, justifyContent: 'space-between' }}
-                  onClick={() =>
-                    launchStream(s, activeSourcePicker.backups || activeSourcePicker.streams, selectedEpisode)
-                  }
-                >
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.source}</span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-                    {s.isDualAudio && (
-                      <span className="badge" style={{ color: '#fbbf24', borderColor: 'rgba(251,191,36,0.4)', whiteSpace: 'nowrap' }}>
-                        Dual Audio
-                      </span>
-                    )}
-                    {s.languages && s.languages.length > 0 && (
-                      <span className="badge" style={{ whiteSpace: 'nowrap' }}>{s.languages.join(' / ')}</span>
-                    )}
-                    {s.quality && <span className="badge accent" style={{ whiteSpace: 'nowrap' }}>{s.quality}</span>}
-                    <Play size={14} />
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
 
       {trailerUrl && (
         <div className="modal-backdrop" onClick={() => setTrailerUrl(null)}>

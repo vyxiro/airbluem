@@ -7,11 +7,12 @@ import type { MediaItem } from '../types';
 interface HeroCarouselProps {
   items: MediaItem[];
   onOpenDetails: (item: MediaItem) => void;
+  onFastPlay?: (item: MediaItem) => void;
   topLeft?: React.ReactNode;
   topRight?: React.ReactNode;
 }
 
-export function HeroCarousel({ items, onOpenDetails, topLeft, topRight }: HeroCarouselProps) {
+export function HeroCarousel({ items, onOpenDetails, onFastPlay, topLeft, topRight }: HeroCarouselProps) {
   const { state, isBookmarked, toggleBookmark } = useApp();
   const showAmbientPetals = (state?.settings.qualityProfile || 'auto') !== 'data_saver';
   const [index, setIndex] = useState(0);
@@ -205,7 +206,8 @@ export function HeroCarousel({ items, onOpenDetails, topLeft, topRight }: HeroCa
             }}
             onClick={(e) => {
               e.stopPropagation();
-              onOpenDetails(active);
+              if (onFastPlay) onFastPlay(active);
+              else onOpenDetails(active);
             }}
           >
             <Play size={15} fill="currentColor" /> Play Now
