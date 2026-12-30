@@ -22,10 +22,11 @@ const config = {
     backgroundColor: '#050507',
   },
   ios: {
-    contentInset: 'automatic',
+    contentInset: 'never',
     backgroundColor: '#050507',
     allowsLinkPreview: false,
     preferredContentMode: 'mobile',
+    scrollEnabled: true,
   },
 };
 

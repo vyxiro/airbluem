@@ -293,7 +293,9 @@ textarea {
 }
 
 @media (max-width: 768px) {
-  .page-pad,
+  .page-pad {
+    padding: max(16px, env(safe-area-inset-top)) 16px 0;
+  }
   .content-pad {
     padding: 16px 16px 0;
   }
@@ -586,7 +588,7 @@ textarea {
     min-height: clamp(360px, 52dvh, 460px) !important;
   }
   .details-hero-top {
-    padding: 14px 16px 0 !important;
+    padding: max(14px, env(safe-area-inset-top)) 16px 0 !important;
   }
   .details-hero-content {
     padding: 14px 16px 22px !important;
@@ -620,7 +622,7 @@ textarea {
     height: auto !important;
   }
   .sky-hero-top {
-    padding: 12px 14px !important;
+    padding: max(12px, env(safe-area-inset-top)) 14px 12px !important;
   }
   .sky-hero-center {
     padding: 0 18px !important;
