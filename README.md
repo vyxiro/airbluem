@@ -1,20 +1,122 @@
-# AirBluem
+<div align="center">
+  <img src="public/favicon.svg" alt="AirBluem Sakura Logo" width="96" height="96" />
+  <h1>AirBluem</h1>
+  <p><strong>Beyond NetMirror — Ultra-Fast Mobile, TV &amp; Web Streaming Client</strong></p>
+  <p>
+    <a href="https://github.com/vyxiro/cinehole/releases/latest">
+      <img src="https://img.shields.io/badge/Release-v3.0.0-ff6b9d?style=for-the-badge" alt="Release v3.0.0" />
+    </a>
+    <img src="https://img.shields.io/badge/Android%20%26%20TV-APK-4ca8ff?style=for-the-badge" alt="Android & TV APK" />
+    <img src="https://img.shields.io/badge/iOS-Unsigned%20IPA-c084fc?style=for-the-badge" alt="iOS Unsigned IPA" />
+    <img src="https://img.shields.io/badge/Nuvio%20Repos-24%2B-10b981?style=for-the-badge" alt="24+ Nuvio Repos" />
+  </p>
+  <p>
+    <a href="#downloads">Downloads</a> •
+    <a href="#features">Features</a> •
+    <a href="#included-repositories">Repositories</a> •
+    <a href="#custom-sakura-intro-video">Sakura Intro</a> •
+    <a href="#local-development">Local Setup</a> •
+    <a href="#disclaimer">Disclaimer</a>
+  </p>
+</div>
 
-**Beyond NetMirror** — Ultra-fast mobile, TV, and web streaming client & extension aggregator uniting **SkyStream JS**, **Nuvio JS (24 repos)**, **Stremio (53 addons)**, and **CloudStream (`.cs3`, 4 repos)** with an **animated Sakura blossom SVG logo & splash intro**, **OTT platform switcher**, **Top 10 ranked shelf**, **zero-buffer HLS recovery**, and **Cloudflare DoH** ISP bypass.
+---
 
-- **Releases (APK · Low-End TV · 4K TV · Unsigned IPA):** [RELEASES.md](RELEASES.md) · [release.yml](.github/workflows/release.yml)
-- **Canonical Repo Manifest:** [native/airbluem_repos.json](native/airbluem_repos.json)
-- **Custom Sakura Intro Video:** Place your video at `public/intro.mp4` (automatically plays on launch; falls back to the animated Sakura tree SVG intro).
+## Overview
 
-## Disclaimer
+**AirBluem** is a high-speed, zero-clutter streaming client &amp; extension aggregator built for **Android phones**, **low-end 1 GB RAM TV sticks**, **high-end 4K HDR Smart TVs**, **iOS (unsigned IPA)**, and **modern browsers**. It unifies four extension ecosystems behind a **NetMirror-inspired obsidian UI** accented in **Sakura Rose (`#ff6b9d`) → Sky Blue (`#4ca8ff`)** with an animated **Sakura tree &amp; falling petals SVG logo + splash intro**.
 
-> **AirBluem does NOT host, upload, store, distribute, or publish any copyrighted or pirated media content.** It strictly aggregates independent third-party metadata APIs, add-ons, and streaming services on user request.
+---
 
-## Local Quick Start
+## Downloads
+
+Automated builds are published via [GitHub Actions](.github/workflows/release.yml) on every `v*` tag push. Full sideloading instructions live in **[RELEASES.md](RELEASES.md)**.
+
+| Device | Recommended Release File | Notes |
+| --- | --- | --- |
+| **High-End 4K HDR Android TV / Google TV / Shield** | `airbluem-tv-4k-arm64-v8a-vX.apk` | Native libVLC 4K HDR, AC3/EAC3/DTS, **CloudStream `.cs3`**, DoH |
+| **Budget / Older 32-bit Android TV (1–2 GB RAM)** | `airbluem-tv-lowend-armeabi-v7a-vX.apk` | Lightweight 32-bit native build with `.cs3` + hardware decode |
+| **Ultra-Low-End Android TV Box** | `airbluem-lite-tv-universal-vX.apk` | Minimal Capacitor WebView wrapper (enable **Lite TV / Fast**) |
+| **Android Phone / Tablet** | `airbluem-android-universal-vX.apk` | Works across all Android ABIs |
+| **iPhone / iPad (Unsigned Sideload)** | `airbluem-ios-unsigned-vX.ipa` | AltStore, SideStore, or TrollStore (`--no-codesign`) |
+
+---
+
+## Features
+
+- **NetMirror-Level Obsidian UI/UX (Mobile + 10-Foot TV)**
+  - **OTT Platform Switcher Strip** right below the Hero: *All · Netflix · Prime · Disney+ · Apple TV+ · Max · Hotstar+ · Malayalam · Anime*
+  - **Ranked `Top 10 Today` Shelf** with giant outlined rank numbers
+  - **Billboard Hero** with instant **`▶ Play Now`**, **`+ My List`**, and **`Info`** controls + pause-on-hover
+  - **TV D-Pad Focus Rings** + desktop hover shelf scroll arrows + clean 5-tab mobile dock
+- **Fast Play &amp; Zero-Buffering Engine**
+  - Parallel SSE stream racing with per-mirror live probing &amp; RAM pre-warming (`+4` HLS segment lookahead)
+  - Quality profiles: **`TV HD / 4K`**, **`Auto (Fast)`**, and **`Lite TV / Fast`** (caps ≤ 720p for 1 GB RAM sticks)
+  - Automatic HLS `recoverMediaError()` / `startLoad()` stall recovery, `onCanPlay` spinner clearance, and a 1-tap **"Slow? Try Next Mirror"** button
+  - Code-split Vite bundle (`~156 kB` main chunk, `43.7 kB` gzip) + local **WebAssembly (`airbluem_core.wasm`)** search worker
+- **Multi-Audio, Subtitles &amp; Player Power Features**
+  - Real embedded MPEG-TS / HLS audio track detection &amp; switching, `200%` Web Audio volume boost, subtitle sync offset (`±0.5s`), customizable font/color/opacity, **Auto-Play Next**, **Next Ep** button, PiP, lock screen, and IntroDB skip buttons
+- **Built-In ISP Bypass (Cloudflare DoH)**
+  - Toggle **Encrypted DNS** (*Cloudflare 1.1.1.1 / Google / Quad9 / AdGuard / Custom*) with negative caching and circuit-breaker fallback to bypass Jio / Airtel domain blocks
+- **Cookie-Isolated Privacy**
+  - Watch history, bookmarks, and preferences are stored privately per visitor (`airbluem_uid` cookie) — never shared across users
+
+---
+
+## Included Repositories
+
+Full canonical manifest: **[`native/airbluem_repos.json`](native/airbluem_repos.json)**
+
+| Ecosystem | Highlights |
+| --- | --- |
+| **CloudStream `.cs3` (Android &amp; TV APK)** | **Phisher Repo** (`phisherrepo` / `864`), **CNC Verse** (`cncverse`), **CloudStream MegaRepo** (`megarepo`), **Raghav Repo** (`raghav766`) *(replaces archived `bwyw0Mcv` / LikDev)* |
+| **SkyStream JS (`75+` plugins)** | **Sky-Universe** (`universe` → `TJ-Plugins`, `MiraiExt`, `Hindmovie`, `Stars`), **Skystream-BDIX-Plugins**, Redowan, Kaleo, DropDrive |
+| **Nuvio JS (`24` repos / `716+` scrapers)** | All-in-One-Nuvio, CB Providers, **Ray's Nuvio Plugins**, **Hindi-Nuvio**, Einthusan, 4KHDHub, Yoru, + 17 more |
+| **Stremio Addons (`53` addons)** | **Streaming Catalogs (OTT Switcher)**, **IndiaStreams (Hotstar/SonyLIV/Zee5)**, **Malayalam Cinema Hub**, **Indian Regional Catalog**, Anime Kitsu, OpenSubtitles v3, Torrentio, MediaFusion, Comet, Jackettio |
+
+---
+
+## Custom Sakura Intro Video
+
+AirBluem ships with a built-in GPU-accelerated **animated Sakura tree &amp; falling blossom petals SVG logo and splash intro** ([`AirBluemLogo.tsx`](src/components/AirBluemLogo.tsx)).  
+To use your own custom video intro instead, simply place it at:
+
+```text
+public/intro.mp4
+```
+
+It will automatically play once per session on launch (with a **Skip** button) and gracefully fall back to the animated Sakura SVG intro if absent.
+
+---
+
+## Local Development
 
 ```bash
 npm install
-npm run bootstrap   # Syncs SkyStream (incl. BDIX), 24 Nuvio repos (incl. Ray's & Hindi-Nuvio), and 53 Stremio addons
-npm run build       # Compiles WASM core + TypeScript + code-split Vite bundle
-npm start
+npm run bootstrap   # Pre-installs SkyStream (incl. BDIX), 24 Nuvio repos, and 53 Stremio addons
+npm run build       # Compiles airbluem_core.wasm + TypeScript + code-split Vite bundle
+npm start           # Starts Express API/Proxy + UI on http://localhost:4747
 ```
+
+Run tests anytime with:
+
+```bash
+npm run test:api
+```
+
+### Docker Deployment
+
+```bash
+docker build -t airbluem .
+docker run -p 7860:7860 airbluem
+```
+
+Health check endpoint: `GET /api/health`
+
+---
+
+## Disclaimer
+
+> **AirBluem does NOT host, upload, store, distribute, or publish any copyrighted or pirated media content.**
+>
+> AirBluem is strictly a client interface and stream-service aggregator that mixes publicly indexed third-party metadata APIs, community add-ons, and external streaming providers on the user's request. All video streams, metadata, and artwork originate from independent third-party hosts outside AirBluem's control. Any copyright or DMCA takedown requests should be directed to the respective third-party hosting providers.

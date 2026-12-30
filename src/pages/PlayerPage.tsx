@@ -954,7 +954,7 @@ export function PlayerPage() {
           });
       }
 
-      // Path E: Direct Hardware MP4 / Native MKV via CineHole VLC Parallel Range Cache
+      // Path E: Direct Hardware MP4 / Native MKV via AirBluem VLC Parallel Range Cache
       remuxOffsetRef.current = 0;
       setEngineMode('direct');
       video.src = rawOrProxy;

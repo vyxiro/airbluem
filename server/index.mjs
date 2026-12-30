@@ -95,7 +95,7 @@ function signToken(payload) {
 
 function hasValidHumanCookie(req) {
   const cookies = parseCookieHeader(req?.headers?.cookie);
-  const val = String(cookies.cinehole_human || '');
+  const val = String(cookies.airbluem_human || cookies.cinehole_human || '');
   const parts = val.split('.');
   if (parts.length !== 2) return false;
   return signToken(parts[0]) === parts[1];
@@ -132,7 +132,7 @@ app.post('/api/verify-human', (req, res) => {
   const nonce = crypto.randomBytes(8).toString('hex');
   const cookieVal = `${nonce}.${signToken(nonce)}`;
   ensureUserProfileId(req, res);
-  res.append('Set-Cookie', `cinehole_human=${cookieVal}; Path=/; Max-Age=2592000; SameSite=Lax`);
+  res.append('Set-Cookie', `airbluem_human=${cookieVal}; Path=/; Max-Age=2592000; SameSite=Lax`);
   res.json({ ok: true, humanVerified: true });
 });
 
@@ -814,7 +814,7 @@ app.delete('/api/extensions/:packageName', async (req, res) => {
     return;
   }
   const pkg = req.params.packageName;
-  if (pkg === 'dev.cinehole.showcase') {
+  if (pkg === 'dev.airbluem.showcase') {
     res.status(400).json({ error: 'Built-in showcase plugin can be disabled, not deleted.' });
     return;
   }

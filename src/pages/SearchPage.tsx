@@ -28,8 +28,8 @@ interface SavedSearchSnapshot {
   sections: SearchSectionView[];
 }
 
-const SEARCH_SESSION_KEY = 'cinehole_last_search_v1';
-const SEARCH_HISTORY_KEY = 'cinehole_search_history_v1';
+const SEARCH_SESSION_KEY = 'airbluem_last_search_v1';
+const SEARCH_HISTORY_KEY = 'airbluem_search_history_v1';
 const MAX_SEARCH_HISTORY = 12;
 
 let lastSearchMemory: SavedSearchSnapshot | null = null;

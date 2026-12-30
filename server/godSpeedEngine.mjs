@@ -191,8 +191,8 @@ const PRIORITY_SKY_PACKAGES = [
   'com.arranoust.anizone',
   'com.igris.repo.anisuge',
   'com.igris.repo.mplayer',
-  'dev.cinehole.archive',
-  'dev.cinehole.showcase',
+  'dev.airbluem.archive',
+  'dev.airbluem.showcase',
 ];
 
 const NON_GLOBAL_REPOS = new Set([
@@ -949,7 +949,7 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
 
   // 2. SkyStream Extensions (priority top 18 + anime filter if anime)
   const skyList = (state.extensions || [])
-    .filter((e) => e.enabled !== false && isAllowedExtension(e) && e.packageName !== 'dev.cinehole.showcase' && !isCoolingDown(`sky:${e.packageName}`));
+    .filter((e) => e.enabled !== false && isAllowedExtension(e) && e.packageName !== 'dev.airbluem.showcase' && !isCoolingDown(`sky:${e.packageName}`));
 
   for (const ext of skyList) {
     const idx = PRIORITY_SKY_PACKAGES.indexOf(ext.packageName);

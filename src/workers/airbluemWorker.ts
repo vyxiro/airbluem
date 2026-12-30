@@ -1,4 +1,4 @@
-// CineHole Off-Main-Thread WebAssembly + Media Worker
+// AirBluem Off-Main-Thread WebAssembly + Media Worker
 
 interface WasmExports {
   memory: WebAssembly.Memory;
@@ -20,13 +20,13 @@ async function ensureWasm(): Promise<boolean> {
       let result: WebAssembly.WebAssemblyInstantiatedSource;
       if (typeof WebAssembly.instantiateStreaming === 'function') {
         try {
-          result = await WebAssembly.instantiateStreaming(fetch('/wasm/cinehole_core.wasm'));
+          result = await WebAssembly.instantiateStreaming(fetch('/wasm/airbluem_core.wasm'));
         } catch {
-          const buf = await (await fetch('/wasm/cinehole_core.wasm')).arrayBuffer();
+          const buf = await (await fetch('/wasm/airbluem_core.wasm')).arrayBuffer();
           result = await WebAssembly.instantiate(buf);
         }
       } else {
-        const buf = await (await fetch('/wasm/cinehole_core.wasm')).arrayBuffer();
+        const buf = await (await fetch('/wasm/airbluem_core.wasm')).arrayBuffer();
         result = await WebAssembly.instantiate(buf);
       }
       wasmExports = result.instance.exports as unknown as WasmExports;

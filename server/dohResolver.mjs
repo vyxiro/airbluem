@@ -149,7 +149,7 @@ export async function resolveHostViaDoh(hostname) {
 }
 
 // Node/undici compatible custom DNS lookup that prefers DoH when enabled and falls back cleanly
-export function airlumeDnsLookup(hostname, options, callback) {
+export function airbluemDnsLookup(hostname, options, callback) {
   const cb = typeof options === 'function' ? options : callback;
   const opts = typeof options === 'object' && options !== null ? options : {};
   if (!config.enabled || !hostname || net.isIP(hostname) !== 0) {

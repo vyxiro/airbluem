@@ -32,6 +32,7 @@ permissions:
 
 env:
   FLUTTER_VERSION: 3.47.7
+  # Update this URL after renaming your Render service (currently live at cinehole.onrender.com)
   AIRBLUEM_SERVER_URL: https://cinehole.onrender.com
 
 jobs:

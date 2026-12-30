@@ -13,7 +13,7 @@ import { DetailsPage } from './pages/DetailsPage';
 import { PlayerPage } from './pages/PlayerPage';
 import { SettingsPage } from './pages/SettingsPage';
 
-const HUMAN_LOCAL_KEY = 'cinehole_human_verified_v1';
+const HUMAN_LOCAL_KEY = 'airbluem_human_verified_v1';
 
 function BotProtectionGate({ onVerified }: { onVerified: () => void }) {
   const [status, setStatus] = useState<'checking' | 'ready' | 'error'>('checking');

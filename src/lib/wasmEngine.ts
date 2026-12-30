@@ -8,7 +8,7 @@ let wasmActiveFlag = false;
 function getWorker(): Worker | null {
   if (typeof window === 'undefined' || typeof Worker === 'undefined') return null;
   if (worker) return worker;
-  worker = new Worker(new URL('../workers/cineholeWorker.ts', import.meta.url), { type: 'module' });
+  worker = new Worker(new URL('../workers/airbluemWorker.ts', import.meta.url), { type: 'module' });
   worker.onmessage = (ev: MessageEvent<{ id: number; ok: boolean; result?: unknown; error?: string }>) => {
     const p = pending.get(ev.data.id);
     if (!p) return;

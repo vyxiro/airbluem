@@ -303,7 +303,7 @@ export const ARCHIVED_REPO_REDIRECTS = [
 export const CINEMETA_ADDON = PREINSTALLED_ADDONS[0];
 
 export const DEMO_PLUGIN_MANIFEST = {
-  packageName: 'dev.cinehole.showcase',
+  packageName: 'dev.airbluem.showcase',
   name: 'AirBluem Showcase',
   version: 2,
   repositoryId: 'LocalShowcase',
@@ -318,7 +318,7 @@ export const DEMO_PLUGIN_MANIFEST = {
 };
 
 export const ARCHIVE_PLUGIN_MANIFEST = {
-  packageName: 'dev.cinehole.archive',
+  packageName: 'dev.airbluem.archive',
   name: 'Public Domain Cinema',
   version: 1,
   repositoryId: 'LocalShowcase',
@@ -385,6 +385,9 @@ export const EXCLUDED_ADDON_IDS = new Set([
 
 export const EXCLUDED_EXTENSION_PACKAGES = new Set([
   'dev.cinehole.nasa',
+  'dev.cinehole.showcase',
+  'dev.cinehole.archive',
+  'dev.airbluem.nasa',
   'com.igris.repo.youtube',
   'com.igris.repo.playeztvliveevents',
   'com.igris.repo.playztv',
@@ -419,7 +422,7 @@ export const DEMO_PLUGIN_SCRIPT = `(function() {
   var CATALOG = [
     {
       title: "Tears of Steel",
-      url: "cinehole://showcase/tears-of-steel",
+      url: "airbluem://showcase/tears-of-steel",
       posterUrl: "https://images.metahub.space/poster/medium/tt2285752/img",
       bannerUrl: "https://images.metahub.space/background/medium/tt2285752/img",
       type: "movie",
@@ -439,7 +442,7 @@ export const DEMO_PLUGIN_SCRIPT = `(function() {
     },
     {
       title: "Big Buck Bunny",
-      url: "cinehole://showcase/big-buck-bunny",
+      url: "airbluem://showcase/big-buck-bunny",
       posterUrl: "https://images.metahub.space/poster/medium/tt1254207/img",
       bannerUrl: "https://images.metahub.space/background/medium/tt1254207/img",
       type: "movie",
@@ -465,7 +468,7 @@ export const DEMO_PLUGIN_SCRIPT = `(function() {
     },
     {
       title: "Sintel",
-      url: "cinehole://showcase/sintel",
+      url: "airbluem://showcase/sintel",
       posterUrl: "https://images.metahub.space/poster/medium/tt1727587/img",
       bannerUrl: "https://images.metahub.space/background/medium/tt1727587/img",
       type: "movie",
@@ -492,7 +495,7 @@ export const DEMO_PLUGIN_SCRIPT = `(function() {
     },
     {
       title: "Elephants Dream",
-      url: "cinehole://showcase/elephants-dream",
+      url: "airbluem://showcase/elephants-dream",
       posterUrl: "https://images.metahub.space/poster/medium/tt0807840/img",
       bannerUrl: "https://images.metahub.space/background/medium/tt0807840/img",
       type: "movie",
@@ -519,7 +522,7 @@ export const DEMO_PLUGIN_SCRIPT = `(function() {
     },
     {
       title: "Open Cinema Anthology",
-      url: "cinehole://showcase/open-cinema-series",
+      url: "airbluem://showcase/open-cinema-series",
       posterUrl: "https://images.metahub.space/poster/medium/tt2285752/img",
       bannerUrl: "https://images.metahub.space/background/medium/tt1727587/img",
       type: "series",
@@ -532,7 +535,7 @@ export const DEMO_PLUGIN_SCRIPT = `(function() {
       episodes: [
         {
           name: "Episode 1: Tears of Steel",
-          url: "cinehole://showcase/ep/1",
+          url: "airbluem://showcase/ep/1",
           season: 1,
           episode: 1,
           description: "Futuristic Amsterdam sci-fi short in adaptive HLS.",
@@ -543,7 +546,7 @@ export const DEMO_PLUGIN_SCRIPT = `(function() {
         },
         {
           name: "Episode 2: Sintel",
-          url: "cinehole://showcase/ep/2",
+          url: "airbluem://showcase/ep/2",
           season: 1,
           episode: 2,
           description: "Fantasy dragon quest in adaptive HLS.",
@@ -554,7 +557,7 @@ export const DEMO_PLUGIN_SCRIPT = `(function() {
         },
         {
           name: "Episode 3: Big Buck Bunny",
-          url: "cinehole://showcase/ep/3",
+          url: "airbluem://showcase/ep/3",
           season: 1,
           episode: 3,
           description: "Classic open animation test stream.",
@@ -738,7 +741,7 @@ const DEFAULT_STATE = {
     dohEnabled: false,
     dohProvider: 'cloudflare',
     dohCustomUrl: '',
-    activeExtensionId: 'dev.cinehole.showcase',
+    activeExtensionId: 'dev.airbluem.showcase',
     subtitleFontSize: 20,
     subtitleColor: '#FFFFFF',
     subtitleBgOpacity: 0.65,
@@ -930,7 +933,7 @@ export function parseCookieHeader(cookieHeader) {
 
 export function ensureUserProfileId(req, res) {
   const cookies = parseCookieHeader(req?.headers?.cookie);
-  const existing = String(cookies.cinehole_uid || '').trim();
+  const existing = String(cookies.airbluem_uid || cookies.cinehole_uid || '').trim();
   if (/^[a-zA-Z0-9_-]{8,64}$/.test(existing)) {
     return existing;
   }
@@ -938,7 +941,7 @@ export function ensureUserProfileId(req, res) {
   if (res?.setHeader) {
     res.setHeader(
       'Set-Cookie',
-      `cinehole_uid=${uid}; Path=/; Max-Age=31536000; SameSite=Lax`,
+      `airbluem_uid=${uid}; Path=/; Max-Age=31536000; SameSite=Lax`,
     );
   }
   return uid;

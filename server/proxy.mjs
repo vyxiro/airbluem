@@ -1,7 +1,7 @@
 import net from 'node:net';
 import os from 'node:os';
 import { Agent, fetch as undiciFetch } from 'undici';
-import { airlumeDnsLookup } from './dohResolver.mjs';
+import { airbluemDnsLookup } from './dohResolver.mjs';
 
 const DEFAULT_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -12,7 +12,7 @@ export const proxyHttpAgent = new Agent({
   pipelining: 1,
   keepAliveTimeout: 30_000,
   keepAliveMaxTimeout: 60_000,
-  connect: { timeout: 3500, lookup: airlumeDnsLookup },
+  connect: { timeout: 3500, lookup: airbluemDnsLookup },
 });
 
 async function fetchWithSafeRedirects(targetUrl, opts = {}, maxHops = 5) {

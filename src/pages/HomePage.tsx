@@ -152,7 +152,7 @@ export function HomePage() {
           ? Promise.resolve(baseFeedCache)
           : (async () => {
               const archiveExt = state?.extensions.find(
-                (e) => e.packageName === 'dev.cinehole.archive' && e.enabled !== false && e.packageName !== activeExt?.packageName,
+                (e) => e.packageName === 'dev.airbluem.archive' && e.enabled !== false && e.packageName !== activeExt?.packageName,
               );
               const kitsuAddon = state?.addons.find((a) => a.id === 'community.anime.kitsu' && a.enabled !== false);
               const [popMovies, popSeries, mlLatest, indiaTrend, archiveRes, kitsuRes] = await Promise.allSettled([
@@ -562,8 +562,8 @@ export function HomePage() {
                     'com.igris.repo.cinestream',
                     'com.kaleo.castletv',
                     'com.netmirror.skystream',
-                    'dev.cinehole.showcase',
-                    'dev.cinehole.archive',
+                    'dev.airbluem.showcase',
+                    'dev.airbluem.archive',
                   ];
                   const ia = FEATURED.indexOf(a.packageName);
                   const ib = FEATURED.indexOf(b.packageName);

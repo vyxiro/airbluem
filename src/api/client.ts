@@ -803,7 +803,7 @@ export interface WatchSessionSnapshot {
   savedAt: number;
 }
 
-const LAST_WATCH_SESSION_KEY = 'cinehole_last_watch_session_v1';
+const LAST_WATCH_SESSION_KEY = 'airbluem_last_watch_session_v1';
 
 export function saveLastWatchSession(session: Omit<WatchSessionSnapshot, 'savedAt'>) {
   try {

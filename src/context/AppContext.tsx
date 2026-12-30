@@ -26,7 +26,7 @@ interface AppContextValue {
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
-const LOCAL_PROFILE_KEY = 'cinehole_personal_profile_v1';
+const LOCAL_PROFILE_KEY = 'airbluem_personal_profile_v1';
 
 function readLocalProfile(): {
   history?: WatchHistoryEntry[];
@@ -37,7 +37,9 @@ function readLocalProfile(): {
   preferredSubtitleLang?: string;
 } | null {
   try {
-    const raw = localStorage.getItem(LOCAL_PROFILE_KEY);
+    const raw =
+      localStorage.getItem(LOCAL_PROFILE_KEY) ||
+      localStorage.getItem('cinehole_personal_profile_v1');
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;

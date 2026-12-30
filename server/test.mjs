@@ -26,13 +26,13 @@ async function run() {
   assert.ok(state.addons.some((a) => a.id === 'com.linvo.cinemeta'), 'Cinemeta built-in addon missing');
   assert.ok(state.addons.some((a) => a.id === 'org.stremio.opensubtitlesv3'), 'OpenSubtitles v3 addon missing');
   assert.ok(!state.addons.some((a) => a.id === 'org.radios' || a.id === 'nl.leander.motorsport-hub'), 'Non-movie/TV addon still present');
-  assert.ok(state.extensions.some((e) => e.packageName === 'dev.cinehole.showcase'), 'Showcase plugin missing');
-  assert.ok(state.extensions.some((e) => e.packageName === 'dev.cinehole.archive'), 'Archive plugin missing');
-  assert.ok(!state.extensions.some((e) => e.packageName === 'dev.cinehole.nasa'), 'NASA plugin should be removed');
+  assert.ok(state.extensions.some((e) => e.packageName === 'dev.airbluem.showcase'), 'Showcase plugin missing');
+  assert.ok(state.extensions.some((e) => e.packageName === 'dev.airbluem.archive'), 'Archive plugin missing');
+  assert.ok(!state.extensions.some((e) => e.packageName === 'dev.airbluem.nasa' || e.packageName === 'dev.cinehole.nasa'), 'NASA plugin should be removed');
   assert.ok(state.extensions.length >= 65, 'All SkyStream extensions should be pre-installed');
   assert.ok(state.nuvioRepos.length >= 18 && state.nuvioPlugins.length >= 400, 'Expanded Nuvio repos & scrapers should be pre-installed');
 
-  const demo = state.extensions.find((e) => e.packageName === 'dev.cinehole.showcase');
+  const demo = state.extensions.find((e) => e.packageName === 'dev.airbluem.showcase');
 
   const home = await invokeSkyPlugin(demo, 'getHome');
   assert.ok(home && Array.isArray(home.Trending) && home.Trending.length > 0, 'getHome should return Trending items');
@@ -40,10 +40,10 @@ async function run() {
   const searchRes = await invokeSkyPlugin(demo, 'search', ['Sintel']);
   assert.ok(Array.isArray(searchRes) && searchRes.some((i) => i.title === 'Sintel'), 'search should find Sintel');
 
-  const detail = await invokeSkyPlugin(demo, 'load', ['cinehole://showcase/open-cinema-series']);
+  const detail = await invokeSkyPlugin(demo, 'load', ['airbluem://showcase/open-cinema-series']);
   assert.ok(detail && Array.isArray(detail.episodes) && detail.episodes.length === 3, 'load should return 3 episodes');
 
-  const streams = await invokeSkyPlugin(demo, 'loadStreams', ['cinehole://showcase/sintel']);
+  const streams = await invokeSkyPlugin(demo, 'loadStreams', ['airbluem://showcase/sintel']);
   assert.ok(Array.isArray(streams) && streams.length === 2, 'loadStreams should return 2 streams for sintel');
   assert.ok(streams[0].url.startsWith('/api/proxy?url='), 'THEO HLS stream should be wrapped via /api/proxy');
 
@@ -73,7 +73,7 @@ async function run() {
   assert.equal(isAllowedPublicUrl('http://192.168.1.1/a'), false);
   assert.equal(isAllowedPublicUrl('file:///etc/passwd'), false);
 
-  const vtt = srtToVtt('1\r\n00:00:01,500 --> 00:00:04,000\r\nHello CineHole\r\n');
+  const vtt = srtToVtt('1\r\n00:00:01,500 --> 00:00:04,000\r\nHello AirBluem\r\n');
   assert.ok(vtt.startsWith('WEBVTT') && vtt.includes('00:00:01.500 --> 00:00:04.000'), 'SRT->VTT conversion failed');
 
   const m3u8Url = resolveMagicStreamUrl(`magic_m3u8:${Buffer.from('#EXTM3U\n').toString('base64')}`);
@@ -91,9 +91,9 @@ async function run() {
   assert.ok(bins.ffmpeg && bins.ffprobe, 'ffmpeg & ffprobe binaries should be detected');
   await assert.rejects(() => inspectMediaStream('http://127.0.0.1:9999/test.mkv'), /Disallowed stream URL/);
 
-  // Verify local WebAssembly binary (cinehole_core.wasm) compiles & validates cleanly
-  const wasmBytes = await fs.readFile('./public/wasm/cinehole_core.wasm');
-  assert.ok(WebAssembly.validate(wasmBytes), 'cinehole_core.wasm must pass WebAssembly.validate');
+  // Verify local WebAssembly binary (airbluem_core.wasm) compiles & validates cleanly
+  const wasmBytes = await fs.readFile('./public/wasm/airbluem_core.wasm');
+  assert.ok(WebAssembly.validate(wasmBytes), 'airbluem_core.wasm must pass WebAssembly.validate');
   const { instance } = await WebAssembly.instantiate(wasmBytes);
   assert.equal(typeof instance.exports.fuzzyScore, 'function', 'fuzzyScore export missing in WASM');
   assert.equal(typeof instance.exports.scanTsPackets, 'function', 'scanTsPackets export missing in WASM');
@@ -152,7 +152,7 @@ async function run() {
   assert.equal(state.bookmarks.length, 0, 'Global shared state should not expose personal bookmarks');
   let cookieSet = '';
   const generatedUid = ensureUserProfileId({ headers: {} }, { setHeader: (k, v) => { if (k === 'Set-Cookie') cookieSet = v; } });
-  assert.ok(cookieSet.includes(`cinehole_uid=${generatedUid}`), 'Should issue Set-Cookie for new visitors');
+  assert.ok(cookieSet.includes(`airbluem_uid=${generatedUid}`), 'Should issue Set-Cookie for new visitors');
   await updateUserProfile('test_user_a', (p) => ({ ...p, history: [{ id: 'movie1', title: 'Inception' }] }));
   const profileB = await loadUserProfile('test_user_b');
   assert.equal(profileB.history.length, 0, 'Friend B must never see User A watch history');
@@ -160,7 +160,7 @@ async function run() {
   await fs.rm(`${PROFILES_DIR}/test_user_b.json`, { force: true });
   assert.equal(isAllowedNuvioScraper({ id: 'vidsrc', url: 'https://example.com/vidsrc.js' }), false, 'OOM-leaking vidsrc scraper must be quarantined');
 
-  // Verify Airlume v2 features: Malayalam catalogs, CloudStream .cs3 registry, DoH, TV quality profiles & path traversal guard
+  // Verify AirBluem v3 features: Malayalam catalogs, CloudStream .cs3 registry, DoH, TV quality profiles & path traversal guard
   assert.ok(state.addons.some((a) => a.id === 'org.malayalam.cinema.hub'), 'Malayalam Cinema Hub missing');
   assert.ok(state.addons.some((a) => a.id === 'com.stremio.indianStreamCatalog'), 'Indian Regional Catalog missing');
   assert.ok(state.addons.some((a) => a.id === 'in.rdata.indiastreams'), 'IndiaStreams missing');

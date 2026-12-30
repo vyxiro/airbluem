@@ -999,10 +999,10 @@ textarea {
 }
 
 .spin {
-  animation: cinehole-spin 0.9s linear infinite;
+  animation: airbluem-spin 0.9s linear infinite;
 }
 
-@keyframes cinehole-spin {
+@keyframes airbluem-spin {
   from {
     transform: rotate(0deg);
   }

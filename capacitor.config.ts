@@ -1,5 +1,5 @@
 // Capacitor Hybrid Shell configuration for AirBluem (Option B: Lite APK / Low-End TV / Lite Unsigned IPA)
-const serverUrl = process.env.AIRBLUEM_SERVER_URL || process.env.AIRLUME_SERVER_URL || undefined;
+const serverUrl = process.env.AIRBLUEM_SERVER_URL || undefined;
 
 const config = {
   appId: 'app.airbluem.client',
