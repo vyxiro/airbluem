@@ -1,4 +1,4 @@
-# AirBluem v3.6.0 — True OG Clarity Patch & Zero-Clutter UI/UX
+# AirBluem v3.6.1 — True OG Clarity Patch + Both Unsigned IPAs & Fixed Exact-UI APK
 
 **AirBluem v3.5.0** delivers near-instant OTT app switching (`< 40 ms` cached + background prewarm + SWR), **12 real inline SVG app logos** (All Apps, Netflix, Prime Video, Disney+, Apple TV+, Max, Hotstar+, MUBI, Crunchyroll, IMDb Top, Fresh Hits, Anime), a dedicated **Browse by Language** pill right next to Search, hardened subtitle fetching with `Indflix` repo added, **Title + Year + IMDb** search with Zero-Buffer Fast Play first, and **Crisp 480p / Low-End TV clarity optimization**.
 
@@ -8,18 +8,18 @@
 
 | Device | File |
 | --- | --- |
-| **Android Phone, Tablet & Low-End TV (Exact AirBluem UI)** | `airbluem-lite-tv-universal-v3.6.0.apk` |
-| **iPhone & iPad Unsigned IPA (Exact AirBluem UI)** | `airbluem-exact-ui-ios-unsigned-v3.6.0.ipa` *(AltStore / SideStore / TrollStore / Sideloadly)* |
+| **Android Phone, Tablet & Low-End TV (Exact AirBluem UI)** | `airbluem-lite-tv-universal-v3.6.1.apk` |
+| **iPhone & iPad Unsigned IPA (Exact AirBluem UI)** | `airbluem-exact-ui-ios-unsigned-v3.6.1.ipa` *(AltStore / SideStore / TrollStore / Sideloadly)* |
 
 ### Native Flutter Option A (`.cs3` CloudStream + `libVLC` 4K HDR + DoH)
 
 | Device | File |
 | --- | --- |
-| **High-End 4K HDR Android TV / Shield / Google TV** | `airbluem-tv-4k-arm64-v8a-v3.6.0.apk` |
-| **Budget / Older 32-bit Android TV (1–2 GB RAM)** | `airbluem-tv-lowend-armeabi-v7a-v3.6.0.apk` |
-| **Android Phone / Tablet (Universal)** | `airbluem-android-universal-v3.6.0.apk` |
-| **Android x86_64 Emulator / TV** | `airbluem-android-x86_64-v3.6.0.apk` |
-| **iPhone / iPad Unsigned IPA (Native `.cs3` + `libVLC`)** | `airbluem-ios-unsigned-v3.6.0.ipa` *(AltStore / SideStore / TrollStore)* |
+| **High-End 4K HDR Android TV / Shield / Google TV** | `airbluem-tv-4k-arm64-v8a-v3.6.1.apk` |
+| **Budget / Older 32-bit Android TV (1–2 GB RAM)** | `airbluem-tv-lowend-armeabi-v7a-v3.6.1.apk` |
+| **Android Phone / Tablet (Universal)** | `airbluem-android-universal-v3.6.1.apk` |
+| **Android x86_64 Emulator / TV** | `airbluem-android-x86_64-v3.6.1.apk` |
+| **iPhone / iPad Unsigned IPA (Native `.cs3` + `libVLC`)** | `airbluem-ios-unsigned-v3.6.1.ipa` *(AltStore / SideStore / TrollStore)* |
 
 ## What's New in v3.6.0
 

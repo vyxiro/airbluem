@@ -1,6 +1,6 @@
 {
   "name": "airbluem",
-  "version": "3.6.0",
+  "version": "3.6.1",
   "private": true,
   "description": "AirBluem — Beyond NetMirror streaming client (SkyStream JS, Nuvio, Stremio, CloudStream .cs3)",
   "type": "module",

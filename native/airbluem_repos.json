@@ -1,6 +1,6 @@
 {
   "brand": "AirBluem",
-  "version": "3.6.0",
+  "version": "3.6.1",
   "appId": "app.airbluem.client",
   "defaultDoh": {
     "enabled": true,

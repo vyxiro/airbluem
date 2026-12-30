@@ -79,7 +79,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
@@ -94,27 +94,37 @@ jobs:
           npm install --no-save @capacitor/core@${{ env.CAPACITOR_VERSION }} @capacitor/cli@${{ env.CAPACITOR_VERSION }} @capacitor/android@${{ env.CAPACITOR_VERSION }}
           npx cap add android
           npx cap sync android
-          for dir in android/app/src/main/res/mipmap-*; do
+          # Only replace bitmap launcher PNGs in density folders — NEVER write .png into mipmap-anydpi-v26!
+          for dir in android/app/src/main/res/mipmap-mdpi android/app/src/main/res/mipmap-hdpi android/app/src/main/res/mipmap-xhdpi android/app/src/main/res/mipmap-xxhdpi android/app/src/main/res/mipmap-xxxhdpi; do
             if [ -d "$dir" ] && [ -f public/logo.png ]; then
-              cp public/logo.png "$dir/ic_launcher.png" || true
-              cp public/logo.png "$dir/ic_launcher_round.png" || true
-              cp public/logo.png "$dir/ic_launcher_foreground.png" || true
+              [ -f "$dir/ic_launcher.png" ] && cp public/logo.png "$dir/ic_launcher.png"
+              [ -f "$dir/ic_launcher_round.png" ] && cp public/logo.png "$dir/ic_launcher_round.png"
+              [ -f "$dir/ic_launcher_foreground.png" ] && cp public/logo.png "$dir/ic_launcher_foreground.png"
             fi
           done
           node -e '
             const fs = require("fs");
+            const sPath = "android/app/src/main/res/values/strings.xml";
+            if (fs.existsSync(sPath)) {
+              let sx = fs.readFileSync(sPath, "utf8");
+              sx = sx.replace(/<string name="app_name">[^<]*<\/string>/, `<string name="app_name">AirBluem</string>`);
+              sx = sx.replace(/<string name="title_activity_main">[^<]*<\/string>/, `<string name="title_activity_main">AirBluem</string>`);
+              fs.writeFileSync(sPath, sx, "utf8");
+            }
             const p = "android/app/src/main/AndroidManifest.xml";
             let xml = fs.readFileSync(p, "utf8");
             if (!xml.includes("android.software.leanback")) {
               xml = xml.replace("<application", `<uses-feature android:name="android.software.leanback" android:required="false" />\n    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />\n    <application`);
             }
             if (!xml.includes("android:usesCleartextTraffic")) {
-              xml = xml.replace("<application", `<application android:usesCleartextTraffic="true" android:hardwareAccelerated="true"`);
+              xml = xml.replace(/<application\b/, `<application android:usesCleartextTraffic="true"`);
+            }
+            if (!xml.includes("android:hardwareAccelerated")) {
+              xml = xml.replace(/<application\b/, `<application android:hardwareAccelerated="true"`);
             }
             if (!xml.includes("LEANBACK_LAUNCHER")) {
               xml = xml.replace(/(<category\s+android:name="android\.intent\.category\.LAUNCHER"\s*\/>)/, `$1\n                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />`);
             }
-            xml = xml.replace(/android:label="[^"]*"/, `android:label="AirBluem"`);
             fs.writeFileSync(p, xml, "utf8");
           '
       - name: Build Exact-UI Universal APK
@@ -134,12 +144,12 @@ jobs:
           artifacts: "airbluem-lite-tv-universal-${{ needs.meta.outputs.version }}.apk"
           token: ${{ secrets.GITHUB_TOKEN }}
 
-  # Single macOS job builds BOTH unsigned IPAs sequentially (Exact-UI FIRST, then Native Flutter Option A)
-  # to avoid splitting limited free macOS runner quota and hitting the 15-min queue cancellation timeout.
+  # Single Intel macOS runner (avoids current macOS arm64 capacity outage on GitHub Actions!)
+  # Builds Exact-UI IPA FIRST (uploads immediately), then Native Flutter Option A IPA.
   ios_unsigned_ipas:
     name: Unsigned iOS IPAs (Exact AirBluem UI + Native .cs3/libVLC)
     needs: [meta, create_release]
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
