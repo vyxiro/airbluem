@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 96" fill="none">
+  <defs>
+    <linearGradient id="wGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ff6b9d"/>
+      <stop offset="52%" stop-color="#c084fc"/>
+      <stop offset="100%" stop-color="#4ca8ff"/>
+    </linearGradient>
+    <linearGradient id="wBark" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#7c3a57"/>
+      <stop offset="100%" stop-color="#b56588"/>
+    </linearGradient>
+  </defs>
+  <path d="M24 34 C82 10 160 10 232 23 C246 25 256 23 264 20" stroke="url(#wBark)" stroke-width="3" stroke-linecap="round"/>
+  <path d="M100 18 C114 9 128 6 142 5" stroke="url(#wBark)" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="62" cy="21" r="6.5" fill="#ff6b9d"/>
+  <circle cx="72" cy="16" r="5" fill="#ffc4dc"/>
+  <circle cx="142" cy="7" r="5.5" fill="#ff8ab5"/>
+  <circle cx="186" cy="16" r="6.5" fill="#ffb3d1"/>
+  <circle cx="232" cy="22" r="5.8" fill="#4ca8ff"/>
+  <circle cx="252" cy="19" r="4.2" fill="#bae6fd"/>
+  <ellipse cx="148" cy="24" rx="3.8" ry="2" fill="#ffb3d1" opacity="0.9"/>
+  <ellipse cx="212" cy="28" rx="3.4" ry="1.8" fill="#93c5fd" opacity="0.9"/>
+  <text x="140" y="68" text-anchor="middle" font-size="42" font-weight="900" letter-spacing="-1.4" fill="#f9fafb" font-family="system-ui,-apple-system,Segoe UI,sans-serif">
+    air<tspan fill="url(#wGrad)">bluem</tspan>
+  </text>
+  <path d="M62 79 Q140 87 218 79" stroke="url(#wGrad)" stroke-width="2.4" stroke-linecap="round" opacity="0.8"/>
+</svg>

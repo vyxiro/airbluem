@@ -3,7 +3,7 @@ import { Home, Info, Search, LayoutGrid, Library, Settings, Sun, Moon } from 'lu
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { DisclaimerModal } from './DisclaimerModal';
-import { AirBluemLogo } from './AirBluemLogo';
+import { AirBluemPrismIcon } from './AirBluemLogo';
 
 const DESTINATIONS = [
   { path: '/home', label: 'Home', icon: Home },
@@ -39,7 +39,7 @@ export function Sidebar() {
             padding: 4,
           }}
         >
-          <AirBluemLogo size={42} />
+          <AirBluemPrismIcon size={40} />
         </button>
 
         <nav className="sidebar-nav-list">

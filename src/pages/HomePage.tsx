@@ -7,7 +7,7 @@ import type { MediaItem } from '../types';
 import { HeroCarousel } from '../components/HeroCarousel';
 import { ContinueWatchingCard, MediaCard, MediaRow, TopTenRow } from '../components/MediaRow';
 import { DisclaimerModal } from '../components/DisclaimerModal';
-import { AirBluemLogo } from '../components/AirBluemLogo';
+import { AirBluemWordmark } from '../components/AirBluemLogo';
 
 const OTT_PLATFORMS = [
   { id: 'all', label: 'All', color: '#ff6b9d', manifest: '', type: 'movie', catId: '' },
@@ -303,7 +303,7 @@ export function HomePage() {
 
   const homeTopLeft = (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flexWrap: 'wrap' }}>
-      <AirBluemLogo size={34} showWordmark />
+      <AirBluemWordmark height={42} />
       <button
         type="button"
         onClick={() => {

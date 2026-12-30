@@ -1,5 +1,5 @@
-const CACHE_NAME = 'airbluem-shell-v7';
-const PRECACHE = ['/', '/favicon.svg', '/logo.png', '/manifest.webmanifest', '/wasm/airbluem_core.wasm'];
+const CACHE_NAME = 'airbluem-shell-v8';
+const PRECACHE = ['/', '/favicon.svg', '/crest.svg', '/wordmark.svg', '/logo.png', '/manifest.webmanifest', '/wasm/airbluem_core.wasm'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

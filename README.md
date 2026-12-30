@@ -1,6 +1,7 @@
 <div align="center">
-  <img src="public/favicon.svg" alt="AirBluem Sakura Logo" width="96" height="96" />
-  <h1>AirBluem</h1>
+  <img src="public/crest.svg" alt="AirBluem Moonlit Torii Sakura Crest" width="168" height="168" />
+  <br />
+  <img src="public/wordmark.svg" alt="AirBluem" width="260" />
   <p><strong>Beyond NetMirror — Ultra-Fast Mobile, TV &amp; Web Streaming Client</strong></p>
   <p>
     <a href="https://github.com/vyxiro/cinehole/releases/latest">
