@@ -5,7 +5,6 @@ const config = {
   appId: 'app.airbluem.client',
   appName: 'AirBluem',
   webDir: 'dist',
-  bundledWebRuntime: false,
   server: serverUrl
     ? {
         url: serverUrl,

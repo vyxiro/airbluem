@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version tag (e.g. v3.4.1)'
+        description: 'Release version tag (e.g. v3.4.2)'
         required: true
-        default: 'v3.4.1'
+        default: 'v3.4.2'
         type: string
       build_capacitor_exact_ui:
         description: 'Build Exact AirBluem UI APK (Phone/TV) & Unsigned IPA (iPhone/iPad)'
@@ -27,11 +27,17 @@ on:
     tags:
       - 'v*'
 
+# Prevent back-to-back tag pushes from piling up and starving GitHub's macOS runner queue
+concurrency:
+  group: airbluem-release-pipeline
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
 env:
   FLUTTER_VERSION: 3.47.7
+  CAPACITOR_VERSION: '7'
   # Live AirBluem server powering exact-UI Capacitor APK & Unsigned IPA (update after renaming Render service)
   AIRBLUEM_SERVER_URL: https://cinehole.onrender.com
 
@@ -85,10 +91,9 @@ jobs:
         env:
           AIRBLUEM_SERVER_URL: ${{ env.AIRBLUEM_SERVER_URL }}
         run: |
-          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+          npm install --no-save @capacitor/core@${{ env.CAPACITOR_VERSION }} @capacitor/cli@${{ env.CAPACITOR_VERSION }} @capacitor/android@${{ env.CAPACITOR_VERSION }}
           npx cap add android
           npx cap sync android
-          # Apply AirBluem launcher icons across densities when present
           for dir in android/app/src/main/res/mipmap-*; do
             if [ -d "$dir" ] && [ -f public/logo.png ]; then
               cp public/logo.png "$dir/ic_launcher.png" || true
@@ -118,6 +123,7 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug
           cp app/build/outputs/apk/debug/app-debug.apk "../airbluem-lite-tv-universal-${{ needs.meta.outputs.version }}.apk"
+          ls -lh "../airbluem-lite-tv-universal-${{ needs.meta.outputs.version }}.apk"
       - uses: ncipollo/release-action@v1
         with:
           tag: ${{ needs.meta.outputs.version }}
@@ -128,35 +134,49 @@ jobs:
           artifacts: "airbluem-lite-tv-universal-${{ needs.meta.outputs.version }}.apk"
           token: ${{ secrets.GITHUB_TOKEN }}
 
-  capacitor_ios_unsigned:
-    name: Exact UI iOS Unsigned IPA (iPhone & iPad)
+  # Single macOS job builds BOTH unsigned IPAs sequentially (Exact-UI FIRST, then Native Flutter Option A)
+  # to avoid splitting limited free macOS runner quota and hitting the 15-min queue cancellation timeout.
+  ios_unsigned_ipas:
+    name: Unsigned iOS IPAs (Exact AirBluem UI + Native .cs3/libVLC)
     needs: [meta, create_release]
-    if: ${{ github.event_name == 'push' || github.event.inputs.build_capacitor_exact_ui == 'true' }}
     runs-on: macos-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: npm
+          path: airbluem-meta
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
-      - name: Build AirBluem Web Bundle
-        run: |
-          npm ci
-          npm run build
-      - name: Scaffold Capacitor iOS + AirBluem Branding & Streaming Info.plist
+      - uses: actions/setup-node@v4
+        if: ${{ github.event_name == 'push' || github.event.inputs.build_capacitor_exact_ui == 'true' }}
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: airbluem-meta/package-lock.json
+
+      - name: Build Exact-UI Unsigned IPA (iPhone & iPad)
+        if: ${{ github.event_name == 'push' || github.event.inputs.build_capacitor_exact_ui == 'true' }}
         env:
           AIRBLUEM_SERVER_URL: ${{ env.AIRBLUEM_SERVER_URL }}
+          VER: ${{ needs.meta.outputs.version }}
         run: |
-          npm install --no-save @capacitor/core @capacitor/cli @capacitor/ios
+          cd airbluem-meta
+          npm ci
+          npm run build
+          npm install --no-save @capacitor/core@${{ env.CAPACITOR_VERSION }} @capacitor/cli@${{ env.CAPACITOR_VERSION }} @capacitor/ios@${{ env.CAPACITOR_VERSION }}
           npx cap add ios
           npx cap sync ios
+
+          if [ -f ios/App/Podfile ] && [ ! -d ios/App/App.xcworkspace ]; then
+            (cd ios/App && pod install --repo-update)
+          fi
+
           ICON_DIR="ios/App/App/Assets.xcassets/AppIcon.appiconset"
           if [ -d "$ICON_DIR" ] && [ -f public/logo.png ]; then
             sips -z 1024 1024 public/logo.png --out "$ICON_DIR/AppIcon-512@2x.png" || true
           fi
+
           PLIST="ios/App/App/Info.plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName AirBluem" "$PLIST" || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string AirBluem" "$PLIST"
           /usr/libexec/PlistBuddy -c "Set :CFBundleName AirBluem" "$PLIST" || true
@@ -177,20 +197,24 @@ jobs:
           /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations~ipad:1 string UIInterfaceOrientationPortraitUpsideDown" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations~ipad:2 string UIInterfaceOrientationLandscapeLeft" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations~ipad:3 string UIInterfaceOrientationLandscapeRight" "$PLIST"
-      - name: Build Exact-UI Unsigned IPA (--no-codesign)
-        run: |
+
           cd ios/App
           if [ -d App.xcworkspace ]; then
             xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos -derivedDataPath build \
-              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" build
           else
             xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos -derivedDataPath build \
-              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" build
           fi
-          mkdir -p Payload
+          rm -rf Payload && mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/App.app Payload/App.app
-          zip -r "../../airbluem-exact-ui-ios-unsigned-${{ needs.meta.outputs.version }}.ipa" Payload
-      - uses: ncipollo/release-action@v1
+          zip -r "../../../airbluem-exact-ui-ios-unsigned-${VER}.ipa" Payload
+          test -s "../../../airbluem-exact-ui-ios-unsigned-${VER}.ipa"
+          ls -lh "../../../airbluem-exact-ui-ios-unsigned-${VER}.ipa"
+
+      - name: Upload Exact-UI Unsigned IPA Immediately
+        if: ${{ github.event_name == 'push' || github.event.inputs.build_capacitor_exact_ui == 'true' }}
+        uses: ncipollo/release-action@v1
         with:
           tag: ${{ needs.meta.outputs.version }}
           allowUpdates: true
@@ -198,6 +222,58 @@ jobs:
           omitBodyDuringUpdate: true
           omitNameDuringUpdate: true
           artifacts: "airbluem-exact-ui-ios-unsigned-${{ needs.meta.outputs.version }}.ipa"
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: subosito/flutter-action@v2
+        if: ${{ github.event_name == 'push' || github.event.inputs.build_flutter_native == 'true' }}
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+
+      - name: Build Native Flutter Option A Unsigned IPA (.cs3 + libVLC)
+        if: ${{ github.event_name == 'push' || github.event.inputs.build_flutter_native == 'true' }}
+        env:
+          VER: ${{ needs.meta.outputs.version }}
+        run: |
+          REPO="${{ github.event.inputs.flutter_upstream_repo || 'https://github.com/akashdh11/skystream.git' }}"
+          git clone --depth 1 "$REPO" flutter-app
+          cd flutter-app
+          mkdir -p assets assets/plugins
+          cp ../airbluem-meta/native/airbluem_repos.json assets/airbluem_repos.json || true
+          cp ../airbluem-meta/public/favicon.svg assets/airbluem_logo.svg || true
+          cp ../airbluem-meta/public/crest.svg assets/airbluem_crest.svg || true
+          cp ../airbluem-meta/public/wordmark.svg assets/airbluem_wordmark.svg || true
+          cp ../airbluem-meta/public/logo.png assets/airbluem_icon.png || true
+          if [ -f ios/Runner/Info.plist ]; then
+            PLIST="ios/Runner/Info.plist"
+            /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName AirBluem" "$PLIST" || true
+            /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST" || true
+            /usr/libexec/PlistBuddy -c "Set :NSAppTransportSecurity:NSAllowsArbitraryLoads true" "$PLIST" || /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$PLIST"
+            /usr/libexec/PlistBuddy -c "Delete :UIBackgroundModes" "$PLIST" || true
+            /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array" "$PLIST"
+            /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes:0 string audio" "$PLIST"
+          fi
+          flutter pub get
+          flutter gen-l10n || true
+          dart run build_runner build --delete-conflicting-outputs || true
+          rm -f packages/flutter_torrent_server/assets/torrserver/TorrServer-*
+          flutter build ios --release --no-codesign
+          rm -rf Payload && mkdir -p Payload
+          mv build/ios/iphoneos/Runner.app Payload/
+          zip -r "../airbluem-ios-unsigned-${VER}.ipa" Payload
+          test -s "../airbluem-ios-unsigned-${VER}.ipa"
+          ls -lh "../airbluem-ios-unsigned-${VER}.ipa"
+
+      - name: Upload Native Flutter Unsigned IPA
+        if: ${{ github.event_name == 'push' || github.event.inputs.build_flutter_native == 'true' }}
+        uses: ncipollo/release-action@v1
+        with:
+          tag: ${{ needs.meta.outputs.version }}
+          allowUpdates: true
+          replacesArtifacts: true
+          omitBodyDuringUpdate: true
+          omitNameDuringUpdate: true
+          artifacts: "airbluem-ios-unsigned-${{ needs.meta.outputs.version }}.ipa"
           token: ${{ secrets.GITHUB_TOKEN }}
 
   flutter_android:
@@ -271,63 +347,4 @@ jobs:
           omitBodyDuringUpdate: true
           omitNameDuringUpdate: true
           artifacts: "airbluem-*.apk"
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-  flutter_ios_unsigned:
-    name: Native Flutter Option A iOS IPA (.cs3 + libVLC)
-    needs: [meta, create_release]
-    if: ${{ github.event_name == 'push' || github.event.inputs.build_flutter_native == 'true' }}
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          path: airbluem-meta
-      - name: Clone Flutter Native Source
-        run: |
-          REPO="${{ github.event.inputs.flutter_upstream_repo || 'https://github.com/akashdh11/skystream.git' }}"
-          git clone --depth 1 "$REPO" flutter-app
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: latest-stable
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-      - name: Apply AirBluem Branding & Strip Unused Desktop Binaries
-        run: |
-          cd flutter-app
-          mkdir -p assets assets/plugins
-          cp ../airbluem-meta/native/airbluem_repos.json assets/airbluem_repos.json || true
-          cp ../airbluem-meta/public/favicon.svg assets/airbluem_logo.svg || true
-          cp ../airbluem-meta/public/crest.svg assets/airbluem_crest.svg || true
-          cp ../airbluem-meta/public/wordmark.svg assets/airbluem_wordmark.svg || true
-          cp ../airbluem-meta/public/logo.png assets/airbluem_icon.png || true
-          if [ -f ios/Runner/Info.plist ]; then
-            PLIST="ios/Runner/Info.plist"
-            /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName AirBluem" "$PLIST" || true
-            /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST" || true
-            /usr/libexec/PlistBuddy -c "Set :NSAppTransportSecurity:NSAllowsArbitraryLoads true" "$PLIST" || /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$PLIST"
-            /usr/libexec/PlistBuddy -c "Delete :UIBackgroundModes" "$PLIST" || true
-            /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array" "$PLIST"
-            /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes:0 string audio" "$PLIST"
-          fi
-          flutter pub get
-          flutter gen-l10n || true
-          dart run build_runner build --delete-conflicting-outputs || true
-          rm -f packages/flutter_torrent_server/assets/torrserver/TorrServer-*
-      - name: Build Unsigned IPA (--no-codesign)
-        run: |
-          cd flutter-app
-          flutter build ios --release --no-codesign
-          mkdir -p Payload
-          mv build/ios/iphoneos/Runner.app Payload/
-          zip -r "../airbluem-ios-unsigned-${{ needs.meta.outputs.version }}.ipa" Payload
-      - uses: ncipollo/release-action@v1
-        with:
-          tag: ${{ needs.meta.outputs.version }}
-          allowUpdates: true
-          replacesArtifacts: true
-          omitBodyDuringUpdate: true
-          omitNameDuringUpdate: true
-          artifacts: "airbluem-ios-unsigned-${{ needs.meta.outputs.version }}.ipa"
           token: ${{ secrets.GITHUB_TOKEN }}
