@@ -1512,23 +1512,26 @@ export function PlayerPage() {
     }
   };
 
-  // Automatic fake-1080p / blurry stream self-upgrade (runs silently, max once per title/mirror)
+  // Automatic blurry Castle/hscow & fake-1080p stream self-upgrade (runs silently, max once per title/mirror)
   useEffect(() => {
     if (!playing || !activeStream?.url || realVideoSize.h <= 0) return;
+    const rawStr = `${activeStream.rawUrl || activeStream.url} ${activeStream.source || ''}`;
+    const isBlurryCdn = /hscow\.com|\bcastle\b/i.test(rawStr);
     const claimsHd = /1080p|2160p|4k/i.test(`${activeStream.quality || ''} ${activeStream.source || ''}`);
-    const isBlurry = realVideoSize.h < 580 || (claimsHd && realBitrateMbps > 0 && realBitrateMbps < 1.15);
+    const isBlurry = isBlurryCdn || realVideoSize.h < 580 || (claimsHd && realBitrateMbps > 0 && realBitrateMbps < 1.15);
     if (!isBlurry) return;
     if (autoUpgradedStreamRef.current === activeStream.url) return;
     const sharper = allStreams.find(
       (s) =>
         s.url !== activeStream.url &&
         !failedUrlsRef.current.has(s.url) &&
-        /\b(web[\s._-]*dl|blu[\s._-]*ray|remux|1080p|2160p|4k)\b/i.test(`${s.quality || ''} ${s.source || ''} ${s.description || ''}`) &&
+        !/hscow\.com|\bcastle\b/i.test(`${s.rawUrl || s.url} ${s.source || ''}`) &&
+        /\b(web[\s._-]*dl|blu[\s._-]*ray|remux|movy|movienerds|1080p|720p)\b/i.test(`${s.quality || ''} ${s.source || ''} ${s.description || ''}`) &&
         !/\b(cam|hdcam|hdts|telesync|scr|yify|yts)\b/i.test(`${s.source || ''} ${s.description || ''}`),
     );
     if (!sharper) return;
     autoUpgradedStreamRef.current = sharper.url;
-    switchToStream(sharper, 'Auto-upgraded to sharper mirror');
+    switchToStream(sharper, 'Switched to crisp HD stream');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, realVideoSize.h, realBitrateMbps, activeStream?.url, allStreams.length]);
 

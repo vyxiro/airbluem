@@ -343,26 +343,47 @@ export async function getAllProviderMetrics() {
   return providerStats;
 }
 
-function parseQualityScore(qStr = '', sourceStr = '') {
+function detectRealUrlQuality(rawUrl = '', qStr = '', sourceStr = '') {
+  const u = String(rawUrl || '').toLowerCase();
+  if (/s2160p|\/2160p?\/|_2160p/.test(u)) return '4K';
+  if (/s1080p|\/1080p?\/|_1080p/.test(u)) return '1080p';
+  if (/s720p|\/720p?\/|_720p/.test(u)) return '720p';
+  if (/s480p|\/480p?\/|_480p/.test(u)) return '480p';
   const txt = `${qStr} ${sourceStr}`.toLowerCase();
-  if (/2160p|4k|uhd/.test(txt)) return 400;
-  if (/1080p|fhd/.test(txt)) return 310;
-  if (/720p|hd/.test(txt)) return 220;
-  if (/480p|sd/.test(txt)) return 140;
-  if (/360p|240p/.test(txt)) return 40;
+  if (/2160p|4k|uhd/.test(txt)) return '4K';
+  if (/1080p|fhd/.test(txt)) return '1080p';
+  if (/720p|hd/.test(txt)) return '720p';
+  if (/480p|sd/.test(txt)) return '480p';
+  return qStr || 'Auto';
+}
+
+function parseQualityScore(qStr = '', sourceStr = '', rawUrl = '') {
+  const realQ = detectRealUrlQuality(rawUrl, qStr, sourceStr).toLowerCase();
+  if (/2160p|4k|uhd/.test(realQ)) return 400;
+  if (/1080p|fhd/.test(realQ)) return 310;
+  if (/720p|hd/.test(realQ)) return 220;
+  if (/480p|sd/.test(realQ)) return 140;
+  if (/360p|240p/.test(realQ)) return 40;
   return 180;
 }
 
-// Prefer true OG masters (REMUX / BluRay / WEB-DL / healthy bitrate) and penalize blurry fake-1080p / CAM / tiny encodes
+// Prefer true OG masters (REMUX / BluRay / WEB-DL / high-bitrate CDNs) and penalize blurry Castle/hscow & fake-1080p encodes
 export function parseClarityBonus(txt = '') {
   const s = String(txt || '').toLowerCase();
   let bonus = 0;
 
-  // Source master quality
+  // Source master quality & empirically verified high-bitrate crisp CDNs
   if (/\b(remux|blu[\s._-]*ray|bdrip)\b/.test(s)) bonus += 170;
   else if (/\b(web[\s._-]*dl|amzn|atvp|dsnp|nf\b|netflix|prime|appletv)\b/.test(s)) bonus += 145;
   else if (/\b(webrip|hdrip|hdtv|brrip)\b/.test(s)) bonus += 85;
   if (/\b(ddp[\s._-]*5\.?1|atmos|truehd|dts[\s._-]*hd|flac)\b/.test(s)) bonus += 55;
+
+  // Movy / MovieNerds verified real H.264 high-bitrate streams (5.1 MB/6s 1080p, 2.7 MB/6s 720p!)
+  if (/goldenkite\.top|stormhive\.top|solarspark\.top|\bmovy\b/.test(s)) bonus += 120;
+  if (/movienerds|criterion|panavision/.test(s)) bonus += 75;
+
+  // Castle / hscow.com serves heavily compressed ~127KB/segment blurry video even when labeled "1080P"!
+  if (/hscow\.com|\bcastle\b/.test(s)) bonus -= 260;
 
   // File-size bitrate check (stops fake blurry 400MB "1080p" encodes!)
   const claims1080 = /1080p|fhd|2160p|4k/.test(s);
@@ -396,15 +417,20 @@ export function detectClarityLabel(txt = '') {
 }
 
 export function rankStreamsList(streams, qualityProfile = 'auto') {
-  return [...streams].sort((a, b) => {
+  return [...streams]
+    .map((s) => {
+      const honestQ = detectRealUrlQuality(s.rawUrl || s.url, s.quality, s.source);
+      return honestQ && honestQ !== s.quality ? { ...s, quality: honestQ } : s;
+    })
+    .sort((a, b) => {
     const av = a.verified ? 1 : 0;
     const bv = b.verified ? 1 : 0;
     if (av !== bv) return bv - av;
 
     const aSpeed = a.latencyMs ?? 3000;
     const bSpeed = b.latencyMs ?? 3000;
-    const aQual = parseQualityScore(a.quality, a.source);
-    const bQual = parseQualityScore(b.quality, b.source);
+    const aQual = parseQualityScore(a.quality, a.source, a.rawUrl || a.url);
+    const bQual = parseQualityScore(b.quality, b.source, b.rawUrl || b.url);
 
     const aRaw = `${a.rawUrl || a.url} ${a.source || ''} ${a.quality || ''} ${a.description || ''}`;
     const bRaw = `${b.rawUrl || b.url} ${b.source || ''} ${b.quality || ''} ${b.description || ''}`;
@@ -425,7 +451,7 @@ export function rankStreamsList(streams, qualityProfile = 'auto') {
 
     if (qualityProfile === 'data_saver') {
       // Low-end TV / Data Saver mode: maximize clarity at 480p-720p H.264!
-      // Sharp 720p WEB-DL > clean 480p WEB-DL > 1080p H.264 >> blurry 360p/240p or CAM
+      // Crisp Movy 720p (3.6 Mbps) > clean 480p WEB-DL > 1080p H.264 >> blurry Castle 127KB / 360p / CAM
       const saverQual = (q) => (q === 220 ? 360 : q === 140 ? 295 : q === 310 ? 210 : q === 400 ? 60 : q === 40 ? 20 : 200);
       const saverBonus = (txt, isHls) => {
         let bonus = isHls || /\.m3u8(\?|$)/i.test(txt) ? 140 : /\.mp4(\?|$)/i.test(txt) ? 70 : /\.(mkv|avi)(\?|$)/i.test(txt) ? -320 : 0;
@@ -437,14 +463,16 @@ export function rankStreamsList(streams, qualityProfile = 'auto') {
       return bScore - aScore;
     }
 
-    // Default Auto mode: balanced clarity, quality & browser compatibility
+    // Default Auto mode (Website + Phone + TV): sweet-spot crisp TRUE 1080p (~6.8 Mbps) ranks #1!
+    // Avoids heavy 12.4MB/6s 4K proxy stalls AND avoids blurry 127KB Castle streams!
+    const autoQual = (q) => (q === 310 ? 390 : q === 400 ? 315 : q === 220 ? 235 : q === 140 ? 120 : q === 40 ? 30 : 180);
     const formatBonus = (txt, isHls) => {
       let bonus = isHls || /\.m3u8(\?|$)/i.test(txt) ? 110 : /\.mp4(\?|$)/i.test(txt) ? 45 : /\.(mkv|avi)(\?|$)/i.test(txt) ? -180 : 0;
       if (/\/h265\/|[._-]h265|hevc|x265|10bit/i.test(txt)) bonus -= 420;
       return bonus;
     };
-    const aScore = aQual + aClarity * 0.9 - aSpeed * 0.16 + formatBonus(aRaw, a.isHls);
-    const bScore = bQual + bClarity * 0.9 - bSpeed * 0.16 + formatBonus(bRaw, b.isHls);
+    const aScore = autoQual(aQual) + aClarity - aSpeed * 0.14 + formatBonus(aRaw, a.isHls);
+    const bScore = autoQual(bQual) + bClarity - bSpeed * 0.14 + formatBonus(bRaw, b.isHls);
     return bScore - aScore;
   });
 }

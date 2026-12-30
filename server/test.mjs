@@ -213,8 +213,19 @@ async function run() {
   );
   assert.equal(ogRanked[0].source, '1080p AMZN WEB-DL DDP5.1', 'auto must rank true OG 1080p WEB-DL ahead of fake starved 450MB YIFY and HDCAM');
 
+  const castleVsMovy = rankStreamsList(
+    [
+      { url: 'https://img1.hscow.com/hls_mps/abc/720/index_287.m3u8', source: 'Castle [OST] - 1080P', quality: '1080P', verified: true, latencyMs: 180, isHls: true },
+      { url: 'https://moon.goldenkite.top/vdb/xyz/index-s2160p-v1-a1.m3u8', source: 'Movy Boise - 4K', quality: '4K', verified: true, latencyMs: 240, isHls: true },
+      { url: 'https://moon.goldenkite.top/vd/xyz/index-s1080p-v1-a1.m3u8', source: 'Movy Miami - 1080p', quality: '1080p', verified: true, latencyMs: 250, isHls: true },
+    ],
+    'auto',
+  );
+  assert.equal(castleVsMovy[0].source, 'Movy Miami - 1080p', 'auto must pick crisp sweet-spot Movy 1080p (6.8Mbps) ahead of heavy 4K and blurry Castle 127KB/720p');
+  assert.equal(castleVsMovy.find((s) => /Castle/.test(s.source))?.quality, '720p', 'Castle /720/ URL must be relabeled honestly to 720p');
+
   console.log(
-    `All AirBluem v3.6 tests passed! (ext: ${state.extensions.length}, nuvio: ${state.nuvioPlugins.length} across ${state.nuvioRepos.length} repos, addons: ${state.addons.length}, cs3Repos: ${CLOUDSTREAM_REPOS.length})`,
+    `All AirBluem v3.9 tests passed! (ext: ${state.extensions.length}, nuvio: ${state.nuvioPlugins.length} across ${state.nuvioRepos.length} repos, addons: ${state.addons.length}, cs3Repos: ${CLOUDSTREAM_REPOS.length})`,
   );
 }
 
