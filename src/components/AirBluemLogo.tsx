@@ -233,21 +233,33 @@ export function AirBluemLogo({ size = 128 }: { size?: number; showWordmark?: boo
             <use href="#a1Sakura5" transform="translate(46 84) scale(1.05)" />
           </g>
 
-          {/* CENTERPIECE: 14 layered falling sakura leaves/petals swirling across moon & Torii */}
-          <use href="#a1LeafPetal" fill="#ffd6e7" className="ab-leaf ab-l1" transform="translate(148 54) scale(1.45)" />
-          <use href="#a1LeafPetal" fill="#ff6b9d" className="ab-leaf ab-l2" transform="translate(124 62) scale(1.2)" />
-          <use href="#a1LeafPetal" fill="#7dd3fc" className="ab-leaf ab-l3" transform="translate(162 48) scale(1.15)" />
-          <use href="#a1LeafPetal" fill="#fff0f6" className="ab-leaf ab-l4" transform="translate(94 68) scale(1.05)" />
-          <use href="#a1LeafPetal" fill="#ff8ab6" className="ab-leaf ab-l5" transform="translate(138 76) scale(1.3)" />
-          <use href="#a1LeafPetal" fill="#bae6fd" className="ab-leaf ab-l6" transform="translate(76 74) scale(0.95)" />
-          <use href="#a1LeafPetal" fill="#ffc4dc" className="ab-leaf ab-l7" transform="translate(170 68) scale(1.0)" />
-          <use href="#a1LeafPetal" fill="#f9a8d4" className="ab-leaf ab-l8" transform="translate(108 50) scale(1.2)" />
-          <use href="#a1LeafPetal" fill="#ffe4ef" className="ab-leaf ab-l9" transform="translate(154 84) scale(1.12)" />
-          <use href="#a1LeafPetal" fill="#93c5fd" className="ab-leaf ab-l10" transform="translate(130 42) scale(0.92)" />
-          <use href="#a1LeafPetal" fill="#ff7aa8" className="ab-leaf ab-l11" transform="translate(86 52) scale(1.1)" />
-          <use href="#a1LeafPetal" fill="#ffffff" className="ab-leaf ab-l12" transform="translate(116 86) scale(0.88)" />
-          <use href="#a1LeafPetal" fill="#ffb3d1" className="ab-leaf ab-l13" transform="translate(142 96) scale(1.05)" />
-          <use href="#a1LeafPetal" fill="#bae6fd" className="ab-leaf ab-l14" transform="translate(64 60) scale(0.82)" />
+          {/* CENTERPIECE: 20 properly-anchored falling sakura leaves cascading across moon, Torii & water */}
+          {[
+            [152, 44, 1.25, '#ffd6e7', 'ab-l1'],
+            [128, 52, 1.1, '#ff6b9d', 'ab-wB ab-l2'],
+            [168, 58, 1.05, '#7dd3fc', 'ab-wC ab-l3'],
+            [102, 48, 0.95, '#fff0f6', 'ab-l4'],
+            [142, 64, 1.2, '#ff8ab6', 'ab-wB ab-l5'],
+            [82, 54, 0.9, '#bae6fd', 'ab-wC ab-l6'],
+            [116, 68, 1.0, '#ffc4dc', 'ab-l7'],
+            [162, 42, 0.85, '#f9a8d4', 'ab-wB ab-l8'],
+            [94, 74, 1.15, '#ffe4ef', 'ab-wC ab-l9'],
+            [136, 36, 0.92, '#93c5fd', 'ab-l10'],
+            [68, 62, 1.05, '#ff7aa8', 'ab-wB ab-l1'],
+            [146, 82, 0.95, '#ffffff', 'ab-l3'],
+            [124, 80, 1.12, '#ffb3d1', 'ab-wC ab-l5'],
+            [56, 76, 0.82, '#bae6fd', 'ab-wB ab-l7'],
+            [108, 60, 1.3, '#ff8ab6', 'ab-l9'],
+            [174, 72, 0.88, '#ffd6e7', 'ab-wC ab-l2'],
+            [74, 86, 0.98, '#ff6b9d', 'ab-l4'],
+            [158, 92, 1.05, '#7dd3fc', 'ab-wB ab-l6'],
+            [88, 42, 0.78, '#fff0f6', 'ab-wC ab-l8'],
+            [134, 94, 0.9, '#f9a8d4', 'ab-l10'],
+          ].map(([x, y, s, color, cls], idx) => (
+            <g key={idx} transform={`translate(${x} ${y}) scale(${s})`}>
+              <use href="#a1LeafPetal" fill={String(color)} className={`ab-leaf ${cls}`} />
+            </g>
+          ))}
         </g>
       </svg>
     </span>
