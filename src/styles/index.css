@@ -41,8 +41,7 @@
   font-display: swap;
 }
 
-:root,
-[data-theme='dark'] {
+:root {
   --bg: #050507;
   --bg-elevated: #0d0d13;
   --surface: #13131b;
@@ -64,107 +63,6 @@
   --text-subtle: #6b7280;
   --card-shadow: 0 14px 36px rgba(0, 0, 0, 0.7);
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-/* AMOLED Pure Black — True pixel-off OLED theme for phones & 4K OLED TVs */
-[data-theme='amoled'] {
-  --bg: #000000;
-  --bg-elevated: #050507;
-  --surface: #0a0a0d;
-  --surface-2: #121218;
-  --dock-bg: rgba(0, 0, 0, 0.78);
-  --dock-border: rgba(255, 255, 255, 0.16);
-  --pill-active: linear-gradient(135deg, rgba(255, 107, 157, 0.36), rgba(76, 168, 255, 0.3));
-  --border: rgba(255, 255, 255, 0.1);
-  --border-strong: rgba(255, 255, 255, 0.18);
-  --primary: #ff6b9d;
-  --primary-2: #4ca8ff;
-  --primary-hover: #ff85af;
-  --primary-glow: rgba(255, 107, 157, 0.26);
-  --secondary: #10b981;
-  --danger: #ef4444;
-  --amber: #f59e0b;
-  --text: #ffffff;
-  --text-muted: #a1a1aa;
-  --text-subtle: #71717a;
-  --card-shadow: 0 16px 40px rgba(0, 0, 0, 0.9);
-  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-/* Nothing Grid — Technical drafting grid, pure black canvas, crisp red dot accent */
-[data-theme='nothing'] {
-  --bg: #000000;
-  --bg-elevated: #090909;
-  --surface: #0e0e0e;
-  --surface-2: #181818;
-  --dock-bg: rgba(8, 8, 8, 0.86);
-  --dock-border: rgba(255, 255, 255, 0.24);
-  --pill-active: rgba(215, 25, 33, 0.26);
-  --border: rgba(255, 255, 255, 0.16);
-  --border-strong: rgba(255, 255, 255, 0.28);
-  --primary: #d71921;
-  --primary-2: #ffffff;
-  --primary-hover: #ef2b33;
-  --primary-glow: rgba(215, 25, 33, 0.26);
-  --secondary: #ffffff;
-  --danger: #d71921;
-  --amber: #f59e0b;
-  --text: #f5f5f5;
-  --text-muted: #a3a3a3;
-  --text-subtle: #737373;
-  --card-shadow: none;
-  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-[data-theme='nothing'] body {
-  background-color: #000000;
-  background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
-  background-size: 36px 36px;
-}
-
-[data-theme='nothing'] .app-shell,
-[data-theme='nothing'] .main-viewport,
-[data-theme='nothing'] #root {
-  background: transparent;
-}
-
-[data-theme='nothing'] .shelf-title,
-[data-theme='nothing'] .settings-group-title {
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-}
-
-[data-theme='nothing'] .settings-card {
-  border-style: dashed;
-}
-
-[data-theme='nothing'] .pill-btn.primary {
-  background: #d71921;
-  border-color: #d71921;
-}
-
-[data-theme='light'] {
-  --bg: #f5f1ec;
-  --bg-elevated: #faf8f5;
-  --surface: #ffffff;
-  --surface-2: #e8e2d8;
-  --dock-bg: #faf8f5;
-  --dock-border: #e2dacd;
-  --pill-active: rgba(198, 53, 35, 0.14);
-  --border: #e2dacd;
-  --border-strong: #cfc4b3;
-  --primary: #c63523;
-  --primary-hover: #b22b1b;
-  --primary-glow: rgba(198, 53, 35, 0.2);
-  --secondary: #059669;
-  --danger: #dc2626;
-  --amber: #d97706;
-  --text: #2c2521;
-  --text-muted: #5c5c5c;
-  --text-subtle: #7c756e;
-  --card-shadow: 0 10px 26px rgba(44, 37, 33, 0.1);
 }
 
 *,
@@ -304,10 +202,6 @@ textarea {
   background: rgba(255, 255, 255, 0.08);
 }
 
-[data-theme='light'] .rail-item:hover .rail-icon-pill {
-  background: rgba(0, 0, 0, 0.06);
-}
-
 .rail-item.active .rail-icon-pill {
   background: var(--pill-active);
 }
@@ -356,11 +250,6 @@ textarea {
     align-items: center;
     justify-content: space-around;
     z-index: 50;
-  }
-  [data-theme='light'] .bottom-nav {
-    background: rgba(250, 248, 245, 0.86);
-    border-color: rgba(0, 0, 0, 0.1);
-    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.14);
   }
   .bottom-nav-btn {
     flex: 1;
@@ -458,11 +347,6 @@ textarea {
     linear-gradient(180deg, rgba(0, 0, 0, 0.5) 0%, transparent 26%, rgba(0, 0, 0, 0.55) 68%, var(--bg) 100%);
 }
 
-[data-theme='light'] .sky-hero-scrim {
-  background:
-    linear-gradient(180deg, rgba(0, 0, 0, 0.35) 0%, transparent 28%, rgba(245, 241, 236, 0.65) 75%, var(--bg) 100%);
-}
-
 .sky-hero-top {
   position: absolute;
   top: 0;
@@ -521,11 +405,6 @@ textarea {
   font-size: 13px;
   color: rgba(255, 255, 255, 0.88);
   margin-bottom: 14px;
-}
-
-[data-theme='light'] .sky-hero-meta {
-  color: #ffffff;
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
 }
 
 .sky-hero-arrow {
@@ -884,10 +763,6 @@ textarea {
 }
 .thin-scrollbar::-webkit-scrollbar-track {
   background: transparent;
-}
-
-[data-theme='light'] .source-card {
-  background: var(--surface);
 }
 
 .source-card:hover {

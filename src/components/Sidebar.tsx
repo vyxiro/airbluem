@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Home, Info, Search, LayoutGrid, Library, Settings, Sun, Moon } from 'lucide-react';
+import { Home, Info, Search, LayoutGrid, Library, Settings } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { DisclaimerModal } from './DisclaimerModal';
@@ -16,15 +16,9 @@ const DESTINATIONS = [
 export function Sidebar() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { state, updateSettings } = useApp();
+  const { state } = useApp();
   const [disclaimerOpen, setDisclaimerOpen] = useState(false);
-  const currentTheme = state?.settings.theme || 'dark';
-  const isLight = currentTheme === 'light';
-  const cycleTheme = () => {
-    const order = ['dark', 'amoled', 'nothing', 'light'] as const;
-    const next = order[(order.indexOf(currentTheme as (typeof order)[number]) + 1) % order.length];
-    void updateSettings({ theme: next });
-  };
+  void state;
 
   const isActive = (path: string) => {
     if (path === '/home' && location.pathname === '/') return true;
@@ -70,15 +64,6 @@ export function Sidebar() {
         </nav>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'center' }}>
-          <button
-            type="button"
-            className="icon-circle"
-            onClick={cycleTheme}
-            title={`Theme: ${currentTheme} (click to switch)`}
-            aria-label="Cycle UI theme"
-          >
-            {isLight ? <Moon size={16} /> : <Sun size={16} />}
-          </button>
           <button
             type="button"
             className="icon-circle"

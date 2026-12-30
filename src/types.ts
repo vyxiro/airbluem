@@ -154,7 +154,6 @@ export interface NuvioPlugin {
 export type QualityProfile = 'auto' | 'tv_hq' | 'data_saver';
 export type DohProvider = 'cloudflare' | 'google' | 'quad9' | 'adguard' | 'custom';
 export type DebridProvider = 'none' | 'realdebrid' | 'alldebrid' | 'torbox' | 'premiumize';
-export type UiTheme = 'dark' | 'amoled' | 'nothing' | 'light';
 
 export interface CloudStreamRepo {
   id: string;
@@ -169,7 +168,7 @@ export interface CloudStreamRepo {
 }
 
 export interface AppSettings {
-  theme: UiTheme;
+  theme: 'dark';
   defaultHomeScreen: '/home' | '/explore';
   watchHistoryEnabled: boolean;
   titlePosition: 'below' | 'overlay' | 'hidden';

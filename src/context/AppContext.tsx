@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { stateApi } from '../api/client';
-import type { AppSettings, AppState, MediaItem, UiTheme, WatchHistoryEntry } from '../types';
+import type { AppSettings, AppState, MediaItem, WatchHistoryEntry } from '../types';
 
 export interface ToastMessage {
   id: string;
@@ -31,7 +31,6 @@ const LOCAL_PROFILE_KEY = 'airbluem_personal_profile_v1';
 function readLocalProfile(): {
   history?: WatchHistoryEntry[];
   bookmarks?: MediaItem[];
-  theme?: UiTheme;
   activeExtensionId?: string;
   preferredAudioLang?: string;
   preferredSubtitleLang?: string;
@@ -53,7 +52,6 @@ function writeLocalProfile(next: AppState) {
       JSON.stringify({
         history: next.history || [],
         bookmarks: next.bookmarks || [],
-        theme: next.settings?.theme || 'dark',
         activeExtensionId: next.settings?.activeExtensionId || '',
         preferredAudioLang: next.settings?.preferredAudioLang || 'Original',
         preferredSubtitleLang: next.settings?.preferredSubtitleLang || 'en',
@@ -86,7 +84,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const s = await stateApi.get();
       const local = readLocalProfile();
       const patchSettings: Partial<AppSettings> = {};
-      if (local?.theme && local.theme !== s.settings?.theme) patchSettings.theme = local.theme;
       if (local?.preferredAudioLang && local.preferredAudioLang !== s.settings?.preferredAudioLang) {
         patchSettings.preferredAudioLang = local.preferredAudioLang;
       }
@@ -136,10 +133,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [refreshState]);
 
   useEffect(() => {
-    if (state?.settings.theme) {
-      document.documentElement.setAttribute('data-theme', state.settings.theme);
-    }
-  }, [state?.settings.theme]);
+    document.documentElement.setAttribute('data-theme', 'dark');
+  }, []);
 
   const updateSettings = useCallback(async (patch: Partial<AppSettings>) => {
     setState((prev) => {
