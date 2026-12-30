@@ -87,7 +87,12 @@ function setCached(key, value, ttlMs) {
 
 // ── First-Visit Human / Bot Protection Gate & Health ─────────────────────────
 
-const BOT_HMAC_SECRET = process.env.BOT_SECRET || crypto.randomBytes(24).toString('hex');
+// Stable HMAC secret across Render restarts/deploys so user cookies never break mid-session!
+const BOT_HMAC_SECRET =
+  process.env.BOT_SECRET ||
+  process.env.RENDER_SERVICE_ID ||
+  process.env.RENDER_EXTERNAL_HOSTNAME ||
+  'airbluem-public-hmac-v3-stable';
 
 function signToken(payload) {
   return crypto.createHmac('sha256', BOT_HMAC_SECRET).update(payload).digest('hex').slice(0, 24);
@@ -106,6 +111,14 @@ function requireHumanOnPublicCloud(req, res, next) {
   if (hasValidHumanCookie(req)) return next();
   const sfs = String(req.headers['sec-fetch-site'] || '');
   if (sfs === 'same-origin') return next();
+  const host = String(req.headers.host || '').toLowerCase();
+  const referer = String(req.headers.referer || '').toLowerCase();
+  const origin = String(req.headers.origin || '').toLowerCase();
+  if (host && (referer.includes(host) || origin.includes(host))) return next();
+  // Allow legitimate Capacitor / iOS WKWebView / Android WebView EventSource requests that omit Sec-Fetch-Site
+  const ua = String(req.headers['user-agent'] || '');
+  const accept = String(req.headers.accept || '');
+  if (accept.includes('text/event-stream') && /Mozilla\/5\.0|AppleWebKit|Chrome\/|Safari\//i.test(ua)) return next();
   res.status(403).json({ error: 'Browser verification required' });
 }
 

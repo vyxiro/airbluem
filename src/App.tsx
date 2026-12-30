@@ -106,14 +106,40 @@ function AppRoutes() {
   });
 
   useEffect(() => {
-    if ((state as (typeof state & { humanVerified?: boolean }) | null)?.humanVerified) {
+    if (!state) return;
+    const verified = (state as (typeof state & { humanVerified?: boolean }) | null)?.humanVerified;
+    if (verified) {
       setHumanOk(true);
       try {
         localStorage.setItem(HUMAN_LOCAL_KEY, '1');
       } catch {
         // ignore
       }
+      return;
     }
+    // Server says cookie is missing or stale (e.g. after deploy/restart) — silently refresh it in background!
+    void (async () => {
+      try {
+        const ch = await fetch('/api/bot-challenge', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null));
+        if (!ch) return;
+        const vr = await fetch('/api/verify-human', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...ch, answer: Number(ch.a) + Number(ch.b) }),
+        });
+        if (vr.ok) {
+          setHumanOk(true);
+          try {
+            localStorage.setItem(HUMAN_LOCAL_KEY, '1');
+          } catch {
+            // ignore
+          }
+        }
+      } catch {
+        // ignore network hiccup
+      }
+    })();
   }, [state]);
 
   useEffect(() => {

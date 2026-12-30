@@ -536,7 +536,28 @@ export const godSpeedApi = {
     if (params.description) sp.set('description', params.description.slice(0, 200));
     if (params.qualityProfile) sp.set('qualityProfile', params.qualityProfile);
 
-    const es = new EventSource(`/api/streams/live?${sp.toString()}`);
+    let cancelled = false;
+    let receivedAny = false;
+    let fallbackStarted = false;
+    const runPostFallback = () => {
+      if (cancelled || fallbackStarted) return;
+      fallbackStarted = true;
+      void godSpeedApi
+        .fastStreams(params)
+        .then((res) => {
+          if (cancelled) return;
+          if (res.streams?.length) {
+            receivedAny = true;
+            handlers.onStreams(res.streams, res.cached);
+          }
+          handlers.onDone?.(res.streams?.length || 0);
+        })
+        .catch(() => {
+          if (!cancelled) handlers.onError?.();
+        });
+    };
+
+    const es = new EventSource(`/api/streams/live?${sp.toString()}`, { withCredentials: true });
     es.addEventListener('meta', (ev) => {
       try {
         const d = JSON.parse((ev as MessageEvent).data);
@@ -548,7 +569,10 @@ export const godSpeedApi = {
     es.addEventListener('streams', (ev) => {
       try {
         const d = JSON.parse((ev as MessageEvent).data);
-        if (Array.isArray(d.streams)) handlers.onStreams(d.streams, d.cached);
+        if (Array.isArray(d.streams) && d.streams.length > 0) {
+          receivedAny = true;
+          handlers.onStreams(d.streams, d.cached);
+        }
       } catch {
         // ignore
       }
@@ -556,7 +580,13 @@ export const godSpeedApi = {
     es.addEventListener('done', (ev) => {
       try {
         const d = JSON.parse((ev as MessageEvent).data);
-        handlers.onDone?.(Number(d.total || 0));
+        const total = Number(d.total || 0);
+        if (!receivedAny && total === 0) {
+          es.close();
+          runPostFallback();
+          return;
+        }
+        handlers.onDone?.(total);
       } catch {
         handlers.onDone?.(0);
       }
@@ -564,9 +594,13 @@ export const godSpeedApi = {
     });
     es.onerror = () => {
       es.close();
-      handlers.onError?.();
+      if (!receivedAny) runPostFallback();
+      else handlers.onError?.();
     };
-    return () => es.close();
+    return () => {
+      cancelled = true;
+      es.close();
+    };
   },
 
   subscribeLiveSearch: (
@@ -582,7 +616,7 @@ export const godSpeedApi = {
     const sp = new URLSearchParams({ q: query });
     if (opts?.year) sp.set('year', String(opts.year));
     if (opts?.lang && opts.lang !== 'all') sp.set('lang', opts.lang);
-    const es = new EventSource(`/api/search/live?${sp.toString()}`);
+    const es = new EventSource(`/api/search/live?${sp.toString()}`, { withCredentials: true });
     es.addEventListener('section', (ev) => {
       try {
         const d = JSON.parse((ev as MessageEvent).data) as {
