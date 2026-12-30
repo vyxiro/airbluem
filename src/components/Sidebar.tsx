@@ -18,7 +18,13 @@ export function Sidebar() {
   const navigate = useNavigate();
   const { state, updateSettings } = useApp();
   const [disclaimerOpen, setDisclaimerOpen] = useState(false);
-  const isDark = (state?.settings.theme || 'dark') === 'dark';
+  const currentTheme = state?.settings.theme || 'dark';
+  const isLight = currentTheme === 'light';
+  const cycleTheme = () => {
+    const order = ['dark', 'amoled', 'nothing', 'light'] as const;
+    const next = order[(order.indexOf(currentTheme as (typeof order)[number]) + 1) % order.length];
+    void updateSettings({ theme: next });
+  };
 
   const isActive = (path: string) => {
     if (path === '/home' && location.pathname === '/') return true;
@@ -67,11 +73,11 @@ export function Sidebar() {
           <button
             type="button"
             className="icon-circle"
-            onClick={() => void updateSettings({ theme: isDark ? 'light' : 'dark' })}
-            title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-            aria-label="Toggle color theme"
+            onClick={cycleTheme}
+            title={`Theme: ${currentTheme} (click to switch)`}
+            aria-label="Cycle UI theme"
           >
-            {isDark ? <Sun size={16} /> : <Moon size={16} />}
+            {isLight ? <Moon size={16} /> : <Sun size={16} />}
           </button>
           <button
             type="button"

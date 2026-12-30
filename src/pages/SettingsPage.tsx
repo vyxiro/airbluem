@@ -16,7 +16,14 @@ import {
 } from 'lucide-react';
 import { cloudstreamApi, dohApi } from '../api/client';
 import { useApp } from '../context/AppContext';
-import type { CloudStreamRepo, DebridProvider, DohProvider, QualityProfile } from '../types';
+import type { CloudStreamRepo, DebridProvider, DohProvider, QualityProfile, UiTheme } from '../types';
+
+const UI_THEMES: Array<{ id: UiTheme; label: string; desc: string; swatch: string }> = [
+  { id: 'dark', label: 'Sakura Glass', desc: 'Obsidian + Pink/Blue glow', swatch: 'linear-gradient(135deg,#ff6b9d,#4ca8ff)' },
+  { id: 'amoled', label: 'AMOLED Black', desc: 'True #000 for OLED & TVs', swatch: 'linear-gradient(135deg,#000000,#ff6b9d)' },
+  { id: 'nothing', label: 'Nothing Grid', desc: 'Drafting grid + red dot', swatch: 'linear-gradient(135deg,#000000,#d71921)' },
+  { id: 'light', label: 'Warm Light', desc: 'Bright daytime canvas', swatch: 'linear-gradient(135deg,#f5f1ec,#c63523)' },
+];
 
 const QUALITY_PROFILES: Array<{
   id: QualityProfile;
@@ -113,7 +120,7 @@ export function SettingsPage() {
 
   const activeQuality = settings.qualityProfile || 'auto';
   const activeDohProvider = settings.dohProvider || 'cloudflare';
-  const isDark = (settings.theme || 'dark') === 'dark';
+  const activeTheme: UiTheme = settings.theme || 'dark';
 
   const regionalAddons = (state?.addons || []).filter((a) =>
     /india|malayalam|tamil|telugu|regional/i.test(`${a.id} ${a.name} ${a.description || ''}`),
@@ -307,18 +314,47 @@ export function SettingsPage() {
         )}
       </div>
 
-      {/* 4. Appearance & Quick Actions */}
-      <h2 className="settings-group-title">Display & Privacy</h2>
-      <div className="settings-card">
-        <button type="button" className="settings-row tv-focusable" onClick={() => void updateSettings({ theme: isDark ? 'light' : 'dark' })}>
-          <div>
-            <div style={{ fontWeight: 600, fontSize: 14 }}>Theme</div>
-            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{isDark ? 'Dark mode (best for TVs)' : 'Light mode'}</div>
-          </div>
-          <span className="badge">{isDark ? 'Dark' : 'Light'}</span>
-        </button>
+      {/* 4. Display Themes (Sakura Glass / AMOLED / Nothing Grid / Light) & Privacy */}
+      <h2 className="settings-group-title">App UI Theme & Privacy</h2>
+      <div className="settings-card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))', gap: 10 }}>
+          {UI_THEMES.map((t) => {
+            const selected = activeTheme === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                className="tv-focusable"
+                onClick={() => {
+                  void updateSettings({ theme: t.id });
+                  notify('Theme Applied', t.label, 'success');
+                }}
+                style={{
+                  textAlign: 'left',
+                  padding: 12,
+                  borderRadius: 14,
+                  border: selected ? '2px solid var(--primary)' : '1px solid var(--border-strong)',
+                  background: selected ? 'var(--primary-glow)' : 'var(--bg-elevated)',
+                  color: 'var(--text)',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                }}
+              >
+                <span style={{ width: 24, height: 24, borderRadius: 999, background: t.swatch, flexShrink: 0, border: '1px solid rgba(255,255,255,0.25)' }} />
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: 13 }}>{t.label}</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {t.desc}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
 
-        <div className="settings-row" style={{ cursor: 'default' }}>
+        <div className="settings-row" style={{ cursor: 'default', padding: '12px 0 0', borderTop: '1px solid var(--border)' }}>
           <div>
             <div style={{ fontWeight: 600, fontSize: 14 }}>Poster Titles</div>
             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Show or hide movie titles under posters</div>
@@ -334,7 +370,7 @@ export function SettingsPage() {
           </select>
         </div>
 
-        <button type="button" className="settings-row tv-focusable" onClick={() => void clearHistory()}>
+        <button type="button" className="settings-row tv-focusable" style={{ padding: '12px 0 0', borderBottom: 'none' }} onClick={() => void clearHistory()}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Trash2 size={16} style={{ color: 'var(--danger)' }} />
             <div>

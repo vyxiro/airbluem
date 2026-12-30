@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { stateApi } from '../api/client';
-import type { AppSettings, AppState, MediaItem, WatchHistoryEntry } from '../types';
+import type { AppSettings, AppState, MediaItem, UiTheme, WatchHistoryEntry } from '../types';
 
 export interface ToastMessage {
   id: string;
@@ -31,7 +31,7 @@ const LOCAL_PROFILE_KEY = 'airbluem_personal_profile_v1';
 function readLocalProfile(): {
   history?: WatchHistoryEntry[];
   bookmarks?: MediaItem[];
-  theme?: 'dark' | 'light';
+  theme?: UiTheme;
   activeExtensionId?: string;
   preferredAudioLang?: string;
   preferredSubtitleLang?: string;
