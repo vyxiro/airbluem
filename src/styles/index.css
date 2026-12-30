@@ -1492,6 +1492,59 @@ textarea {
   font-size: 12.5px;
 }
 
+/* ── Home Browse-by-Language Modal Grid ───────────────────────────────────── */
+.lang-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+  max-height: 54dvh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.lang-tile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 13px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.16s var(--ease-spring), border-color 0.15s ease, background 0.15s ease;
+}
+
+.lang-tile:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.28);
+  transform: translateY(-1px);
+}
+
+.lang-tile.active {
+  background: linear-gradient(135deg, rgba(255, 107, 157, 0.24), rgba(76, 168, 255, 0.18));
+  border-color: var(--primary);
+}
+
+.lang-glyph {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  display: inline-grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 13px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+/* Low-end TV / 480p GPU-only Crisp Picture Enhancer (0 CPU cost) */
+.player-video.crisp-enhanced {
+  filter: contrast(1.045) saturate(1.06) brightness(1.015);
+  transform: translateZ(0);
+}
+
 /* ── NetMirror OTT Switcher Strip (Official Brand Logos) ─────────────────── */
 .ott-strip {
   display: flex;

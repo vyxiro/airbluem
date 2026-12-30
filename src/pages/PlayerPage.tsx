@@ -208,8 +208,11 @@ export function PlayerPage() {
   const [hlsLevels, setHlsLevels] = useState<Array<{ index: number; label: string }>>([]);
   const [activeLevel, setActiveLevel] = useState(-1);
   const [subtitles, setSubtitles] = useState<SubtitleTrack[]>([]);
+  const [subsLoading, setSubsLoading] = useState(false);
+  const [subRetryNonce, setSubRetryNonce] = useState(0);
   const [activeSubIdx, setActiveSubIdx] = useState<number>(-1);
   const [subOffsetSec, setSubOffsetSec] = useState<number>(0);
+  const crispEnhancer = state?.settings.crispEnhancer ?? true;
   const [skipSegments, setSkipSegments] = useState<SkipSegment[]>([]);
 
   const [audioTracks, setAudioTracks] = useState<Array<{ index: number; codec: string; lang: string; title: string }>>([]);
@@ -740,15 +743,14 @@ export function PlayerPage() {
         lowLatencyMode: false,
         startFragPrefetch: true,
         testBandwidth: true,
-        capLevelToPlayerSize: isLowEnd,
+        capLevelToPlayerSize: false,
         maxBufferHole: 0.5,
         nudgeOffset: 0.2,
         nudgeMaxRetry: 5,
-        maxBufferLength: isLowEnd ? 18 : isTvHq ? 90 : 50,
-        maxMaxBufferLength: isLowEnd ? 35 : isTvHq ? 180 : 120,
+        maxBufferLength: isLowEnd ? 22 : isTvHq ? 90 : 50,
+        maxMaxBufferLength: isLowEnd ? 45 : isTvHq ? 180 : 120,
         backBufferLength: isLowEnd ? 10 : 30,
-        abrEwmaDefaultEstimate: isTvHq ? 25_000_000 : isLowEnd ? 1_800_000 : 12_000_000,
-        startLevel: isLowEnd ? 0 : undefined,
+        abrEwmaDefaultEstimate: isTvHq ? 25_000_000 : isLowEnd ? 3_500_000 : 12_000_000,
         fragLoadingMaxRetry: 6,
         fragLoadingTimeOut: 12000,
         fragLoadingRetryDelay: 200,
@@ -801,9 +803,22 @@ export function PlayerPage() {
           hls.currentLevel = bestIdx;
           setActiveLevel(bestIdx);
         } else if (qualityProfile === 'data_saver' && hls.levels.length > 0) {
-          // Cap resolution <= 720p on low-end 1GB RAM TVs to prevent frame drops & OOM
-          const capIdx = hls.levels.reduce((best, lvl, i) => ((lvl.height || 0) <= 720 && (lvl.height || 0) >= (hls.levels[best]?.height || 0) ? i : best), 0);
+          // Low-end TV clarity: avoid blurry 240p/360p! Start at sharpest 480p–720p H.264 level & cap <= 720p
+          const capIdx = hls.levels.reduce(
+            (best, lvl, i) => ((lvl.height || 0) <= 720 && (lvl.height || 0) >= (hls.levels[best]?.height || 0) ? i : best),
+            0,
+          );
+          const crispFloorIdx = hls.levels.reduce((best, lvl, i) => {
+            const h = lvl.height || 0;
+            if (h >= 480 && h <= 720) {
+              const bh = hls.levels[best]?.height || 0;
+              return bh < 480 || h > bh ? i : best;
+            }
+            return best;
+          }, capIdx);
           hls.autoLevelCapping = capIdx;
+          hls.startLevel = crispFloorIdx;
+          hls.nextLevel = crispFloorIdx;
         }
         if (levels[0] && !codecSummary.res) {
           setCodecSummary((prev) => ({ ...prev, res: levels[levels.length - 1]?.label }));
@@ -1112,7 +1127,23 @@ export function PlayerPage() {
     const baseSubs = sanitizeSubs(activeStream?.subtitles, 'stream_sub');
     setSubtitles(baseSubs);
     setActiveSubIdx(-1);
+    setSubsLoading(true);
 
+    const mergeDedupedSubs = (incoming: SubtitleTrack[]) => {
+      if (!incoming.length) return;
+      setSubtitles((prev) => {
+        const seen = new Set(prev.map((x) => x.url));
+        const next = [...prev];
+        for (const s of incoming) {
+          if (!s.url || seen.has(s.url)) continue;
+          seen.add(s.url);
+          next.push(s);
+        }
+        return next;
+      });
+    };
+
+    const prefSubLang = state?.settings.preferredSubtitleLang || 'en';
     const imdb = item.imdbId || (item.url?.startsWith('tt') ? item.url : undefined);
     if (imdb && activeEpisode) {
       void skipApi.getSegments(imdb, activeEpisode.season, activeEpisode.episode).then((r) => {
@@ -1125,27 +1156,30 @@ export function PlayerPage() {
     const stremioType = item.type === 'series' ? 'series' : 'movie';
     const stremioId = imdb && activeEpisode ? `${imdb}:${activeEpisode.season}:${activeEpisode.episode}` : imdb;
     const enabledAddons = (state?.addons || []).filter((a) => a.enabled !== false);
+    const pending: Array<Promise<unknown>> = [];
     if (stremioId && enabledAddons.length > 0) {
-      void addonsApi.subtitles(enabledAddons, stremioType, stremioId).then((r) => {
-        const cleaned = sanitizeSubs(r?.subtitles, 'addon_sub');
-        if (cleaned.length) setSubtitles((prev) => [...prev, ...cleaned]);
-      });
+      pending.push(
+        addonsApi
+          .subtitles(enabledAddons, stremioType, stremioId, prefSubLang)
+          .then((r) => mergeDedupedSubs(sanitizeSubs(r?.subtitles, 'addon_sub')))
+          .catch(() => {}),
+      );
     }
-    void subtitleApi
-      .search({
-        query: item.title,
-        imdbId: imdb,
-        tmdbId: item.tmdbId,
-        season: activeEpisode?.season,
-        episode: activeEpisode?.episode,
-        language: state?.settings.preferredSubtitleLang || 'en',
-      })
-      .then((r) => {
-        const cleaned = sanitizeSubs(r?.subtitles, 'api_sub');
-        if (cleaned.length) setSubtitles((prev) => [...prev, ...cleaned]);
-      })
-      .catch(() => {});
-  }, [item, activeEpisode, activeStream?.url]);
+    pending.push(
+      subtitleApi
+        .search({
+          query: item.title,
+          imdbId: imdb,
+          tmdbId: item.tmdbId,
+          season: activeEpisode?.season,
+          episode: activeEpisode?.episode,
+          language: prefSubLang,
+        })
+        .then((r) => mergeDedupedSubs(sanitizeSubs(r?.subtitles, 'api_sub')))
+        .catch(() => {}),
+    );
+    void Promise.allSettled(pending).finally(() => setSubsLoading(false));
+  }, [item, activeEpisode, activeStream?.url, subRetryNonce]);
 
   // Persist active watch session so reopening the tab/PWA resumes smoothly instead of losing state
   useEffect(() => {
@@ -1619,7 +1653,7 @@ export function PlayerPage() {
       `}</style>
       <video
         ref={videoRef}
-        className={`player-video fit-${aspectMode}`}
+        className={`player-video fit-${aspectMode}${crispEnhancer ? ' crisp-enhanced' : ''}`}
         crossOrigin="anonymous"
         preload="auto"
         playsInline
@@ -2260,8 +2294,21 @@ export function PlayerPage() {
 
                 {/* Right Column: Subtitles */}
                 <div className="nm-sheet-col">
-                  <div className="nm-col-title">
-                    <Captions size={13} /> Subtitles ({subtitles.length})
+                  <div className="nm-col-title" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <Captions size={13} /> Subtitles ({subtitles.length})
+                    </span>
+                    {subsLoading ? (
+                      <Loader2 size={12} className="spin" style={{ color: 'var(--primary)' }} />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setSubRetryNonce((n) => n + 1)}
+                        style={{ background: 'transparent', border: 'none', color: 'var(--primary)', fontSize: 11, fontWeight: 700, cursor: 'pointer', padding: 0 }}
+                      >
+                        Refresh
+                      </button>
+                    )}
                   </div>
                   <div className="nm-sheet-list thin-scrollbar">
                     {selectedSub && (
@@ -2355,14 +2402,14 @@ export function PlayerPage() {
                   ))}
                 </div>
 
-                {/* Device Quality Profile */}
-                <div className="nm-sub-label">TV &amp; Network Profile</div>
+                {/* Device Quality Profile & Crisp Enhancer */}
+                <div className="nm-sub-label">TV &amp; Clarity Profile</div>
                 <div className="nm-chip-row">
                   {(
                     [
                       { id: 'tv_hq', label: 'TV 1080p / 4K' },
                       { id: 'auto', label: 'Auto Balanced' },
-                      { id: 'data_saver', label: 'Lite TV (≤720p)' },
+                      { id: 'data_saver', label: 'Crisp Lite (480p–720p)' },
                     ] as const
                   ).map((prof) => (
                     <button
@@ -2378,6 +2425,18 @@ export function PlayerPage() {
                       {prof.label}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    className={`pill-btn tv-focusable${crispEnhancer ? ' primary' : ''}`}
+                    style={{ padding: '5px 12px', fontSize: 12 }}
+                    onClick={() => {
+                      const next = !crispEnhancer;
+                      void updateSettings({ crispEnhancer: next });
+                      showOsd(next ? 'Crisp Picture On' : 'Crisp Picture Off');
+                    }}
+                  >
+                    ✨ Crisp {crispEnhancer ? 'On' : 'Off'}
+                  </button>
                 </div>
 
                 {/* Playback Speed & Aspect Ratio */}

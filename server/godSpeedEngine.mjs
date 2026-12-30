@@ -348,8 +348,20 @@ function parseQualityScore(qStr = '', sourceStr = '') {
   if (/2160p|4k|uhd/.test(txt)) return 400;
   if (/1080p|fhd/.test(txt)) return 310;
   if (/720p|hd/.test(txt)) return 220;
-  if (/480p|sd/.test(txt)) return 120;
+  if (/480p|sd/.test(txt)) return 140;
+  if (/360p|240p/.test(txt)) return 40;
   return 180;
+}
+
+// Prefer crisp digital rips (WEB-DL / BluRay / HDRip) and heavily penalize blurry CAM/TS/SCR encodes
+export function parseClarityBonus(txt = '') {
+  const s = String(txt || '').toLowerCase();
+  let bonus = 0;
+  if (/\b(web[\s._-]*dl|bluray|blu[\s._-]*ray|bdrip|remux)\b/.test(s)) bonus += 130;
+  else if (/\b(webrip|hdrip|hdtv|brrip)\b/.test(s)) bonus += 80;
+  if (/\b(hdcam|camrip|cam|hdts|telesync|telecine|dvdscr|screener|scr|r5|workprint)\b/.test(s)) bonus -= 340;
+  if (/\b(hc[\s._-]*hdrip|line[\s._-]*audio)\b/.test(s)) bonus -= 120;
+  return bonus;
 }
 
 export function rankStreamsList(streams, qualityProfile = 'auto') {
@@ -363,42 +375,45 @@ export function rankStreamsList(streams, qualityProfile = 'auto') {
     const aQual = parseQualityScore(a.quality, a.source);
     const bQual = parseQualityScore(b.quality, b.source);
 
-    const aRaw = `${a.rawUrl || a.url} ${a.source || ''} ${a.quality || ''}`;
-    const bRaw = `${b.rawUrl || b.url} ${b.source || ''} ${b.quality || ''}`;
+    const aRaw = `${a.rawUrl || a.url} ${a.source || ''} ${a.quality || ''} ${a.description || ''}`;
+    const bRaw = `${b.rawUrl || b.url} ${b.source || ''} ${b.quality || ''} ${b.description || ''}`;
+    const aClarity = parseClarityBonus(aRaw);
+    const bClarity = parseClarityBonus(bRaw);
 
     if (qualityProfile === 'tv_hq') {
-      // TV High-Quality mode: strongly prefer 4K / 1080p high-bitrate mirrors & keep HEVC viable
+      // TV High-Quality mode: strongly prefer 4K / 1080p clean WEB-DL/BluRay mirrors
       const tvFormatBonus = (txt, isHls) => {
         let bonus = isHls || /\.m3u8(\?|$)/i.test(txt) ? 70 : /\.mp4(\?|$)/i.test(txt) ? 55 : /\.(mkv|avi)(\?|$)/i.test(txt) ? 10 : 0;
         if (/\/h265\/|[._-]h265|hevc|x265|10bit/i.test(txt)) bonus -= 40;
         return bonus;
       };
-      const aScore = aQual * 2.4 - aSpeed * 0.04 + tvFormatBonus(aRaw, a.isHls);
-      const bScore = bQual * 2.4 - bSpeed * 0.04 + tvFormatBonus(bRaw, b.isHls);
+      const aScore = aQual * 2.4 + aClarity - aSpeed * 0.04 + tvFormatBonus(aRaw, a.isHls);
+      const bScore = bQual * 2.4 + bClarity - bSpeed * 0.04 + tvFormatBonus(bRaw, b.isHls);
       return bScore - aScore;
     }
 
     if (qualityProfile === 'data_saver') {
-      // Low-end TV / Data Saver mode: prefer lightweight 720p H.264 HLS with lowest latency
-      const saverQual = (q) => (q === 220 ? 340 : q === 120 ? 280 : q === 310 ? 200 : q === 400 ? 60 : 210);
+      // Low-end TV / Data Saver mode: maximize clarity at 480p-720p H.264!
+      // Sharp 720p WEB-DL > clean 480p WEB-DL > 1080p H.264 >> blurry 360p/240p or CAM
+      const saverQual = (q) => (q === 220 ? 360 : q === 140 ? 295 : q === 310 ? 210 : q === 400 ? 60 : q === 40 ? 20 : 200);
       const saverBonus = (txt, isHls) => {
-        let bonus = isHls || /\.m3u8(\?|$)/i.test(txt) ? 150 : /\.mp4(\?|$)/i.test(txt) ? 60 : /\.(mkv|avi)(\?|$)/i.test(txt) ? -320 : 0;
+        let bonus = isHls || /\.m3u8(\?|$)/i.test(txt) ? 140 : /\.mp4(\?|$)/i.test(txt) ? 70 : /\.(mkv|avi)(\?|$)/i.test(txt) ? -320 : 0;
         if (/\/h265\/|[._-]h265|hevc|x265|10bit/i.test(txt)) bonus -= 500;
         return bonus;
       };
-      const aScore = saverQual(aQual) - aSpeed * 0.25 + saverBonus(aRaw, a.isHls);
-      const bScore = saverQual(bQual) - bSpeed * 0.25 + saverBonus(bRaw, b.isHls);
+      const aScore = saverQual(aQual) + aClarity * 1.15 - aSpeed * 0.22 + saverBonus(aRaw, a.isHls);
+      const bScore = saverQual(bQual) + bClarity * 1.15 - bSpeed * 0.22 + saverBonus(bRaw, b.isHls);
       return bScore - aScore;
     }
 
-    // Default Auto mode: balanced quality & browser compatibility
+    // Default Auto mode: balanced clarity, quality & browser compatibility
     const formatBonus = (txt, isHls) => {
       let bonus = isHls || /\.m3u8(\?|$)/i.test(txt) ? 110 : /\.mp4(\?|$)/i.test(txt) ? 45 : /\.(mkv|avi)(\?|$)/i.test(txt) ? -180 : 0;
       if (/\/h265\/|[._-]h265|hevc|x265|10bit/i.test(txt)) bonus -= 420;
       return bonus;
     };
-    const aScore = aQual - aSpeed * 0.16 + formatBonus(aRaw, a.isHls);
-    const bScore = bQual - bSpeed * 0.16 + formatBonus(bRaw, b.isHls);
+    const aScore = aQual + aClarity * 0.9 - aSpeed * 0.16 + formatBonus(aRaw, a.isHls);
+    const bScore = bQual + bClarity * 0.9 - bSpeed * 0.16 + formatBonus(bRaw, b.isHls);
     return bScore - aScore;
   });
 }
@@ -1128,7 +1143,7 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
   }
 }
 
-export async function runFastSearchEngine(query, onEvent = () => {}, signal = null) {
+export async function runFastSearchEngine(query, onEvent = () => {}, signal = null, opts = {}) {
   await ensureStatsLoaded();
   const clean = String(query || '').trim();
   if (!clean) {
@@ -1136,16 +1151,20 @@ export async function runFastSearchEngine(query, onEvent = () => {}, signal = nu
     return [];
   }
 
-  const cached = searchResultCache.get(clean.toLowerCase());
+  const explicitYear = opts?.year && Number(opts.year) >= 1900 && Number(opts.year) <= 2035 ? Number(opts.year) : null;
+  const langFilter = String(opts?.lang || '').trim().toLowerCase();
+  const yearMatch = clean.match(/\b(19\d{2}|20\d{2})\b/);
+  const targetYear = explicitYear || (yearMatch ? Number(yearMatch[1]) : null);
+  const cacheKey = `${clean.toLowerCase()}|${targetYear || ''}|${langFilter || ''}`;
+
+  const cached = searchResultCache.get(cacheKey);
   if (cached) {
     for (const sec of cached) onEvent({ type: 'section', section: sec });
     onEvent({ type: 'done', sections: cached, cached: true });
     return cached;
   }
 
-  const yearMatch = clean.match(/\b(19\d{2}|20\d{2})\b/);
-  const targetYear = yearMatch ? Number(yearMatch[1]) : null;
-  const strippedQuery = yearMatch ? clean.replace(yearMatch[0], '').replace(/\s+/g, ' ').trim() : clean;
+  const strippedQuery = yearMatch ? clean.replace(yearMatch[0], '').replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim() : clean;
   const titleQuery = strippedQuery.length >= 2 ? strippedQuery : clean;
   const normText = (s) =>
     String(s || '')
@@ -1373,9 +1392,43 @@ export async function runFastSearchEngine(query, onEvent = () => {}, signal = nu
     );
   }
 
+  const REGIONAL_LANG_CATS = new Set(['ml', 'ta', 'te', 'hi', 'kn', 'bn', 'mr', 'gu', 'pa']);
+  if (langFilter && REGIONAL_LANG_CATS.has(langFilter)) {
+    tasks.push(
+      undiciFetch(`https://indian-regional-catalog.vercel.app/catalog/movie/${encodeURIComponent(langFilter)}.json`, {
+        dispatcher: probePool,
+        signal: AbortSignal.timeout(4000),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          const list = Array.isArray(j?.metas) ? j.metas : [];
+          const matches = list
+            .filter((m) => {
+              const t = normText(m?.name || '');
+              return queryTokens.length === 0 || queryTokens.every((tok) => t.includes(tok)) || t.includes(normQuery);
+            })
+            .map((m, idx) => ({ m, sc: scoreCatalogHit(m, idx) + 450 }))
+            .sort((a, b) => b.sc - a.sc)
+            .slice(0, 12)
+            .map((x) => x.m);
+          if (matches.length > 0) {
+            emitSection({
+              source: `Regional Match (${langFilter.toUpperCase()})`,
+              priority: 9700,
+              fastBadge: '🌐 Lang Match',
+              kind: 'cinemeta',
+              metaType: 'movie',
+              items: matches,
+            });
+          }
+        })
+        .catch(() => {}),
+    );
+  }
+
   await Promise.allSettled(tasks);
   if (sections.length > 0) {
-    searchResultCache.set(clean.toLowerCase(), sections);
+    searchResultCache.set(cacheKey, sections);
   }
   onEvent({ type: 'done', sections });
   return sections;

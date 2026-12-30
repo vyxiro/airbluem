@@ -166,6 +166,7 @@ async function run() {
   assert.ok(state.addons.some((a) => a.id === 'in.rdata.indiastreams'), 'IndiaStreams missing');
   assert.ok(CLOUDSTREAM_REPOS.some((r) => r.id === 'phisherrepo'), 'Phisher Repo missing from CloudStream registry');
   assert.ok(CLOUDSTREAM_REPOS.some((r) => r.id === 'cncverse'), 'CNC Verse missing from CloudStream registry');
+  assert.ok(CLOUDSTREAM_REPOS.some((r) => r.id === 'indflix'), 'Indflix Repo missing from CloudStream registry');
   assert.ok(ARCHIVED_REPO_REDIRECTS.some((a) => a.match.test('bwyw0Mcv')), 'Archived bwyw0Mcv redirect missing');
   await assert.rejects(() => deletePluginScript('..'), /Invalid extension packageName/, 'Path traversal delete must be rejected');
 
@@ -192,8 +193,18 @@ async function run() {
   );
   assert.equal(saverRanked[0].source, 'Fast 720p', 'data_saver profile should prefer fast 720p HLS for low-end TVs');
 
+  const clarityRanked = rankStreamsList(
+    [
+      { url: '/cam480', source: '480p HDCAM', quality: '480p', verified: true, latencyMs: 120, isHls: true },
+      { url: '/web480', source: '480p WEB-DL', quality: '480p', verified: true, latencyMs: 220, isHls: true },
+      { url: '/blur360', source: '360p SD', quality: '360p', verified: true, latencyMs: 100, isHls: true },
+    ],
+    'data_saver',
+  );
+  assert.equal(clarityRanked[0].source, '480p WEB-DL', 'data_saver must rank crisp 480p WEB-DL above blurry HDCAM and 360p');
+
   console.log(
-    `All AirBluem v3 tests passed! (ext: ${state.extensions.length}, nuvio: ${state.nuvioPlugins.length} across ${state.nuvioRepos.length} repos, addons: ${state.addons.length}, cs3Repos: ${CLOUDSTREAM_REPOS.length})`,
+    `All AirBluem v3.5 tests passed! (ext: ${state.extensions.length}, nuvio: ${state.nuvioPlugins.length} across ${state.nuvioRepos.length} repos, addons: ${state.addons.length}, cs3Repos: ${CLOUDSTREAM_REPOS.length})`,
   );
 }
 

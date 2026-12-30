@@ -177,9 +177,12 @@ export interface AppSettings {
   openSubtitlesUsername: string;
   openSubtitlesPassword: string;
   subdlApiKey: string;
+  wyzieApiKey?: string;
   preferredSubtitleLang: string;
   preferredAudioLang?: string;
+  preferredCatalogLang?: string;
   qualityProfile?: QualityProfile;
+  crispEnhancer?: boolean;
   dohEnabled?: boolean;
   dohProvider?: DohProvider;
   dohCustomUrl?: string;
@@ -189,6 +192,7 @@ export interface AppSettings {
   hasTmdbKey?: boolean;
   hasOpenSubtitlesKey?: boolean;
   hasSubdlKey?: boolean;
+  hasWyzieKey?: boolean;
   hasDebridKey?: boolean;
   activeExtensionId: string;
   subtitleFontSize: number;

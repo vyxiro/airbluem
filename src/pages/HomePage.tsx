@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, ChevronDown, Loader2, Search as SearchIcon, RefreshCw, X, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, Globe, Loader2, Search as SearchIcon, RefreshCw, X, Trash2 } from 'lucide-react';
 import { addonsApi, extensionsApi, normalizeExtensionItem } from '../api/client';
 import { useApp } from '../context/AppContext';
 import type { MediaItem } from '../types';
@@ -10,21 +10,74 @@ import { DisclaimerModal } from '../components/DisclaimerModal';
 import { AirBluemWordmark } from '../components/AirBluemLogo';
 import { OttBrandLogo } from '../components/OttLogos';
 
+const SC_MANIFEST = 'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/manifest.json';
+
 const OTT_PLATFORMS = [
-  { id: 'all', label: 'All', color: '#ff6b9d', manifest: '', type: 'movie', catId: '' },
-  { id: 'nfx', label: 'Netflix', color: '#e50914', manifest: 'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/manifest.json', type: 'movie', catId: 'nfx' },
-  { id: 'amp', label: 'Prime', color: '#00a8e1', manifest: 'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/manifest.json', type: 'movie', catId: 'amp' },
-  { id: 'dnp', label: 'Disney+', color: '#1f80e0', manifest: 'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/manifest.json', type: 'movie', catId: 'dnp' },
-  { id: 'atp', label: 'Apple TV+', color: '#e5e7eb', manifest: 'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/manifest.json', type: 'movie', catId: 'atp' },
-  { id: 'hbm', label: 'Max', color: '#6366f1', manifest: 'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/manifest.json', type: 'movie', catId: 'hbm' },
-  { id: 'hstzee', label: 'Hotstar+', color: '#22c55e', manifest: 'https://indiastreams.rdata.in/manifest.json', type: 'movie', catId: 'hstzee' },
-  { id: 'ml', label: 'Malayalam', color: '#f59e0b', manifest: 'https://tcl65.pythonanywhere.com/manifest.json', type: 'movie', catId: 'ml_movies_latest' },
-  { id: 'ta', label: 'Tamil', color: '#fb7185', manifest: 'https://indian-regional-catalog.vercel.app/manifest.json', type: 'movie', catId: 'ta' },
-  { id: 'te', label: 'Telugu', color: '#38bdf8', manifest: 'https://indian-regional-catalog.vercel.app/manifest.json', type: 'movie', catId: 'te' },
+  { id: 'all', label: 'All Apps', color: '#ff6b9d', manifest: '', type: 'movie', catId: '' },
+  { id: 'nfx', label: 'Netflix', color: '#e50914', manifest: SC_MANIFEST, type: 'movie', catId: 'nfx' },
+  { id: 'amp', label: 'Prime Video', color: '#00a8e1', manifest: SC_MANIFEST, type: 'movie', catId: 'amp' },
+  { id: 'dnp', label: 'Disney+', color: '#1f80e0', manifest: SC_MANIFEST, type: 'movie', catId: 'dnp' },
+  { id: 'atp', label: 'Apple TV+', color: '#e5e7eb', manifest: SC_MANIFEST, type: 'movie', catId: 'atp' },
+  { id: 'hbm', label: 'Max', color: '#6366f1', manifest: SC_MANIFEST, type: 'movie', catId: 'hbm' },
+  { id: 'hstzee', label: 'Hotstar+', color: '#8b5cf6', manifest: 'https://indiastreams.rdata.in/manifest.json', type: 'movie', catId: 'hstzee' },
+  { id: 'mubi', label: 'MUBI', color: '#e2e8f0', manifest: 'https://indiastreams.rdata.in/manifest.json', type: 'series', catId: 'atpmub' },
+  { id: 'cru', label: 'Crunchyroll', color: '#f47521', manifest: 'https://anime-kitsu.strem.fun/manifest.json', type: 'anime', catId: 'kitsu-anime-popular' },
+  { id: 'imdb', label: 'IMDb Top', color: '#f5c518', manifest: 'https://v3-cinemeta.strem.io/manifest.json', type: 'movie', catId: 'top' },
+  { id: 'rt', label: 'Fresh Hits', color: '#fa320a', manifest: 'https://7a82163c306e-rottentomatoes.baby-beamup.club/manifest.json', type: 'movie', catId: 'top' },
   { id: 'anime', label: 'Anime', color: '#c084fc', manifest: 'https://anime-kitsu.strem.fun/manifest.json', type: 'anime', catId: 'kitsu-anime-trending' },
 ] as const;
 
+const HOME_LANGUAGES = [
+  { id: 'all', label: 'All', full: 'All Languages', audio: 'Original', sub: 'en', glyph: '🌐' },
+  { id: 'ml', label: 'Malayalam', full: 'Malayalam', audio: 'Malayalam', sub: 'ml', glyph: 'മ' },
+  { id: 'ta', label: 'Tamil', full: 'Tamil', audio: 'Tamil', sub: 'ta', glyph: 'த' },
+  { id: 'te', label: 'Telugu', full: 'Telugu', audio: 'Telugu', sub: 'te', glyph: 'తె' },
+  { id: 'hi', label: 'Hindi', full: 'Hindi', audio: 'Hindi', sub: 'hi', glyph: 'हि' },
+  { id: 'kn', label: 'Kannada', full: 'Kannada', audio: 'Kannada', sub: 'kn', glyph: 'ಕ' },
+  { id: 'bn', label: 'Bengali', full: 'Bengali', audio: 'Bengali', sub: 'bn', glyph: 'বা' },
+  { id: 'mr', label: 'Marathi', full: 'Marathi', audio: 'Marathi', sub: 'mr', glyph: 'म' },
+  { id: 'pa', label: 'Punjabi', full: 'Punjabi', audio: 'Punjabi', sub: 'pa', glyph: 'ਪੰ' },
+  { id: 'gu', label: 'Gujarati', full: 'Gujarati', audio: 'Gujarati', sub: 'gu', glyph: 'ગુ' },
+  { id: 'en', label: 'English', full: 'English', audio: 'English', sub: 'en', glyph: 'EN' },
+  { id: 'ja', label: 'Japanese', full: 'Japanese', audio: 'Japanese', sub: 'ja', glyph: 'あ' },
+  { id: 'ko', label: 'Korean', full: 'Korean', audio: 'Korean', sub: 'ko', glyph: '한' },
+] as const;
+
+const INREG_MANIFEST = 'https://indian-regional-catalog.vercel.app/manifest.json';
+const OTT_CACHE_KEY = 'airbluem_ott_cache_v2';
 const ottFeedCache = new Map<string, FeedSection[]>();
+const langFeedCache = new Map<string, FeedSection[]>();
+
+function hydrateOttCacheFromStorage() {
+  try {
+    const raw = localStorage.getItem(OTT_CACHE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as { ott?: Record<string, FeedSection[]>; lang?: Record<string, FeedSection[]> };
+    if (parsed.ott) Object.entries(parsed.ott).forEach(([k, v]) => Array.isArray(v) && v.length > 0 && ottFeedCache.set(k, v));
+    if (parsed.lang) Object.entries(parsed.lang).forEach(([k, v]) => Array.isArray(v) && v.length > 0 && langFeedCache.set(k, v));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function persistOttCache() {
+  try {
+    const trim = (m: Map<string, FeedSection[]>) => {
+      const out: Record<string, FeedSection[]> = {};
+      let count = 0;
+      m.forEach((secs, k) => {
+        if (count++ >= 14) return;
+        out[k] = secs.map((s) => ({ ...s, items: s.items.slice(0, 18) }));
+      });
+      return out;
+    };
+    localStorage.setItem(OTT_CACHE_KEY, JSON.stringify({ ott: trim(ottFeedCache), lang: trim(langFeedCache) }));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+hydrateOttCacheFromStorage();
 
 type FeedSection = { title: string; items: MediaItem[]; badge?: string };
 
@@ -92,10 +145,24 @@ export function HomePage() {
   const [catalogModalOpen, setCatalogModalOpen] = useState(false);
   const [catalogQuery, setCatalogQuery] = useState('');
   const [disclaimerOpen, setDisclaimerOpen] = useState(false);
+  const [langModalOpen, setLangModalOpen] = useState(false);
   const [viewAll, setViewAll] = useState<{ title: string; items: MediaItem[] } | null>(null);
   const [activeOtt, setActiveOtt] = useState<string>('all');
+  const [activeLang, setActiveLang] = useState<string>(() => state?.settings.preferredCatalogLang || 'all');
   const [ottSections, setOttSections] = useState<FeedSection[] | null>(null);
+  const [langSections, setLangSections] = useState<FeedSection[] | null>(null);
   const [ottLoading, setOttLoading] = useState(false);
+
+  useEffect(() => {
+    const savedLang = state?.settings.preferredCatalogLang;
+    if (savedLang && savedLang !== 'all' && savedLang !== activeLang) {
+      setActiveLang(savedLang);
+      const cached = langFeedCache.get(savedLang);
+      if (cached) setLangSections(cached);
+      else void loadLanguageFeed(savedLang, false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state?.settings.preferredCatalogLang]);
 
   const activeExt =
     state?.extensions.find((e) => e.packageName === state.settings.activeExtensionId) ||
@@ -258,6 +325,51 @@ export function HomePage() {
 
   const history = state?.history || [];
 
+  const fetchOttData = async (plat: (typeof OTT_PLATFORMS)[number], onPartial?: (secs: FeedSection[]) => void) => {
+    const tasks: Array<{ title: string; promise: Promise<MediaItem[]> }> = [
+      { title: `${plat.label} · Movies`, promise: addonsApi.catalog(plat.manifest, plat.type, plat.catId) },
+    ];
+    if (plat.id === 'nfx' || plat.id === 'amp' || plat.id === 'dnp' || plat.id === 'atp' || plat.id === 'hbm' || plat.id === 'imdb') {
+      tasks.push({ title: `${plat.label} · Series`, promise: addonsApi.catalog(plat.manifest, 'series', plat.catId) });
+    } else if (plat.id === 'hstzee') {
+      tasks.push({ title: 'Hotstar+ · Series & TV', promise: addonsApi.catalog(plat.manifest, 'series', 'hstzeetv') });
+    } else if (plat.id === 'cru' || plat.id === 'anime') {
+      tasks.push({ title: 'Trending Anime', promise: addonsApi.catalog(plat.manifest, 'anime', 'kitsu-anime-trending') });
+    }
+    const collected: FeedSection[] = [];
+    await Promise.allSettled(
+      tasks.map(async (t) => {
+        try {
+          const items = await t.promise;
+          if (items.length > 0) {
+            collected.push({ title: t.title, badge: plat.label, items: items.slice(0, 24) });
+            onPartial?.([...collected]);
+          }
+        } catch {
+          // ignore failing secondary row
+        }
+      }),
+    );
+    if (collected.length > 0) {
+      ottFeedCache.set(plat.id, collected);
+      persistOttCache();
+    }
+    return collected;
+  };
+
+  // Silently pre-fetch top OTT hubs during idle time so first tap on Netflix/Prime/Disney+/Apple TV+ is 0ms!
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      for (const id of ['nfx', 'amp', 'dnp', 'atp', 'hbm', 'hstzee']) {
+        if (ottFeedCache.has(id)) continue;
+        const p = OTT_PLATFORMS.find((x) => x.id === id);
+        if (p?.manifest) void fetchOttData(p);
+      }
+    }, 1200);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const selectOtt = async (ottId: string) => {
     setActiveOtt(ottId);
     if (ottId === 'all') {
@@ -265,40 +377,102 @@ export function HomePage() {
       return;
     }
     const cached = ottFeedCache.get(ottId);
-    if (cached) {
+    if (cached && cached.length > 0) {
       setOttSections(cached);
+      setOttLoading(false);
+      // Silent background refresh
+      const platBg = OTT_PLATFORMS.find((p) => p.id === ottId);
+      if (platBg?.manifest) void fetchOttData(platBg, (secs) => setOttSections(secs));
       return;
     }
     const plat = OTT_PLATFORMS.find((p) => p.id === ottId);
     if (!plat || !plat.manifest) return;
     setOttLoading(true);
+    setOttSections(null);
     try {
-      const requests: Array<Promise<MediaItem[]>> = [addonsApi.catalog(plat.manifest, plat.type, plat.catId)];
-      if (plat.id === 'nfx' || plat.id === 'amp' || plat.id === 'dnp' || plat.id === 'atp' || plat.id === 'hbm') {
-        requests.push(addonsApi.catalog(plat.manifest, 'series', plat.catId));
-      } else if (plat.id === 'ml') {
-        requests.push(addonsApi.catalog(plat.manifest, 'movie', 'ml_movies_popular'));
-        requests.push(addonsApi.catalog(plat.manifest, 'series', 'ml_series_latest'));
-      } else if (plat.id === 'hstzee') {
-        requests.push(addonsApi.catalog(plat.manifest, 'series', 'hstzeetv'));
+      const out = await fetchOttData(plat, (secs) => {
+        setOttSections(secs);
+        setOttLoading(false);
+      });
+      if (out.length === 0) {
+        const fb = await addonsApi.catalog('https://v3-cinemeta.strem.io/manifest.json', 'movie', 'top').catch(() => []);
+        if (fb.length > 0) setOttSections([{ title: `${plat.label} · Popular Picks`, badge: plat.label, items: fb.slice(0, 24) }]);
       }
-      const res = await Promise.allSettled(requests);
-      const out: FeedSection[] = [];
-      if (res[0]?.status === 'fulfilled' && res[0].value.length > 0) {
-        out.push({ title: `${plat.label} · Movies`, badge: plat.label, items: res[0].value.slice(0, 24) });
+    } finally {
+      setOttLoading(false);
+    }
+  };
+
+  const loadLanguageFeed = async (langId: string, persist = true) => {
+    const langObj = HOME_LANGUAGES.find((l) => l.id === langId) || HOME_LANGUAGES[0];
+    setActiveLang(langId);
+    setLangModalOpen(false);
+    if (persist) {
+      void updateSettings({
+        preferredCatalogLang: langId,
+        ...(langId !== 'all' ? { preferredAudioLang: langObj.audio, preferredSubtitleLang: langObj.sub } : {}),
+      });
+    }
+    if (langId === 'all') {
+      setLangSections(null);
+      return;
+    }
+    // Reset OTT view back to All when picking a language so the user immediately sees their language's movies!
+    setActiveOtt('all');
+    setOttSections(null);
+    const cached = langFeedCache.get(langId);
+    if (cached && cached.length > 0) {
+      setLangSections(cached);
+      setOttLoading(false);
+      return;
+    }
+    setOttLoading(true);
+    const tasks: Array<{ title: string; promise: Promise<MediaItem[]> }> = [];
+    if (langId === 'ml') {
+      tasks.push(
+        { title: 'Malayalam · Latest Movies', promise: addonsApi.catalog('https://tcl65.pythonanywhere.com/manifest.json', 'movie', 'ml_movies_latest') },
+        { title: 'Malayalam · Popular', promise: addonsApi.catalog(INREG_MANIFEST, 'movie', 'ml') },
+        { title: 'Malayalam · Web Series', promise: addonsApi.catalog('https://tcl65.pythonanywhere.com/manifest.json', 'series', 'ml_series_latest') },
+      );
+    } else if (['ta', 'te', 'hi', 'kn', 'bn', 'mr', 'gu', 'pa'].includes(langId)) {
+      tasks.push(
+        { title: `${langObj.full} · Movies`, promise: addonsApi.catalog(INREG_MANIFEST, 'movie', langId) },
+        { title: `${langObj.full} · Series`, promise: addonsApi.catalog(INREG_MANIFEST, 'series', `${langId}_series`) },
+      );
+      if (langId === 'hi') {
+        tasks.push({ title: 'Hindi Dubbed Hits', promise: addonsApi.catalog(INREG_MANIFEST, 'movie', 'hindi_dubbed') });
       }
-      if (res[1]?.status === 'fulfilled' && res[1].value.length > 0) {
-        out.push({
-          title: plat.id === 'ml' ? 'Malayalam · Fan Favorites' : `${plat.label} · Series`,
-          badge: plat.label,
-          items: res[1].value.slice(0, 24),
-        });
+    } else if (langId === 'ja') {
+      tasks.push(
+        { title: 'Japanese · Trending Anime', promise: addonsApi.catalog('https://anime-kitsu.strem.fun/manifest.json', 'anime', 'kitsu-anime-trending') },
+        { title: 'Japanese · Popular Anime', promise: addonsApi.catalog('https://anime-kitsu.strem.fun/manifest.json', 'anime', 'kitsu-anime-popular') },
+      );
+    } else {
+      tasks.push(
+        { title: `${langObj.full} · Popular Movies`, promise: addonsApi.catalog('https://v3-cinemeta.strem.io/manifest.json', 'movie', 'top') },
+        { title: `${langObj.full} · Popular Series`, promise: addonsApi.catalog('https://v3-cinemeta.strem.io/manifest.json', 'series', 'top') },
+      );
+    }
+    const collected: FeedSection[] = [];
+    try {
+      await Promise.allSettled(
+        tasks.map(async (t) => {
+          try {
+            const items = await t.promise;
+            if (items.length > 0) {
+              collected.push({ title: t.title, badge: langObj.label, items: items.slice(0, 24) });
+              setLangSections([...collected]);
+              setOttLoading(false);
+            }
+          } catch {
+            // ignore
+          }
+        }),
+      );
+      if (collected.length > 0) {
+        langFeedCache.set(langId, collected);
+        persistOttCache();
       }
-      if (res[2]?.status === 'fulfilled' && res[2].value.length > 0) {
-        out.push({ title: 'Malayalam · Web Series', badge: plat.label, items: res[2].value.slice(0, 24) });
-      }
-      ottFeedCache.set(ottId, out);
-      setOttSections(out);
     } finally {
       setOttLoading(false);
     }
@@ -342,8 +516,28 @@ export function HomePage() {
     </div>
   );
 
+  const activeLangObj = HOME_LANGUAGES.find((l) => l.id === activeLang) || HOME_LANGUAGES[0];
+
   const homeTopRight = (
     <>
+      <button
+        type="button"
+        className={`pill-btn tv-focusable${activeLang !== 'all' ? ' primary' : ' ghost'}`}
+        style={{
+          padding: '6px 12px',
+          fontSize: 12.5,
+          height: 38,
+          background: activeLang !== 'all' ? undefined : 'rgba(15,15,20,0.62)',
+          backdropFilter: 'blur(12px)',
+        }}
+        onClick={() => setLangModalOpen(true)}
+        title="Filter movies & series by language"
+        aria-label="Select Language"
+      >
+        <Globe size={14} />
+        <span>{activeLangObj.label}</span>
+        <ChevronDown size={13} />
+      </button>
       <button
         type="button"
         className="glass-circle"
@@ -382,7 +576,7 @@ export function HomePage() {
       ) : (
         <>
           <HeroCarousel
-            items={ottSections?.[0]?.items || heroItems}
+            items={ottSections?.[0]?.items || langSections?.[0]?.items || heroItems}
             onOpenDetails={openDetails}
             onFastPlay={fastPlay}
             topLeft={homeTopLeft}
@@ -482,11 +676,11 @@ export function HomePage() {
               </div>
             )}
 
-            {activeOtt === 'all' && heroItems.length >= 3 && (
+            {activeOtt === 'all' && activeLang === 'all' && heroItems.length >= 3 && (
               <TopTenRow title="Top 10 Today" items={heroItems} onSelect={openDetails} />
             )}
 
-            {(ottSections || sections).map((sec) => (
+            {(ottSections || langSections || sections).map((sec) => (
               <MediaRow
                 key={`${sec.title}_${sec.badge || ''}`}
                 title={sec.title}
@@ -497,7 +691,7 @@ export function HomePage() {
               />
             ))}
 
-            {!loading && !ottLoading && (ottSections || sections).length === 0 && (
+            {!loading && !ottLoading && (ottSections || langSections || sections).length === 0 && (
               <div className="panel" style={{ textAlign: 'center', padding: 40, marginBottom: 24 }}>
                 <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 8 }}>Couldn&apos;t load catalogs right now</div>
                 <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 14 }}>
@@ -552,6 +746,45 @@ export function HomePage() {
       )}
 
       <DisclaimerModal open={disclaimerOpen} onClose={() => setDisclaimerOpen(false)} />
+
+      {langModalOpen && (
+        <div className="nm-sheet-backdrop" onClick={() => setLangModalOpen(false)}>
+          <div className="nm-sheet-card" style={{ maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
+            <div className="nm-sheet-grabber" aria-hidden="true" />
+            <div className="nm-sheet-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <Globe size={18} style={{ color: 'var(--primary)' }} />
+                <div>
+                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>Browse by Language</h2>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                    Filters Home, Search &amp; default Audio/Subtitles
+                  </div>
+                </div>
+              </div>
+              <button type="button" className="icon-circle" onClick={() => setLangModalOpen(false)} aria-label="Close">
+                <X size={16} />
+              </button>
+            </div>
+            <div className="lang-grid">
+              {HOME_LANGUAGES.map((l) => {
+                const selected = activeLang === l.id;
+                return (
+                  <button
+                    key={l.id}
+                    type="button"
+                    className={`lang-tile tv-focusable${selected ? ' active' : ''}`}
+                    onClick={() => void loadLanguageFeed(l.id, true)}
+                  >
+                    <span className="lang-glyph">{l.glyph}</span>
+                    <span style={{ fontWeight: 700, fontSize: 13 }}>{l.full}</span>
+                    {selected && <Check size={14} style={{ color: 'var(--primary)', marginLeft: 'auto' }} />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
 
       {catalogModalOpen && state && (
         <div className="modal-backdrop" onClick={() => setCatalogModalOpen(false)}>

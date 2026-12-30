@@ -204,6 +204,7 @@ function buildClientStatePayload(globalState, profile, req) {
   const hasTmdbKey = Boolean(mergedSettings.tmdbApiKey || process.env.TMDB_API_KEY);
   const hasOpenSubtitlesKey = Boolean(mergedSettings.openSubtitlesApiKey);
   const hasSubdlKey = Boolean(mergedSettings.subdlApiKey);
+  const hasWyzieKey = Boolean(mergedSettings.wyzieApiKey);
   const hasDebridKey = Boolean(mergedSettings.debridApiKey);
   const safeSettings = {
     ...mergedSettings,
@@ -211,10 +212,12 @@ function buildClientStatePayload(globalState, profile, req) {
     openSubtitlesApiKey: '',
     openSubtitlesPassword: '',
     subdlApiKey: '',
+    wyzieApiKey: '',
     debridApiKey: '',
     hasTmdbKey,
     hasOpenSubtitlesKey,
     hasSubdlKey,
+    hasWyzieKey,
     hasDebridKey,
   };
   return {
@@ -281,7 +284,12 @@ app.put('/api/state', async (req, res) => {
           'watchHistoryEnabled',
           'preferredSubtitleLang',
           'preferredAudioLang',
+          'preferredCatalogLang',
           'qualityProfile',
+          'crispEnhancer',
+          'openSubtitlesApiKey',
+          'subdlApiKey',
+          'wyzieApiKey',
           'dohEnabled',
           'dohProvider',
           'dohCustomUrl',
@@ -496,6 +504,66 @@ app.post('/api/addons/manifest', async (req, res) => {
   }
 });
 
+// Stale-while-revalidate OTT & Language Catalog cache so clicking Netflix/Apple TV+/Prime feels instant (<40ms)
+const catalogSwrCache = new Map(); // url -> { data, freshUntil, staleUntil }
+const catalogInflight = new Map();
+
+async function fetchCatalogSwr(url, freshMs = 60 * 60 * 1000, staleMs = 24 * 60 * 60 * 1000) {
+  const now = Date.now();
+  const entry = catalogSwrCache.get(url);
+  if (entry && now < entry.freshUntil) return entry.data;
+
+  const refresh = () => {
+    if (catalogInflight.has(url)) return catalogInflight.get(url);
+    const p = fetch(url, {
+      headers: { Accept: 'application/json', 'User-Agent': DEFAULT_UA },
+      signal: AbortSignal.timeout(6500),
+    })
+      .then(async (upstream) => {
+        if (!upstream.ok) throw new Error(`HTTP ${upstream.status}`);
+        const data = await upstream.json();
+        catalogSwrCache.set(url, { data, freshUntil: Date.now() + freshMs, staleUntil: Date.now() + staleMs });
+        if (catalogSwrCache.size > 160) {
+          catalogSwrCache.delete(catalogSwrCache.keys().next().value);
+        }
+        return data;
+      })
+      .finally(() => {
+        catalogInflight.delete(url);
+      });
+    catalogInflight.set(url, p);
+    return p;
+  };
+
+  if (entry && now < entry.staleUntil) {
+    // Return stale immediately and revalidate silently in background
+    void refresh().catch(() => {});
+    return entry.data;
+  }
+  return refresh();
+}
+
+const BOOT_PREWARM_CATALOGS = [
+  'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/catalog/movie/nfx.json',
+  'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/catalog/series/nfx.json',
+  'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/catalog/movie/amp.json',
+  'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/catalog/series/amp.json',
+  'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/catalog/movie/dnp.json',
+  'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/catalog/movie/atp.json',
+  'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/catalog/movie/hbm.json',
+  'https://anime-kitsu.strem.fun/catalog/anime/kitsu-anime-trending.json',
+  'https://anime-kitsu.strem.fun/catalog/anime/kitsu-anime-popular.json',
+  'https://indian-regional-catalog.vercel.app/catalog/movie/ml.json',
+  'https://indian-regional-catalog.vercel.app/catalog/movie/ta.json',
+  'https://indian-regional-catalog.vercel.app/catalog/movie/te.json',
+  'https://indian-regional-catalog.vercel.app/catalog/movie/hi.json',
+  'https://indiastreams.rdata.in/catalog/movie/hstzee.json',
+];
+
+setTimeout(() => {
+  void Promise.allSettled(BOOT_PREWARM_CATALOGS.map((u) => fetchCatalogSwr(u).catch(() => null)));
+}, 1800).unref?.();
+
 app.get('/api/addons/catalog', async (req, res) => {
   try {
     const { manifestUrl, type = 'movie', id = 'top', search, genre, skip } = req.query;
@@ -511,15 +579,8 @@ app.get('/api/addons/catalog', async (req, res) => {
     const extraPath = extras.length > 0 ? `/${extras.join('&')}` : '';
     const url = `${base}/catalog/${encodeURIComponent(String(type))}/${encodeURIComponent(String(id))}${extraPath}.json`;
 
-    const cached = getCached(`cat:${url}`);
-    if (cached) {
-      res.json(cached);
-      return;
-    }
-    const upstream = await fetch(url, { headers: { Accept: 'application/json', 'User-Agent': DEFAULT_UA } });
-    if (!upstream.ok) throw new Error(`HTTP ${upstream.status}`);
-    const data = await upstream.json();
-    setCached(`cat:${url}`, data, 15 * 60 * 1000);
+    const data = await fetchCatalogSwr(url, search ? 5 * 60 * 1000 : 60 * 60 * 1000);
+    res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=3600');
     res.json(data);
   } catch (err) {
     res.status(502).json({ error: err.message });
@@ -607,47 +668,86 @@ app.post('/api/addons/streams', async (req, res) => {
   }
 });
 
+const SUB_LANG_LABELS = {
+  en: 'English', eng: 'English', ml: 'Malayalam', mal: 'Malayalam',
+  hi: 'Hindi', hin: 'Hindi', ta: 'Tamil', tam: 'Tamil', te: 'Telugu', tel: 'Telugu',
+  kn: 'Kannada', kan: 'Kannada', bn: 'Bengali', ben: 'Bengali', mr: 'Marathi', mar: 'Marathi',
+  pa: 'Punjabi', pan: 'Punjabi', ja: 'Japanese', jpn: 'Japanese', ko: 'Korean', kor: 'Korean',
+  es: 'Spanish', spa: 'Spanish', fr: 'French', fre: 'French', fra: 'French',
+  de: 'German', ger: 'German', deu: 'German', pt: 'Portuguese', por: 'Portuguese', pob: 'Portuguese (BR)',
+  ar: 'Arabic', ara: 'Arabic', zh: 'Chinese', zho: 'Chinese', chi: 'Chinese',
+  ru: 'Russian', rus: 'Russian', it: 'Italian', ita: 'Italian', fa: 'Persian', fas: 'Persian',
+};
+
+function prettySubLang(code) {
+  const k = String(code || 'en').toLowerCase().split(/[-_]/)[0];
+  return SUB_LANG_LABELS[k] || String(code || 'Sub').toUpperCase();
+}
+
 app.post('/api/addons/subtitles', async (req, res) => {
   try {
-    const { addons = [], type = 'movie', id } = req.body || {};
+    const { addons = [], type = 'movie', id, preferredLang = 'en' } = req.body || {};
     if (!id) {
       res.json({ subtitles: [] });
       return;
     }
-    const out = [];
-    await Promise.all(
-      addons
-        .filter((a) => {
-          if (a?.enabled === false || !a?.manifestUrl) return false;
-          const resList = Array.isArray(a.resources)
-            ? a.resources.map((r) => (typeof r === 'string' ? r : r?.name))
-            : [];
-          return resList.length === 0 || resList.includes('subtitles');
-        })
-        .map(async (addon) => {
-          const base = addonBaseUrl(addon.manifestUrl);
-          if (!isAllowedPublicUrl(base)) return;
-          const url = `${base}/subtitles/${encodeURIComponent(type)}/${encodeURIComponent(id)}.json`;
-          try {
-            const r = await fetch(url, { headers: { Accept: 'application/json', 'User-Agent': DEFAULT_UA } });
-            if (!r.ok) return;
-            const data = await r.json();
-            for (const sub of Array.isArray(data?.subtitles) ? data.subtitles : []) {
-              if (!sub?.url) continue;
-              out.push({
-                id: `${addon.id}_${sub.id || out.length}`,
-                url: `/api/subtitle/vtt?url=${encodeURIComponent(sub.url)}`,
-                rawUrl: sub.url,
-                lang: sub.lang || 'en',
-                label: `${sub.lang || 'Sub'} (${addon.name})`,
+    const cacheKey = `subs:${type}:${id}`;
+    let merged = getCached(cacheKey);
+    if (!merged) {
+      const seen = new Set();
+      const out = [];
+      await Promise.allSettled(
+        addons
+          .filter((a) => {
+            if (a?.enabled === false || !a?.manifestUrl) return false;
+            const resList = Array.isArray(a.resources)
+              ? a.resources.map((r) => (typeof r === 'string' ? r : r?.name))
+              : [];
+            return resList.length === 0 || resList.includes('subtitles');
+          })
+          .map(async (addon) => {
+            const base = addonBaseUrl(addon.manifestUrl);
+            if (!isAllowedPublicUrl(base)) return;
+            const url = `${base}/subtitles/${encodeURIComponent(type)}/${encodeURIComponent(id)}.json`;
+            try {
+              const r = await fetch(url, {
+                headers: { Accept: 'application/json', 'User-Agent': DEFAULT_UA },
+                signal: AbortSignal.timeout(5000),
               });
+              if (!r.ok) return;
+              const data = await r.json();
+              for (const sub of Array.isArray(data?.subtitles) ? data.subtitles : []) {
+                if (!sub?.url) continue;
+                const key = String(sub.url).trim();
+                if (seen.has(key)) continue;
+                seen.add(key);
+                const langCode = String(sub.lang || 'en');
+                out.push({
+                  id: `${addon.id}_${sub.id || out.length}`,
+                  url: `/api/subtitle/vtt?url=${encodeURIComponent(key)}`,
+                  rawUrl: key,
+                  lang: langCode,
+                  label: `${prettySubLang(langCode)} (${addon.name})`,
+                });
+              }
+            } catch {
+              // ignore slow or offline subtitle addon
             }
-          } catch {
-            // ignore
-          }
-        }),
-    );
-    res.json({ subtitles: out });
+          }),
+      );
+      merged = out;
+      if (merged.length > 0) setCached(cacheKey, merged, 20 * 60 * 1000);
+    }
+
+    const pref = String(preferredLang || 'en').toLowerCase().slice(0, 2);
+    const rankSub = (s) => {
+      const l = String(s.lang || '').toLowerCase();
+      if (l.startsWith(pref) || (pref === 'ml' && l.startsWith('mal')) || (pref === 'ta' && l.startsWith('tam')) || (pref === 'te' && l.startsWith('tel')) || (pref === 'hi' && l.startsWith('hin')) || (pref === 'en' && l.startsWith('eng'))) return 0;
+      if (l.startsWith('en')) return 1;
+      return 2;
+    };
+    const sorted = [...merged].sort((a, b) => rankSub(a) - rankSub(b));
+    res.json({ subtitles: sorted });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -959,7 +1059,9 @@ app.get('/api/search/live', requireHumanOnPublicCloud, async (req, res) => {
 
   try {
     const q = String(req.query.q || '');
-    await runFastSearchEngine(q, (ev) => writeSse(res, ev.type, ev), ac.signal);
+    const year = req.query.year ? Number(req.query.year) : null;
+    const lang = String(req.query.lang || '').trim().toLowerCase();
+    await runFastSearchEngine(q, (ev) => writeSse(res, ev.type, ev), ac.signal, { year, lang });
   } catch (err) {
     writeSse(res, 'error', { message: err?.message || String(err) });
   } finally {
@@ -1147,8 +1249,11 @@ app.post('/api/nuvio/streams', async (req, res) => {
 app.get('/api/subtitles/search', async (req, res) => {
   const { query = '', imdbId, tmdbId, season, episode, language = 'en' } = req.query;
   const state = await loadState();
-  const osKey = req.headers['x-opensubtitles-key'] || state.settings.openSubtitlesApiKey || '';
-  const subdlKey = req.headers['x-subdl-key'] || state.settings.subdlApiKey || '';
+  const uid = ensureUserProfileId(req, res);
+  const profile = await loadUserProfile(uid);
+  const osKey = req.headers['x-opensubtitles-key'] || profile?.settings?.openSubtitlesApiKey || state.settings.openSubtitlesApiKey || '';
+  const subdlKey = req.headers['x-subdl-key'] || profile?.settings?.subdlApiKey || state.settings.subdlApiKey || '';
+  const wyzieKey = req.headers['x-wyzie-key'] || profile?.settings?.wyzieApiKey || state.settings.wyzieApiKey || '';
   const results = [];
 
   if (osKey) {
@@ -1210,6 +1315,33 @@ app.get('/api/subtitles/search', async (req, res) => {
             url: `/api/subtitle/vtt?url=${encodeURIComponent(fullUrl)}`,
             lang: sub.lang || String(language),
             label: sub.release_name || sub.name || `SubDL (${sub.lang || language})`,
+          });
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  if (wyzieKey && imdbId) {
+    try {
+      const url = new URL('https://sub.wyzie.ru/search');
+      url.searchParams.set('id', String(imdbId));
+      if (language) url.searchParams.set('language', String(language).slice(0, 2));
+      if (Number(season) > 0) url.searchParams.set('season', String(season));
+      if (Number(episode) > 0) url.searchParams.set('episode', String(episode));
+      url.searchParams.set('key', String(wyzieKey));
+      const r = await fetch(url.toString(), { signal: AbortSignal.timeout(5000) });
+      if (r.ok) {
+        const list = await r.json();
+        for (const sub of Array.isArray(list) ? list : []) {
+          if (!sub?.url) continue;
+          results.push({
+            id: `wyzie_${sub.id || results.length}`,
+            provider: 'Wyzie',
+            url: `/api/subtitle/vtt?url=${encodeURIComponent(sub.url)}`,
+            lang: sub.language || String(language),
+            label: `${prettySubLang(sub.language || language)} (Wyzie${sub.display ? ` · ${sub.display}` : ''})`,
           });
         }
       }

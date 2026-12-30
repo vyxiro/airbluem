@@ -123,6 +123,7 @@ export function SearchPage() {
   const [query, setQuery] = useState(initial?.query || '');
   const [submitted, setSubmitted] = useState(initial?.submitted || '');
   const [typeFilter, setTypeFilter] = useState<SearchTypeFilter>(initial?.typeFilter || 'all');
+  const [yearFilter, setYearFilter] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [sections, setSections] = useState<SearchSectionView[]>(initial?.sections || []);
   const [history, setHistory] = useState<string[]>(() => loadSearchHistory());
@@ -165,8 +166,11 @@ export function SearchPage() {
     );
   };
 
-  const runSearch = (term: string, saveToHistory = false) => {
+  const runSearch = (term: string, saveToHistory = false, yearOverride?: string) => {
     const clean = term.trim();
+    const yr = (yearOverride ?? yearFilter).trim();
+    const validYear = /^\d{4}$/.test(yr) ? yr : '';
+    const lang = state?.settings.preferredCatalogLang || 'all';
     closeRef.current?.();
     closeRef.current = null;
 
@@ -185,26 +189,30 @@ export function SearchPage() {
     setSections([]);
     if (saveToHistory) recordHistory(clean);
 
-    closeRef.current = godSpeedApi.subscribeLiveSearch(clean, {
-      onSection: (ordered) => {
-        const mapped = mapFastSections(ordered);
-        setSections(mapped);
-        void refineSections(clean, mapped).then((refined) => setSections(refined));
-      },
-      onDone: (finalList) => {
-        const mapped = mapFastSections(finalList);
-        void refineSections(clean, mapped).then((refined) => {
-          setSections(refined);
+    closeRef.current = godSpeedApi.subscribeLiveSearch(
+      clean,
+      {
+        onSection: (ordered) => {
+          const mapped = mapFastSections(ordered);
+          setSections(mapped);
+          void refineSections(clean, mapped).then((refined) => setSections(refined));
+        },
+        onDone: (finalList) => {
+          const mapped = mapFastSections(finalList);
+          void refineSections(clean, mapped).then((refined) => {
+            setSections(refined);
+            setLoading(false);
+            if (refined.length > 0 && latestQueryRef.current.trim().toLowerCase() === clean.toLowerCase()) {
+              recordHistory(clean);
+            }
+          });
+        },
+        onError: () => {
           setLoading(false);
-          if (refined.length > 0 && latestQueryRef.current.trim().toLowerCase() === clean.toLowerCase()) {
-            recordHistory(clean);
-          }
-        });
+        },
       },
-      onError: () => {
-        setLoading(false);
-      },
-    });
+      { year: validYear || undefined, lang },
+    );
   };
 
   // Persist last search state so pressing Back from DetailsPage restores results in 0ms
@@ -389,6 +397,44 @@ export function SearchPage() {
             {tab.label}
           </button>
         ))}
+
+        <input
+          className="input"
+          type="text"
+          inputMode="numeric"
+          maxLength={4}
+          placeholder="Year (e.g. 2024)"
+          value={yearFilter}
+          onChange={(e) => {
+            const val = e.target.value.replace(/\D/g, '').slice(0, 4);
+            setYearFilter(val);
+            if (submitted && (val === '' || val.length === 4)) {
+              runSearch(submitted, false, val);
+            }
+          }}
+          style={{ width: 138, height: 34, borderRadius: 999, fontSize: 12.5, padding: '0 14px' }}
+          aria-label="Filter search by release year"
+        />
+        {['2026', '2025', '2024', '2023'].map((yr) => (
+          <button
+            key={yr}
+            type="button"
+            className={`pill-btn tv-focusable${yearFilter === yr ? ' primary' : ''}`}
+            style={{ padding: '5px 11px', fontSize: 12 }}
+            onClick={() => {
+              const next = yearFilter === yr ? '' : yr;
+              setYearFilter(next);
+              if (submitted) runSearch(submitted, false, next);
+            }}
+          >
+            {yr}
+          </button>
+        ))}
+        {state?.settings.preferredCatalogLang && state.settings.preferredCatalogLang !== 'all' && (
+          <span className="badge accent" style={{ padding: '5px 10px', fontSize: 11.5 }}>
+            Lang: {state.settings.preferredCatalogLang.toUpperCase()}
+          </span>
+        )}
       </div>
 
       {loading && (
@@ -545,6 +591,11 @@ export function SearchPage() {
                     <Star size={12} fill="#fbbf24" /> {topMatch.score.toFixed(1)}
                   </span>
                 ) : null}
+                {topMatch.imdbId && (
+                  <span className="badge" style={{ background: '#f5c518', color: '#000', borderColor: '#f5c518', fontWeight: 800 }}>
+                    IMDb · {topMatch.imdbId}
+                  </span>
+                )}
                 {topMatch.tags && topMatch.tags.length > 0 && (
                   <span>{topMatch.tags.slice(0, 3).join(' · ')}</span>
                 )}

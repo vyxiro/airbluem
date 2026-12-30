@@ -8,9 +8,10 @@ export type OttLogoId =
   | 'atp'
   | 'hbm'
   | 'hstzee'
-  | 'ml'
-  | 'ta'
-  | 'te'
+  | 'mubi'
+  | 'cru'
+  | 'imdb'
+  | 'rt'
   | 'anime';
 
 interface OttLogoProps {
@@ -34,12 +35,11 @@ export function OttBrandLogo({ id }: OttLogoProps): ReactNode {
               </linearGradient>
             </defs>
           </svg>
-          <span className="ott-wordmark-text">All</span>
+          <span className="ott-wordmark-text">All Apps</span>
         </span>
       );
 
     case 'nfx':
-      // Netflix iconic curved crimson wordmark
       return (
         <svg className="ott-brand-svg" viewBox="0 0 112 30" height="22" role="img" aria-label="Netflix">
           <defs>
@@ -65,7 +65,6 @@ export function OttBrandLogo({ id }: OttLogoProps): ReactNode {
       );
 
     case 'amp':
-      // Prime Video wordmark with signature cyan smile arrow
       return (
         <svg className="ott-brand-svg" viewBox="0 0 108 34" height="25" role="img" aria-label="Prime Video">
           <text
@@ -99,7 +98,6 @@ export function OttBrandLogo({ id }: OttLogoProps): ReactNode {
       );
 
     case 'dnp':
-      // Disney+ luminous arched arc + serif-styled wordmark
       return (
         <svg className="ott-brand-svg" viewBox="0 0 108 34" height="25" role="img" aria-label="Disney+">
           <defs>
@@ -140,7 +138,6 @@ export function OttBrandLogo({ id }: OttLogoProps): ReactNode {
       );
 
     case 'atp':
-      // Apple TV+ iconic Apple glyph + tv+
       return (
         <svg className="ott-brand-svg" viewBox="0 0 92 32" height="24" role="img" aria-label="Apple TV+">
           <g transform="translate(8 3) scale(0.92)" fill="#f8fafc">
@@ -163,7 +160,6 @@ export function OttBrandLogo({ id }: OttLogoProps): ReactNode {
       );
 
     case 'hbm':
-      // Max iconic geometric wordmark with signature inner ring dot
       return (
         <svg className="ott-brand-svg" viewBox="0 0 88 30" height="22" role="img" aria-label="Max">
           <defs>
@@ -190,7 +186,6 @@ export function OttBrandLogo({ id }: OttLogoProps): ReactNode {
       );
 
     case 'hstzee':
-      // JioHotstar / Hotstar+ radiant star emblem + wordmark
       return (
         <svg className="ott-brand-svg" viewBox="0 0 116 32" height="24" role="img" aria-label="Hotstar+">
           <defs>
@@ -219,34 +214,101 @@ export function OttBrandLogo({ id }: OttLogoProps): ReactNode {
         </svg>
       );
 
-    case 'ml':
+    case 'cru':
       return (
-        <span className="ott-logo-inner" style={{ gap: 7 }}>
-          <span className="ott-regional-badge" style={{ background: 'linear-gradient(135deg,#f59e0b,#ea580c)' }}>
-            മ
-          </span>
-          <span className="ott-wordmark-text">Malayalam</span>
-        </span>
+        <svg className="ott-brand-svg" viewBox="0 0 124 30" height="22" role="img" aria-label="Crunchyroll">
+          <circle cx="14" cy="15" r="10.5" fill="#f47521" />
+          <circle cx="16.2" cy="15.8" r="6.1" fill="#0d0d14" />
+          <circle cx="18.2" cy="14.2" r="2.7" fill="#f47521" />
+          <text
+            x="75"
+            y="20.5"
+            textAnchor="middle"
+            fill="#f8fafc"
+            fontFamily="'Outfit', 'Helvetica Neue', Arial, sans-serif"
+            fontWeight="800"
+            fontSize="15.5"
+            letterSpacing="-0.3"
+          >
+            crunchyroll
+          </text>
+        </svg>
       );
 
-    case 'ta':
+    case 'mubi':
       return (
-        <span className="ott-logo-inner" style={{ gap: 7 }}>
-          <span className="ott-regional-badge" style={{ background: 'linear-gradient(135deg,#fb7185,#e11d48)' }}>
-            த
-          </span>
-          <span className="ott-wordmark-text">Tamil</span>
-        </span>
+        <svg className="ott-brand-svg" viewBox="0 0 100 30" height="22" role="img" aria-label="MUBI">
+          <text
+            x="38"
+            y="22"
+            textAnchor="middle"
+            fill="#ffffff"
+            fontFamily="'Outfit', 'Helvetica Neue', Arial, sans-serif"
+            fontWeight="900"
+            fontSize="18"
+            letterSpacing="1.6"
+          >
+            MUBI
+          </text>
+          <g fill="#e2e8f0">
+            <circle cx="72" cy="9" r="2.2" />
+            <circle cx="79" cy="9" r="2.2" />
+            <circle cx="72" cy="15" r="2.2" />
+            <circle cx="79" cy="15" r="2.2" />
+            <circle cx="86" cy="15" r="2.2" />
+            <circle cx="72" cy="21" r="2.2" />
+            <circle cx="79" cy="21" r="2.2" />
+          </g>
+        </svg>
       );
 
-    case 'te':
+    case 'imdb':
       return (
-        <span className="ott-logo-inner" style={{ gap: 7 }}>
-          <span className="ott-regional-badge" style={{ background: 'linear-gradient(135deg,#38bdf8,#2563eb)' }}>
-            తె
-          </span>
-          <span className="ott-wordmark-text">Telugu</span>
-        </span>
+        <svg className="ott-brand-svg" viewBox="0 0 96 30" height="22" role="img" aria-label="IMDb Top">
+          <rect x="4" y="4" width="52" height="22" rx="4.5" fill="#f5c518" />
+          <text
+            x="30"
+            y="20.5"
+            textAnchor="middle"
+            fill="#000000"
+            fontFamily="'Arial Black', 'Impact', sans-serif"
+            fontWeight="900"
+            fontSize="15.5"
+            letterSpacing="-0.3"
+          >
+            IMDb
+          </text>
+          <text
+            x="76"
+            y="20"
+            textAnchor="middle"
+            fill="#f8fafc"
+            fontFamily="'Outfit', sans-serif"
+            fontWeight="800"
+            fontSize="13.5"
+          >
+            TOP
+          </text>
+        </svg>
+      );
+
+    case 'rt':
+      return (
+        <svg className="ott-brand-svg" viewBox="0 0 104 30" height="22" role="img" aria-label="Rotten Tomatoes">
+          <circle cx="15" cy="16" r="8.5" fill="#fa320a" />
+          <path d="M12 8.5 Q15 5 18 8.5 L15 10 Z" fill="#22c55e" />
+          <text
+            x="64"
+            y="20.5"
+            textAnchor="middle"
+            fill="#f8fafc"
+            fontFamily="'Outfit', sans-serif"
+            fontWeight="800"
+            fontSize="14.5"
+          >
+            Fresh Hits
+          </text>
+        </svg>
       );
 
     case 'anime':

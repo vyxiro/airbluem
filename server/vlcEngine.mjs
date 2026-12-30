@@ -616,7 +616,8 @@ export async function startVlcRemuxSession({
   } else if (qualityProfile === 'tv_hq') {
     vCodecArgs = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-maxrate', '8M', '-bufsize', '16M', '-pix_fmt', 'yuv420p'];
   } else if (qualityProfile === 'data_saver') {
-    vCodecArgs = ['-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '25', '-vf', "scale='min(1280,iw)':-2", '-pix_fmt', 'yuv420p'];
+    // Low-end TV / 480p–720p clarity mode: Lanczos scaling + CRF 22 prevents blurry smeared video on small/old TVs
+    vCodecArgs = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-maxrate', '2500k', '-bufsize', '5000k', '-vf', "scale='min(1280,iw)':-2:flags=lanczos", '-pix_fmt', 'yuv420p'];
   } else {
     vCodecArgs = ['-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-crf', '22', '-pix_fmt', 'yuv420p'];
   }

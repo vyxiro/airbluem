@@ -1,6 +1,6 @@
 {
   "brand": "AirBluem",
-  "version": "3.4.2",
+  "version": "3.5.0",
   "appId": "app.airbluem.client",
   "defaultDoh": {
     "enabled": true,
@@ -40,6 +40,14 @@
       "url": "https://raw.githubusercontent.com/KSHITIJ8473/raghav/builds/repo.json",
       "languages": ["Malayalam", "Hindi", "Tamil", "English"],
       "notes": "Indian regional, Bollywood, Hollywood & anime providers"
+    },
+    {
+      "id": "indflix",
+      "name": "Indflix Repo",
+      "shortcode": "indflix",
+      "url": "https://raw.githubusercontent.com/dipender98/Indflix/builds/repo.json",
+      "languages": ["Malayalam", "Tamil", "Telugu", "Hindi", "Kannada", "Bengali"],
+      "notes": "Multi-audio Indian regional repository with language-sorted servers"
     }
   ],
   "skystreamRepositories": [

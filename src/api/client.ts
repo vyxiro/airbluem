@@ -396,10 +396,10 @@ export const addonsApi = {
       method: 'POST',
       body: JSON.stringify({ addons, type, id }),
     }),
-  subtitles: (addons: StremioAddon[], type: string, id: string) =>
+  subtitles: (addons: StremioAddon[], type: string, id: string, preferredLang = 'en') =>
     apiJson<{ subtitles: SubtitleTrack[] }>('/api/addons/subtitles', {
       method: 'POST',
-      body: JSON.stringify({ addons, type, id }),
+      body: JSON.stringify({ addons, type, id, preferredLang }),
     }),
 };
 
@@ -576,9 +576,13 @@ export const godSpeedApi = {
       onDone: (sections: FastSearchSection[]) => void;
       onError?: () => void;
     },
+    opts?: { year?: string | number; lang?: string },
   ): (() => void) => {
     const collected: FastSearchSection[] = [];
-    const es = new EventSource(`/api/search/live?q=${encodeURIComponent(query)}`);
+    const sp = new URLSearchParams({ q: query });
+    if (opts?.year) sp.set('year', String(opts.year));
+    if (opts?.lang && opts.lang !== 'all') sp.set('lang', opts.lang);
+    const es = new EventSource(`/api/search/live?${sp.toString()}`);
     es.addEventListener('section', (ev) => {
       try {
         const d = JSON.parse((ev as MessageEvent).data) as {

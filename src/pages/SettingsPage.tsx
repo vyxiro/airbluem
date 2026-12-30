@@ -73,6 +73,9 @@ export function SettingsPage() {
   const [testingDoh, setTestingDoh] = useState(false);
   const [showRepos, setShowRepos] = useState(false);
   const [debridKeyInput, setDebridKeyInput] = useState('');
+  const [osKeyInput, setOsKeyInput] = useState('');
+  const [subdlKeyInput, setSubdlKeyInput] = useState('');
+  const [wyzieKeyInput, setWyzieKeyInput] = useState('');
 
   const settings = state?.settings;
 
@@ -311,6 +314,22 @@ export function SettingsPage() {
       <div className="settings-card">
         <div className="settings-row" style={{ cursor: 'default' }}>
           <div>
+            <div style={{ fontWeight: 600, fontSize: 14 }}>Crisp Picture Mode (480p &amp; TV)</div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              Subtle GPU contrast &amp; clarity boost for sharper low-bitrate streams
+            </div>
+          </div>
+          <button
+            type="button"
+            className={`pill-btn tv-focusable${(settings.crispEnhancer ?? true) ? ' primary' : ''}`}
+            onClick={() => void updateSettings({ crispEnhancer: !(settings.crispEnhancer ?? true) })}
+          >
+            {(settings.crispEnhancer ?? true) ? 'On' : 'Off'}
+          </button>
+        </div>
+
+        <div className="settings-row" style={{ cursor: 'default' }}>
+          <div>
             <div style={{ fontWeight: 600, fontSize: 14 }}>Poster Titles</div>
             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Show or hide movie titles under posters</div>
           </div>
@@ -412,6 +431,82 @@ export function SettingsPage() {
                 >
                   Save
                 </button>
+              </div>
+            </div>
+
+            {/* Optional Subtitle API Keys (free OpenSubtitles v3, TheSubtitleDB, SubSync & RosettaSubs always run without keys!) */}
+            <div style={{ padding: 12, borderRadius: 12, background: 'var(--bg-elevated)', border: '1px solid var(--border-strong)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ fontWeight: 700, fontSize: 13.5 }}>Extra Subtitle API Keys (Optional)</div>
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                Free no-key subtitles (OpenSubtitles v3, TheSubtitleDB, SubSync, RosettaSubs) are always active. Add keys below for extra matches.
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 8 }}>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input
+                    className="input"
+                    type="password"
+                    placeholder={settings.hasOpenSubtitlesKey ? 'OpenSubtitles key saved' : 'OpenSubtitles.com API key'}
+                    value={osKeyInput}
+                    onChange={(e) => setOsKeyInput(e.target.value)}
+                    style={{ fontSize: 12 }}
+                  />
+                  <button
+                    type="button"
+                    className="pill-btn"
+                    style={{ padding: '6px 11px', fontSize: 11.5 }}
+                    onClick={() => {
+                      void updateSettings({ openSubtitlesApiKey: osKeyInput.trim() });
+                      setOsKeyInput('');
+                      notify('Subtitle Key Saved', 'OpenSubtitles.com updated', 'success');
+                    }}
+                  >
+                    Save
+                  </button>
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input
+                    className="input"
+                    type="password"
+                    placeholder={settings.hasSubdlKey ? 'SubDL key saved' : 'SubDL API key'}
+                    value={subdlKeyInput}
+                    onChange={(e) => setSubdlKeyInput(e.target.value)}
+                    style={{ fontSize: 12 }}
+                  />
+                  <button
+                    type="button"
+                    className="pill-btn"
+                    style={{ padding: '6px 11px', fontSize: 11.5 }}
+                    onClick={() => {
+                      void updateSettings({ subdlApiKey: subdlKeyInput.trim() });
+                      setSubdlKeyInput('');
+                      notify('Subtitle Key Saved', 'SubDL updated', 'success');
+                    }}
+                  >
+                    Save
+                  </button>
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input
+                    className="input"
+                    type="password"
+                    placeholder={settings.hasWyzieKey ? 'Wyzie key saved' : 'Wyzie Subs API key'}
+                    value={wyzieKeyInput}
+                    onChange={(e) => setWyzieKeyInput(e.target.value)}
+                    style={{ fontSize: 12 }}
+                  />
+                  <button
+                    type="button"
+                    className="pill-btn"
+                    style={{ padding: '6px 11px', fontSize: 11.5 }}
+                    onClick={() => {
+                      void updateSettings({ wyzieApiKey: wyzieKeyInput.trim() });
+                      setWyzieKeyInput('');
+                      notify('Subtitle Key Saved', 'Wyzie updated', 'success');
+                    }}
+                  >
+                    Save
+                  </button>
+                </div>
               </div>
             </div>
 
