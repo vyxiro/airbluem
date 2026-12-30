@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, ChevronDown, Globe, Loader2, Search as SearchIcon, RefreshCw, X, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, Github, Globe, Loader2, Search as SearchIcon, X, Trash2 } from 'lucide-react';
 import { addonsApi, extensionsApi, normalizeExtensionItem } from '../api/client';
 import { useApp } from '../context/AppContext';
 import type { MediaItem } from '../types';
@@ -564,23 +564,16 @@ export function HomePage() {
         <span>{activeLangObj.label}</span>
         <ChevronDown size={13} />
       </button>
-      <button
-        type="button"
-        className="glass-circle"
-        onClick={() => {
-          if (activeOtt !== 'all') {
-            ottFeedCache.delete(activeOtt);
-            void selectOtt(activeOtt);
-          } else if (activeLang !== 'all') {
-            void loadLanguageFeed(activeLang, false, true);
-          } else {
-            void loadFeed(true);
-          }
-        }}
-        title="Refresh Feed"
+      <a
+        href="https://github.com/vyxiro/cinehole"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="glass-circle tv-focusable"
+        title="GitHub Releases & Source"
+        aria-label="Open AirBluem on GitHub"
       >
-        <RefreshCw size={16} className={loading || ottLoading ? 'spin' : ''} />
-      </button>
+        <Github size={17} />
+      </a>
       <button
         type="button"
         className="glass-circle"

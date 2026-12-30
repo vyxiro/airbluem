@@ -4,14 +4,17 @@
   <img src="public/wordmark.svg" alt="AirBluem" width="260" />
   <p><strong>Beyond NetMirror — Ultra-Fast Mobile, TV &amp; Web Streaming Client</strong></p>
   <p>
-    <a href="https://github.com/vyxiro/cinehole/releases/latest">
-      <img src="https://img.shields.io/badge/Release-v3.0.0-ff6b9d?style=for-the-badge" alt="Release v3.0.0" />
+    <a href="https://cinehole.onrender.com/home">
+      <img src="https://img.shields.io/badge/Live%20Web%20App-Open%20AirBluem-ff6b9d?style=for-the-badge" alt="Open Live Web App" />
     </a>
-    <img src="https://img.shields.io/badge/Android%20%26%20TV-APK-4ca8ff?style=for-the-badge" alt="Android & TV APK" />
+    <a href="https://github.com/vyxiro/cinehole/releases/latest">
+      <img src="https://img.shields.io/badge/Release-v3.8.0-4ca8ff?style=for-the-badge" alt="Release v3.8.0" />
+    </a>
+    <img src="https://img.shields.io/badge/Android%20%26%20TV-APK-10b981?style=for-the-badge" alt="Android & TV APK" />
     <img src="https://img.shields.io/badge/iOS-Unsigned%20IPA-c084fc?style=for-the-badge" alt="iOS Unsigned IPA" />
-    <img src="https://img.shields.io/badge/Nuvio%20Repos-24%2B-10b981?style=for-the-badge" alt="24+ Nuvio Repos" />
   </p>
   <p>
+    <a href="https://cinehole.onrender.com/home"><strong>🌐 Live Web App</strong></a> •
     <a href="#downloads">Downloads</a> •
     <a href="#features">Features</a> •
     <a href="#included-repositories">Repositories</a> •
@@ -31,7 +34,8 @@
 
 ## Downloads
 
-Automated builds are published via [GitHub Actions](.github/workflows/release.yml) on every `v*` tag push. Full sideloading instructions live in **[RELEASES.md](RELEASES.md)**.
+- **Live Web App:** **[https://cinehole.onrender.com/home](https://cinehole.onrender.com/home)**
+- Automated builds are published via [GitHub Actions](.github/workflows/release.yml) on every `v*` tag push. Full sideloading instructions live in **[RELEASES.md](RELEASES.md)**.
 
 | Device | Recommended Release File | Notes |
 | --- | --- | --- |

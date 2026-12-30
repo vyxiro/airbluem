@@ -177,6 +177,7 @@ export function PlayerPage() {
   const nextEpWarmedRef = useRef<string>('');
   const remuxOffsetRef = useRef<number>(0);
   const switchResumeSecRef = useRef<number | null>(null);
+  const lastSeekAtRef = useRef<number>(0);
 
   const [activeStream, setActiveStream] = useState<StreamSource | null>(effectiveState?.stream || null);
   const [liveRaceStreams, setLiveRaceStreams] = useState<StreamSource[]>(effectiveState?.allStreams || []);
@@ -189,7 +190,6 @@ export function PlayerPage() {
   const [restartHintDismissed, setRestartHintDismissed] = useState(false);
   const [engineMode, setEngineMode] = useState<EngineMode>('direct');
   const [buffering, setBuffering] = useState(true);
-  const [slowMirrorHint, setSlowMirrorHint] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const [volumeGain, setVolumeGain] = useState(1); // 0 .. 2 (200% VLC boost!)
@@ -348,7 +348,6 @@ export function PlayerPage() {
     remuxOffsetRef.current = 0;
     setPlayerError(null);
     setBuffering(true);
-    setSlowMirrorHint(false);
     setRemuxTrigger(null);
     setActiveStream(nextStream);
     if (osdMsg) showOsd(osdMsg);
@@ -539,6 +538,11 @@ export function PlayerPage() {
   const tryFailoverOrRemux = (_reason: string) => {
     clearStallTimer();
     if (!activeStream) return false;
+    // CRITICAL: preserve exact playback position so failover/skip NEVER jumps back to 0:00!
+    const livePos = Math.floor(remuxOffsetRef.current + (videoRef.current?.currentTime || 0));
+    const savedPos = livePos > 3 ? livePos : Math.floor(currentTime || effectiveState?.resumeSec || 0);
+    if (savedPos > 2) switchResumeSecRef.current = savedPos;
+
     failedUrlsRef.current.add(activeStream.url);
     const nextBackup = allStreams.find((s) => s.url && !failedUrlsRef.current.has(s.url));
     // Prefer switching instantly to another clean H.264/HLS mirror before heavy FFmpeg remux
@@ -552,7 +556,7 @@ export function PlayerPage() {
     // Last resort: try Compatibility Mode (FFmpeg live remux) if all direct backups failed
     if (engineMode === 'direct' && !remuxTrigger) {
       showOsd('Switching to compatibility mode...');
-      setRemuxTrigger({ startSec: Math.floor(currentTime || effectiveState?.resumeSec || 0), forceTranscode: false, nonce: Date.now() });
+      setRemuxTrigger({ startSec: savedPos, forceTranscode: false, nonce: Date.now() });
       return true;
     }
     return false;
@@ -780,9 +784,10 @@ export function PlayerPage() {
         maxBufferLength: isLowEnd ? 22 : isTvHq ? 90 : 50,
         maxMaxBufferLength: isLowEnd ? 45 : isTvHq ? 180 : 120,
         backBufferLength: isLowEnd ? 10 : 30,
-        abrEwmaDefaultEstimate: isTvHq ? 25_000_000 : isLowEnd ? 3_500_000 : 12_000_000,
+        abrEwmaDefaultEstimate: isTvHq ? 30_000_000 : isLowEnd ? 4_500_000 : 18_000_000,
+        abrBandWidthFactor: 0.85,
         fragLoadingMaxRetry: 6,
-        fragLoadingTimeOut: 12000,
+        fragLoadingTimeOut: 14000,
         fragLoadingRetryDelay: 200,
         manifestLoadingMaxRetry: 4,
         manifestLoadingTimeOut: 8500,
@@ -828,32 +833,40 @@ export function PlayerPage() {
           label: lvl.height ? `${lvl.height}p` : `${Math.round(lvl.bitrate / 1000)} kbps`,
         }));
         setHlsLevels(levels);
-        if (qualityProfile === 'tv_hq' && hls.levels.length > 0) {
-          // Prefer highest resolution >= 1080p for TV High Quality mode
-          let bestIdx = hls.levels.length - 1;
-          for (let i = 0; i < hls.levels.length; i++) {
-            if ((hls.levels[i].height || 0) >= (hls.levels[bestIdx].height || 0)) bestIdx = i;
-          }
-          hls.nextLevel = bestIdx;
-          hls.currentLevel = bestIdx;
-          setActiveLevel(bestIdx);
-        } else if (qualityProfile === 'data_saver' && hls.levels.length > 0) {
-          // Low-end TV clarity: avoid blurry 240p/360p! Start at sharpest 480p–720p H.264 level & cap <= 720p
-          const capIdx = hls.levels.reduce(
-            (best, lvl, i) => ((lvl.height || 0) <= 720 && (lvl.height || 0) >= (hls.levels[best]?.height || 0) ? i : best),
-            0,
-          );
-          const crispFloorIdx = hls.levels.reduce((best, lvl, i) => {
-            const h = lvl.height || 0;
-            if (h >= 480 && h <= 720) {
-              const bh = hls.levels[best]?.height || 0;
-              return bh < 480 || h > bh ? i : best;
+        if (hls.levels.length > 0) {
+          // Pick sharpest bitrate rung at each tier so playback starts razor-sharp from frame 1 (never blurry 240p/360p!)
+          const pickBestIdx = (maxH: number) => {
+            let best = 0;
+            for (let i = 1; i < hls.levels.length; i++) {
+              const cur = hls.levels[i];
+              const prev = hls.levels[best];
+              const ch = cur.height || 0;
+              const ph = prev.height || 0;
+              if (ch > maxH) continue;
+              if (ph > maxH || ch > ph || (ch === ph && (cur.bitrate || 0) > (prev.bitrate || 0))) {
+                best = i;
+              }
             }
             return best;
-          }, capIdx);
-          hls.autoLevelCapping = capIdx;
-          hls.startLevel = crispFloorIdx;
-          hls.nextLevel = crispFloorIdx;
+          };
+          if (qualityProfile === 'tv_hq') {
+            const bestIdx = pickBestIdx(4320);
+            hls.startLevel = bestIdx;
+            hls.nextLevel = bestIdx;
+            hls.currentLevel = bestIdx;
+            setActiveLevel(bestIdx);
+          } else if (qualityProfile === 'data_saver') {
+            const bestIdx = pickBestIdx(720);
+            hls.autoLevelCapping = bestIdx;
+            hls.startLevel = bestIdx;
+            hls.nextLevel = bestIdx;
+          } else {
+            // Default Auto mode (Website + Phone + TV): start at crispest 1080p (or best <= 1080p) highest bitrate!
+            const bestIdx = pickBestIdx(1080);
+            hls.startLevel = bestIdx;
+            hls.nextLevel = bestIdx;
+            hls.loadLevel = bestIdx;
+          }
         }
         if (levels[0] && !codecSummary.res) {
           setCodecSummary((prev) => ({ ...prev, res: levels[levels.length - 1]?.label }));
@@ -1265,9 +1278,11 @@ export function PlayerPage() {
   }, [item, activeEpisode, activeStream, allStreams, selectedPreferredLang, activeAudioIndex, duration, recordWatchProgress]);
 
   const seekToTime = (targetSec: number) => {
-    const clamped = Math.max(0, Math.min(duration || 10000, targetSec));
     const v = videoRef.current;
     if (!v) return;
+    lastSeekAtRef.current = Date.now();
+    const maxSec = duration || (Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 10000);
+    const clamped = Math.max(0, Math.min(maxSec, targetSec));
     if (engineMode === 'remux') {
       const localTarget = clamped - remuxOffsetRef.current;
       // If within currently remuxed window, seek locally with 0 wait!
@@ -1283,8 +1298,21 @@ export function PlayerPage() {
       showOsd(`Seek ${fmtTime(clamped)}`);
       return;
     }
-    v.currentTime = clamped;
-    setCurrentTime(clamped);
+    try {
+      v.currentTime = clamped;
+      setCurrentTime(clamped);
+      if (engineMode === 'hls' && hlsRef.current) {
+        hlsRef.current.startLoad(clamped);
+      }
+    } catch {
+      // ignore if metadata not yet loaded
+    }
+  };
+
+  // Always read live <video> clock for relative skips (+10s / -10s) so rapid taps never jump back to stale state!
+  const seekBy = (deltaSec: number) => {
+    const liveCur = remuxOffsetRef.current + (videoRef.current?.currentTime ?? currentTime);
+    seekToTime(liveCur + deltaSec);
   };
 
   // VLC Keyboard Shortcuts
@@ -1304,10 +1332,10 @@ export function PlayerPage() {
           showOsd('Paused');
         }
       } else if (e.code === 'ArrowRight' || e.key.toLowerCase() === 'l') {
-        seekToTime(currentTime + 10);
+        seekBy(10);
         showOsd('+10s');
       } else if (e.code === 'ArrowLeft' || e.key.toLowerCase() === 'j') {
-        seekToTime(currentTime - 10);
+        seekBy(-10);
         showOsd('-10s');
       } else if (e.code === 'ArrowUp') {
         e.preventDefault();
@@ -1446,16 +1474,6 @@ export function PlayerPage() {
       showOsd('Start playback first or allow Picture-in-Picture');
     }
   };
-
-  // Show quick "Switch Mirror" pill if buffering lingers > 2.5s
-  useEffect(() => {
-    if (!buffering || playerError) {
-      setSlowMirrorHint(false);
-      return;
-    }
-    const t = window.setTimeout(() => setSlowMirrorHint(true), 2500);
-    return () => window.clearTimeout(t);
-  }, [buffering, playerError, activeStream?.url]);
 
   const adjustSubOffset = (deltaSec: number) => {
     const v = videoRef.current;
@@ -1752,7 +1770,7 @@ export function PlayerPage() {
         const now = Date.now();
         if (side !== 'center' && lastTapRef.current.side === side && now - lastTapRef.current.time < 300) {
           const delta = side === 'right' ? 10 : -10;
-          seekToTime(currentTime + delta);
+          seekBy(delta);
           showOsd(delta > 0 ? '+10s' : '-10s');
           lastTapRef.current = { time: 0, side: 'center' };
           return;
@@ -1811,9 +1829,10 @@ export function PlayerPage() {
         onWaiting={() => {
           setBuffering(true);
           if (!stallTimerRef.current) {
+            const recentlySeeked = Date.now() - lastSeekAtRef.current < 7000;
             stallTimerRef.current = window.setTimeout(() => {
               void tryFailoverOrRemux('Buffering stall detected');
-            }, 4800);
+            }, recentlySeeked ? 12000 : 8000);
           }
         }}
         onPause={() => setPlaying(false)}
@@ -1902,18 +1921,6 @@ export function PlayerPage() {
           <span style={{ fontSize: 13, color: '#e5e7eb', fontWeight: 600 }}>
             Loading...
           </span>
-          {slowMirrorHint && allStreams.length > 1 && (
-            <button
-              type="button"
-              className="pill-btn primary tv-focusable"
-              style={{ padding: '6px 14px', fontSize: 12 }}
-              onClick={() => {
-                if (!tryFailoverOrRemux('Manual fast switch')) setDrawer('quality');
-              }}
-            >
-              Slow? Try Next Mirror
-            </button>
-          )}
         </div>
       )}
 
@@ -2115,7 +2122,7 @@ export function PlayerPage() {
             type="button"
             className="icon-circle player-seek-btn"
             onClick={() => {
-              seekToTime(currentTime - 10);
+              seekBy(-10);
               showOsd('-10s');
             }}
             aria-label="Rewind 10 seconds"
@@ -2135,7 +2142,7 @@ export function PlayerPage() {
             type="button"
             className="icon-circle player-seek-btn"
             onClick={() => {
-              seekToTime(currentTime + 10);
+              seekBy(10);
               showOsd('+10s');
             }}
             aria-label="Forward 10 seconds"
