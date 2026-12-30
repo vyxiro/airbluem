@@ -614,12 +614,14 @@ export async function startVlcRemuxSession({
   if (canCopy) {
     vCodecArgs = ['-c:v', 'copy'];
   } else if (qualityProfile === 'tv_hq') {
-    vCodecArgs = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-maxrate', '8M', '-bufsize', '16M', '-pix_fmt', 'yuv420p'];
+    // True OG clarity for 4K/1080p TVs: Lanczos scaling + subtle unsharp edge recovery
+    vCodecArgs = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-maxrate', '9M', '-bufsize', '18M', '-vf', 'unsharp=3:3:0.35:3:3:0.0', '-pix_fmt', 'yuv420p'];
   } else if (qualityProfile === 'data_saver') {
-    // Low-end TV / 480p–720p clarity mode: Lanczos scaling + CRF 22 prevents blurry smeared video on small/old TVs
-    vCodecArgs = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-maxrate', '2500k', '-bufsize', '5000k', '-vf', "scale='min(1280,iw)':-2:flags=lanczos", '-pix_fmt', 'yuv420p'];
+    // Low-end TV / 480p–720p OG clarity mode: Lanczos + subtle edge crispness prevents blurry smeared output
+    vCodecArgs = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-maxrate', '2500k', '-bufsize', '5000k', '-vf', "scale='min(1280,iw)':-2:flags=lanczos,unsharp=3:3:0.42:3:3:0.0", '-pix_fmt', 'yuv420p'];
   } else {
-    vCodecArgs = ['-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-crf', '22', '-pix_fmt', 'yuv420p'];
+    // Default Auto mode: sharp CRF 21 with gentle unsharp mask across Phone, TV & Website
+    vCodecArgs = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-maxrate', '6M', '-bufsize', '12M', '-vf', 'unsharp=3:3:0.32:3:3:0.0', '-pix_fmt', 'yuv420p'];
   }
   const aCodecArgs = canCopyAudio ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-ac', '2', '-b:a', '192k'];
 

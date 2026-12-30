@@ -353,15 +353,46 @@ function parseQualityScore(qStr = '', sourceStr = '') {
   return 180;
 }
 
-// Prefer crisp digital rips (WEB-DL / BluRay / HDRip) and heavily penalize blurry CAM/TS/SCR encodes
+// Prefer true OG masters (REMUX / BluRay / WEB-DL / healthy bitrate) and penalize blurry fake-1080p / CAM / tiny encodes
 export function parseClarityBonus(txt = '') {
   const s = String(txt || '').toLowerCase();
   let bonus = 0;
-  if (/\b(web[\s._-]*dl|bluray|blu[\s._-]*ray|bdrip|remux)\b/.test(s)) bonus += 130;
-  else if (/\b(webrip|hdrip|hdtv|brrip)\b/.test(s)) bonus += 80;
-  if (/\b(hdcam|camrip|cam|hdts|telesync|telecine|dvdscr|screener|scr|r5|workprint)\b/.test(s)) bonus -= 340;
-  if (/\b(hc[\s._-]*hdrip|line[\s._-]*audio)\b/.test(s)) bonus -= 120;
+
+  // Source master quality
+  if (/\b(remux|blu[\s._-]*ray|bdrip)\b/.test(s)) bonus += 170;
+  else if (/\b(web[\s._-]*dl|amzn|atvp|dsnp|nf\b|netflix|prime|appletv)\b/.test(s)) bonus += 145;
+  else if (/\b(webrip|hdrip|hdtv|brrip)\b/.test(s)) bonus += 85;
+  if (/\b(ddp[\s._-]*5\.?1|atmos|truehd|dts[\s._-]*hd|flac)\b/.test(s)) bonus += 55;
+
+  // File-size bitrate check (stops fake blurry 400MB "1080p" encodes!)
+  const claims1080 = /1080p|fhd|2160p|4k/.test(s);
+  const mbMatch = s.match(/\b(\d{2,4}(?:\.\d+)?)\s*mb\b/);
+  const gbMatch = s.match(/\b(\d{1,2}(?:\.\d+)?)\s*gb\b/);
+  if (gbMatch) {
+    const gb = Number(gbMatch[1]);
+    if (gb >= 1.8 && gb <= 18) bonus += 85;
+    else if (gb >= 1.0 && gb < 1.8) bonus += 35;
+  } else if (mbMatch && claims1080) {
+    const mb = Number(mbMatch[1]);
+    if (mb > 0 && mb < 700) bonus -= 180;
+  }
+
+  // Heavy penalty for blurry theater/screener/re-encode junk
+  if (/\b(hdcam|camrip|\bcam\b|hdts|telesync|telecine|dvdscr|screener|\bscr\b|predvd|\br5\b|workprint)\b/.test(s)) bonus -= 360;
+  if (/\b(hc[\s._-]*hdrip|line[\s._-]*audio|sample)\b/.test(s)) bonus -= 140;
+  if (/\b(yify|yts)\b/.test(s)) bonus -= 95;
+
   return bonus;
+}
+
+export function detectClarityLabel(txt = '') {
+  const s = String(txt || '').toLowerCase();
+  if (/\b(hdcam|camrip|\bcam\b|hdts|telesync|dvdscr|predvd)\b/.test(s)) return 'CAM';
+  if (/\b(remux)\b/.test(s)) return 'OG REMUX';
+  if (/\b(blu[\s._-]*ray|bdrip)\b/.test(s)) return 'OG BluRay';
+  if (/\b(web[\s._-]*dl|amzn|atvp|dsnp)\b/.test(s)) return 'OG WEB-DL';
+  if (/\b(webrip|hdrip)\b/.test(s)) return 'Crisp HD';
+  return '';
 }
 
 export function rankStreamsList(streams, qualityProfile = 'auto') {

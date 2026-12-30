@@ -213,7 +213,29 @@ export function PlayerPage() {
   const [activeSubIdx, setActiveSubIdx] = useState<number>(-1);
   const [subOffsetSec, setSubOffsetSec] = useState<number>(0);
   const crispEnhancer = state?.settings.crispEnhancer ?? true;
+  const [sharpMode, setSharpMode] = useState<'off' | 'og' | 'ultra'>(() => {
+    try {
+      const saved = localStorage.getItem('airbluem_sharp_mode_v1');
+      if (saved === 'off' || saved === 'og' || saved === 'ultra') return saved;
+    } catch {
+      // ignore
+    }
+    return (state?.settings.crispEnhancer ?? true) ? 'og' : 'off';
+  });
+  const [realVideoSize, setRealVideoSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const [realBitrateMbps, setRealBitrateMbps] = useState<number>(0);
   const [skipSegments, setSkipSegments] = useState<SkipSegment[]>([]);
+
+  const selectSharpMode = (next: 'off' | 'og' | 'ultra') => {
+    setSharpMode(next);
+    try {
+      localStorage.setItem('airbluem_sharp_mode_v1', next);
+    } catch {
+      // ignore
+    }
+    void updateSettings({ crispEnhancer: next !== 'off' });
+    showOsd(next === 'ultra' ? 'Sharpness: Ultra Sharp' : next === 'og' ? 'Sharpness: OG Crisp' : 'Sharpness: Off');
+  };
 
   const [audioTracks, setAudioTracks] = useState<Array<{ index: number; codec: string; lang: string; title: string }>>([]);
   const [audioProbeStatus, setAudioProbeStatus] = useState<'idle' | 'scanning' | 'done' | 'error'>('idle');
@@ -784,6 +806,11 @@ export function PlayerPage() {
       });
       hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, (_, data) => {
         if (!cancelled) setActiveHlsAudioIndex(data.id);
+      });
+      hls.on(Hls.Events.LEVEL_SWITCHED, (_, data) => {
+        if (cancelled) return;
+        const lvl = hls.levels?.[data.level];
+        if (lvl?.bitrate) setRealBitrateMbps(Math.round((lvl.bitrate / 1_000_000) * 10) / 10);
       });
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         if (cancelled) return;
@@ -1651,9 +1678,20 @@ export function PlayerPage() {
           font-family: 'Outfit', sans-serif;
         }
       `}</style>
+      {/* Zero-CPU Hardware-Accelerated Unsharp Clarity Kernels (sum = 1.00, zero brightness shift) */}
+      <svg width="0" height="0" style={{ position: 'absolute', pointerEvents: 'none' }} aria-hidden="true">
+        <defs>
+          <filter id="ab-og-sharp">
+            <feConvolveMatrix order="3" preserveAlpha="true" kernelMatrix="0 -0.18 0 -0.18 1.72 -0.18 0 -0.18 0" />
+          </filter>
+          <filter id="ab-ultra-sharp">
+            <feConvolveMatrix order="3" preserveAlpha="true" kernelMatrix="0 -0.32 0 -0.32 2.28 -0.32 0 -0.32 0" />
+          </filter>
+        </defs>
+      </svg>
       <video
         ref={videoRef}
-        className={`player-video fit-${aspectMode}${crispEnhancer ? ' crisp-enhanced' : ''}`}
+        className={`player-video fit-${aspectMode}${sharpMode === 'ultra' ? ' sharp-ultra' : sharpMode === 'og' || crispEnhancer ? ' sharp-og' : ''}`}
         crossOrigin="anonymous"
         preload="auto"
         playsInline
@@ -1728,6 +1766,15 @@ export function PlayerPage() {
           const v = videoRef.current;
           if (v?.duration && Number.isFinite(v.duration) && v.duration > 0) {
             setDuration((prev) => Math.max(prev, v.duration + remuxOffsetRef.current));
+          }
+          if (v && v.videoWidth > 0 && v.videoHeight > 0) {
+            setRealVideoSize({ w: v.videoWidth, h: v.videoHeight });
+          }
+        }}
+        onResize={() => {
+          const v = videoRef.current;
+          if (v && v.videoWidth > 0 && v.videoHeight > 0) {
+            setRealVideoSize({ w: v.videoWidth, h: v.videoHeight });
           }
         }}
         onDoubleClick={() => {
@@ -1942,11 +1989,14 @@ export function PlayerPage() {
             <button
               type="button"
               className="pill-btn ghost"
-              title="Stream Stats"
-              onClick={() => setShowStats((prev) => !prev)}
+              title="Real Quality & Clarity Settings"
+              onClick={() => setDrawer('quality')}
             >
-              <Zap size={13} style={{ color: '#ff6b9d' }} />
-              <span className="player-btn-label">{activeLevel === -1 ? 'Auto HD' : hlsLevels.find((l) => l.index === activeLevel)?.label || 'HD'}</span>
+              <Zap size={13} style={{ color: realVideoSize.h >= 1000 ? '#10b981' : '#ff6b9d' }} />
+              <span className="player-btn-label">
+                {realVideoSize.h > 0 ? `${realVideoSize.h}p` : activeLevel === -1 ? 'Auto HD' : hlsLevels.find((l) => l.index === activeLevel)?.label || 'HD'}
+                {realBitrateMbps > 0 ? ` · ${realBitrateMbps}M` : sharpMode !== 'off' ? ' · OG' : ''}
+              </span>
             </button>
             <button
               type="button"
@@ -2020,6 +2070,36 @@ export function PlayerPage() {
             );
           })()}
         </div>
+
+        {/* Fake-1080p / Soft-Stream Honest Warning & 1-Tap Sharper Mirror Patch */}
+        {(() => {
+          const claimsHd = /1080p|2160p|4k/i.test(`${activeStream.quality || ''} ${activeStream.source || ''}`);
+          const isSoft =
+            playing &&
+            realVideoSize.h > 0 &&
+            (realVideoSize.h < 580 || (claimsHd && realBitrateMbps > 0 && realBitrateMbps < 1.15));
+          if (!isSoft) return null;
+          const sharper = allStreams.find(
+            (s) =>
+              s.url !== activeStream.url &&
+              !failedUrlsRef.current.has(s.url) &&
+              /\b(web[\s._-]*dl|blu[\s._-]*ray|remux|1080p|2160p|4k)\b/i.test(`${s.quality || ''} ${s.source || ''} ${s.description || ''}`) &&
+              !/\b(cam|hdcam|hdts|telesync|scr|yify|yts)\b/i.test(`${s.source || ''} ${s.description || ''}`),
+          );
+          if (!sharper) return null;
+          return (
+            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 8 }}>
+              <button
+                type="button"
+                className="pill-btn primary tv-focusable"
+                style={{ padding: '6px 14px', fontSize: 12 }}
+                onClick={() => switchToStream(sharper, 'Switched to sharper OG mirror')}
+              >
+                <Zap size={13} fill="currentColor" /> Soft {realVideoSize.h}p — Switch to Sharper Mirror
+              </button>
+            </div>
+          );
+        })()}
 
         {/* Bottom Scrubber & Clean Controls */}
         <div>
@@ -2402,13 +2482,34 @@ export function PlayerPage() {
                   ))}
                 </div>
 
-                {/* Device Quality Profile & Crisp Enhancer */}
-                <div className="nm-sub-label">TV &amp; Clarity Profile</div>
+                {/* Device Quality Profile & OG Clarity Sharpness Engine (Website + Phone + TV) */}
+                <div className="nm-sub-label">Sharpness Engine (Zero-CPU · Fixes Blurry Video)</div>
+                <div className="nm-chip-row">
+                  {(
+                    [
+                      { id: 'off', label: 'Off (Raw)' },
+                      { id: 'og', label: '✨ OG Crisp' },
+                      { id: 'ultra', label: '🔥 Ultra Sharp' },
+                    ] as const
+                  ).map((sm) => (
+                    <button
+                      key={sm.id}
+                      type="button"
+                      className={`pill-btn tv-focusable${sharpMode === sm.id ? ' primary' : ''}`}
+                      style={{ padding: '6px 13px', fontSize: 12 }}
+                      onClick={() => selectSharpMode(sm.id)}
+                    >
+                      {sm.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="nm-sub-label">TV &amp; Device Mode</div>
                 <div className="nm-chip-row">
                   {(
                     [
                       { id: 'tv_hq', label: 'TV 1080p / 4K' },
-                      { id: 'auto', label: 'Auto Balanced' },
+                      { id: 'auto', label: 'Auto OG' },
                       { id: 'data_saver', label: 'Crisp Lite (480p–720p)' },
                     ] as const
                   ).map((prof) => (
@@ -2425,18 +2526,6 @@ export function PlayerPage() {
                       {prof.label}
                     </button>
                   ))}
-                  <button
-                    type="button"
-                    className={`pill-btn tv-focusable${crispEnhancer ? ' primary' : ''}`}
-                    style={{ padding: '5px 12px', fontSize: 12 }}
-                    onClick={() => {
-                      const next = !crispEnhancer;
-                      void updateSettings({ crispEnhancer: next });
-                      showOsd(next ? 'Crisp Picture On' : 'Crisp Picture Off');
-                    }}
-                  >
-                    ✨ Crisp {crispEnhancer ? 'On' : 'Off'}
-                  </button>
                 </div>
 
                 {/* Playback Speed & Aspect Ratio */}

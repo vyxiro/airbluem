@@ -1539,10 +1539,18 @@ textarea {
   flex-shrink: 0;
 }
 
-/* Low-end TV / 480p GPU-only Crisp Picture Enhancer (0 CPU cost) */
-.player-video.crisp-enhanced {
-  filter: contrast(1.045) saturate(1.06) brightness(1.015);
+/* Zero-CPU Hardware-Accelerated OG Crisp & Ultra Sharp Filters (TV + Phone + Website) */
+.player-video.crisp-enhanced,
+.player-video.sharp-og {
+  filter: url(#ab-og-sharp) contrast(1.045) saturate(1.055) brightness(1.01);
   transform: translateZ(0);
+  will-change: transform;
+}
+
+.player-video.sharp-ultra {
+  filter: url(#ab-ultra-sharp) contrast(1.075) saturate(1.08) brightness(1.015);
+  transform: translateZ(0);
+  will-change: transform;
 }
 
 /* ── NetMirror OTT Switcher Strip (Official Brand Logos) ─────────────────── */

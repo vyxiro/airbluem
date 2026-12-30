@@ -1,4 +1,4 @@
-# AirBluem v3.5.0 — Instant OTT Logos, Language Picker, Subtitles, IMDb Year Search & Crisp 480p Clarity
+# AirBluem v3.6.0 — True OG Clarity Patch & Zero-Clutter UI/UX
 
 **AirBluem v3.5.0** delivers near-instant OTT app switching (`< 40 ms` cached + background prewarm + SWR), **12 real inline SVG app logos** (All Apps, Netflix, Prime Video, Disney+, Apple TV+, Max, Hotstar+, MUBI, Crunchyroll, IMDb Top, Fresh Hits, Anime), a dedicated **Browse by Language** pill right next to Search, hardened subtitle fetching with `Indflix` repo added, **Title + Year + IMDb** search with Zero-Buffer Fast Play first, and **Crisp 480p / Low-End TV clarity optimization**.
 
@@ -8,20 +8,26 @@
 
 | Device | File |
 | --- | --- |
-| **Android Phone, Tablet & Low-End TV (Exact AirBluem UI)** | `airbluem-lite-tv-universal-v3.5.0.apk` |
-| **iPhone & iPad Unsigned IPA (Exact AirBluem UI)** | `airbluem-exact-ui-ios-unsigned-v3.5.0.ipa` *(AltStore / SideStore / TrollStore / Sideloadly)* |
+| **Android Phone, Tablet & Low-End TV (Exact AirBluem UI)** | `airbluem-lite-tv-universal-v3.6.0.apk` |
+| **iPhone & iPad Unsigned IPA (Exact AirBluem UI)** | `airbluem-exact-ui-ios-unsigned-v3.6.0.ipa` *(AltStore / SideStore / TrollStore / Sideloadly)* |
 
 ### Native Flutter Option A (`.cs3` CloudStream + `libVLC` 4K HDR + DoH)
 
 | Device | File |
 | --- | --- |
-| **High-End 4K HDR Android TV / Shield / Google TV** | `airbluem-tv-4k-arm64-v8a-v3.5.0.apk` |
-| **Budget / Older 32-bit Android TV (1–2 GB RAM)** | `airbluem-tv-lowend-armeabi-v7a-v3.5.0.apk` |
-| **Android Phone / Tablet (Universal)** | `airbluem-android-universal-v3.5.0.apk` |
-| **Android x86_64 Emulator / TV** | `airbluem-android-x86_64-v3.5.0.apk` |
-| **iPhone / iPad Unsigned IPA (Native `.cs3` + `libVLC`)** | `airbluem-ios-unsigned-v3.5.0.ipa` *(AltStore / SideStore / TrollStore)* |
+| **High-End 4K HDR Android TV / Shield / Google TV** | `airbluem-tv-4k-arm64-v8a-v3.6.0.apk` |
+| **Budget / Older 32-bit Android TV (1–2 GB RAM)** | `airbluem-tv-lowend-armeabi-v7a-v3.6.0.apk` |
+| **Android Phone / Tablet (Universal)** | `airbluem-android-universal-v3.6.0.apk` |
+| **Android x86_64 Emulator / TV** | `airbluem-android-x86_64-v3.6.0.apk` |
+| **iPhone / iPad Unsigned IPA (Native `.cs3` + `libVLC`)** | `airbluem-ios-unsigned-v3.6.0.ipa` *(AltStore / SideStore / TrollStore)* |
 
-## What's New in v3.5.0
+## What's New in v3.6.0
+
+- **True OG Quality Patch (TV + Phone + Website + APK + IPA)** — ranker now detects file-size bitrate starvation, boosts `REMUX / BluRay / AMZN / ATVP / DSNP / WEB-DL / DDP5.1 / Atmos` healthy-bitrate streams, and penalizes blurry fake-`1080p` (`<700MB`), `YIFY/YTS`, `CAM`, `HDTS`, and `PreDVD`.
+- **Zero-CPU Hardware Sharpness Engine** — balanced inline SVG unsharp filter (`Off` · `OG Crisp` *(default)* · `Ultra Sharp`) inside Player **Quality** sheet works across TV, Phone, and Website with zero brightness shift and zero CPU bloat.
+- **Honest Resolution & Bitrate Detector** — reads real decoded `videoWidth × videoHeight` + live HLS Mbps and surfaces a 1-tap **`Soft Stream — Switch to Sharper Mirror`** pill when a stream claims HD but looks soft/low-bitrate.
+- **FFmpeg Lanczos + Unsharp Transcode** — applied across `tv_hq`, `auto`, and `data_saver` profiles.
+- **Zero-Clutter Details & Player UI** — Details hero collapses the crowded server strip behind a clean **`Servers (N)`** button so anyone can hit **Play Now** instantly.
 
 - **Instant OTT App Logo Switching** — server SWR cache + boot prewarm + client `localStorage` snapshot + progressive shelf rendering eliminates slow Netflix/Prime/Disney+/Apple TV+ clicks.
 - **12 Real App Logos** — added **Crunchyroll**, **MUBI**, **IMDb Top**, and **Fresh Hits** alongside Netflix, Prime Video, Disney+, Apple TV+, Max, Hotstar+, Anime, and All Apps.

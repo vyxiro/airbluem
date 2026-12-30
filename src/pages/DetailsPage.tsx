@@ -87,6 +87,7 @@ export function DetailsPage() {
   const [sourceRetryNonce, setSourceRetryNonce] = useState(0);
   const [resolvingSources, setResolvingSources] = useState(false);
   const [selectedLanguage, setSelectedLanguage] = useState<string>('all');
+  const [showServers, setShowServers] = useState(false);
   const [trailerUrl, setTrailerUrl] = useState<string | null>(null);
   const sourcesScrollRef = useRef<HTMLDivElement>(null);
 
@@ -672,9 +673,15 @@ export function DetailsPage() {
                 {selectedLanguage !== 'all' ? ` · ${selectedLanguage}` : ''}
               </span>
             </button>
-            <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.68)' }}>
-              Audio, Quality &amp; Servers inside player
-            </span>
+            <button
+              type="button"
+              className={`pill-btn tv-focusable${showServers ? ' primary' : ' ghost'}`}
+              style={{ padding: '10px 16px', fontSize: 13 }}
+              onClick={() => setShowServers((v) => !v)}
+            >
+              <span>{showServers ? 'Hide Servers' : `Servers${filteredSources.length > 0 ? ` (${filteredSources.length})` : ''}`}</span>
+              {resolvingSources && <Loader2 size={13} className="spin" />}
+            </button>
           </div>
 
           {availableLanguages.length > 1 && (
@@ -699,7 +706,8 @@ export function DetailsPage() {
             </div>
           )}
 
-          {/* Inline Sources — cleanly ordered with desktop & touch scroll */}
+          {/* Zero-Clutter Collapsible Servers Strip (hidden by default for clean NetMirror hero) */}
+          {showServers && (
           <section aria-label="Sources">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 12 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -857,6 +865,7 @@ export function DetailsPage() {
               </div>
             )}
           </section>
+          )}
         </div>
       </div>
 

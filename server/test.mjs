@@ -203,8 +203,18 @@ async function run() {
   );
   assert.equal(clarityRanked[0].source, '480p WEB-DL', 'data_saver must rank crisp 480p WEB-DL above blurry HDCAM and 360p');
 
+  const ogRanked = rankStreamsList(
+    [
+      { url: '/fake1080', source: '1080p YIFY 450MB', quality: '1080p', description: '450MB', verified: true, latencyMs: 110, isHls: true },
+      { url: '/og1080', source: '1080p AMZN WEB-DL DDP5.1', quality: '1080p', description: '3.2GB', verified: true, latencyMs: 260, isHls: true },
+      { url: '/cam1080', source: '1080p HDCAM', quality: '1080p', verified: true, latencyMs: 90, isHls: true },
+    ],
+    'auto',
+  );
+  assert.equal(ogRanked[0].source, '1080p AMZN WEB-DL DDP5.1', 'auto must rank true OG 1080p WEB-DL ahead of fake starved 450MB YIFY and HDCAM');
+
   console.log(
-    `All AirBluem v3.5 tests passed! (ext: ${state.extensions.length}, nuvio: ${state.nuvioPlugins.length} across ${state.nuvioRepos.length} repos, addons: ${state.addons.length}, cs3Repos: ${CLOUDSTREAM_REPOS.length})`,
+    `All AirBluem v3.6 tests passed! (ext: ${state.extensions.length}, nuvio: ${state.nuvioPlugins.length} across ${state.nuvioRepos.length} repos, addons: ${state.addons.length}, cs3Repos: ${CLOUDSTREAM_REPOS.length})`,
   );
 }
 
