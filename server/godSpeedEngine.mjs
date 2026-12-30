@@ -785,15 +785,25 @@ async function runSingleSkyStreamLookup(plugin, media, season, episode, prefsMap
   }
 }
 
-async function runSingleStremioStreamLookup(addon, media, season, episode) {
+async function runSingleStremioStreamLookup(addon, media, season, episode, debrid = null) {
   const t0 = Date.now();
   const key = `stremio:${addon.id}`;
   const stremioType = media.type === 'series' ? 'series' : 'movie';
-  const baseUrl = addon.manifestUrl.replace(/\/manifest\.json$/i, '');
+  let baseUrl = addon.manifestUrl.replace(/\/manifest\.json$/i, '');
   let id = media.imdbId || (media.tmdbId ? `tmdb:${media.tmdbId}` : '');
   if (!id) return [];
   if (stremioType === 'series' && season && episode) {
     id = `${id}:${season}:${episode}`;
+  }
+
+  // Optional user-configured Debrid boost for Torrentio (returns direct HTTP 1080p/4K streams)
+  const hasDebrid = Boolean(debrid?.apiKey && debrid?.provider && debrid.provider !== 'none');
+  if (hasDebrid && /torrentio\.strem\.fun$/i.test(baseUrl)) {
+    const map = { realdebrid: 'realdebrid', alldebrid: 'alldebrid', torbox: 'torbox', premiumize: 'premiumize' };
+    const pKey = map[String(debrid.provider).toLowerCase()];
+    if (pKey) {
+      baseUrl = `${baseUrl}/${pKey}=${encodeURIComponent(String(debrid.apiKey).trim())}`;
+    }
   }
 
   try {
@@ -808,7 +818,9 @@ async function runSingleStremioStreamLookup(addon, media, season, episode) {
     }
     const data = await res.json();
     // Filter out torrent-only infoHash & unconfigured debrid placeholder videos
-    const FAKE_INFO_RX = /real-?debrid|alldebrid|premiumize|torbox|debrid|not[\s._-]*configured|configure|api[\s._-]*key|invalid[\s._-]*token|no[\s._-]*streams/i;
+    const FAKE_INFO_RX = hasDebrid
+      ? /not[\s._-]*configured|api[\s._-]*key|invalid[\s._-]*token|no[\s._-]*streams/i
+      : /real-?debrid|alldebrid|premiumize|torbox|debrid|not[\s._-]*configured|configure|api[\s._-]*key|invalid[\s._-]*token|no[\s._-]*streams/i;
     const playable = (data.streams || [])
       .filter((s) => {
         if (!s.url || !/^https?:\/\//i.test(s.url)) return false;
@@ -853,8 +865,12 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
   const qualityProfile = ['tv_hq', 'data_saver', 'auto'].includes(params.qualityProfile)
     ? params.qualityProfile
     : state.settings?.qualityProfile || 'auto';
+  const debrid =
+    params.debridApiKey && params.debridProvider && params.debridProvider !== 'none'
+      ? { provider: params.debridProvider, apiKey: params.debridApiKey }
+      : null;
 
-  const cacheKey = `${buildStreamCacheKey({ ...enriched, season, episode })}:${qualityProfile}`;
+  const cacheKey = `${buildStreamCacheKey({ ...enriched, season, episode })}:${qualityProfile}${debrid ? ':rd' : ''}`;
   const cached = streamResultCache.get(cacheKey);
   if (cached && cached.length > 0) {
     void prewarmStreamUrl(cached[0].url, cached[0].headers);
@@ -977,7 +993,7 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
       key: `stremio:${addon.id}`,
       name: addon.name,
       priority: getProviderPriorityScore(`stremio:${addon.id}`, 10),
-      run: () => runSingleStremioStreamLookup(addon, enriched, season, episode),
+      run: () => runSingleStremioStreamLookup(addon, enriched, season, episode, debrid),
     });
   }
 

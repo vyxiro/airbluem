@@ -12,7 +12,8 @@ interface HeroCarouselProps {
 }
 
 export function HeroCarousel({ items, onOpenDetails, topLeft, topRight }: HeroCarouselProps) {
-  const { isBookmarked, toggleBookmark } = useApp();
+  const { state, isBookmarked, toggleBookmark } = useApp();
+  const showAmbientPetals = (state?.settings.qualityProfile || 'auto') !== 'data_saver';
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [logoFailed, setLogoFailed] = useState<Record<string, boolean>>({});
@@ -97,6 +98,25 @@ export function HeroCarousel({ items, onOpenDetails, topLeft, topRight }: HeroCa
         />
       )}
       <div className="sky-hero-scrim" />
+
+      {showAmbientPetals && (
+        <div className="ab-hero-petals" aria-hidden="true">
+          {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+            <span
+              key={i}
+              className="ab-falling-petal ab-depth-1"
+              style={{
+                left: `${10 + i * 11}%`,
+                width: 7 + (i % 3) * 2.5,
+                height: (7 + (i % 3) * 2.5) * 0.65,
+                animationDelay: `${(i * 0.85).toFixed(2)}s`,
+                animationDuration: `${(5.8 + (i % 4) * 1.1).toFixed(2)}s`,
+                background: i % 4 === 0 ? 'linear-gradient(135deg,#e0f2fe,#4ca8ff)' : 'linear-gradient(135deg,#fff0f6,#ff6b9d)',
+              }}
+            />
+          ))}
+        </div>
+      )}
 
       {(topLeft || topRight) && (
         <div className="sky-hero-top" onClick={(e) => e.stopPropagation()}>

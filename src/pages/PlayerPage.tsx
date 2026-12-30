@@ -171,6 +171,7 @@ export function PlayerPage() {
   const hideTimerRef = useRef<number | null>(null);
   const osdTimerRef = useRef<number | null>(null);
   const stallTimerRef = useRef<number | null>(null);
+  const lastTapRef = useRef<{ time: number; side: 'left' | 'right' | 'center' }>({ time: 0, side: 'center' });
   const failedUrlsRef = useRef<Set<string>>(new Set());
   const nextEpWarmedRef = useRef<string>('');
   const remuxOffsetRef = useRef<number>(0);
@@ -180,6 +181,8 @@ export function PlayerPage() {
   const [episodeStreams, setEpisodeStreams] = useState<StreamSource[] | null>(null);
   const [activeEpisode, setActiveEpisode] = useState<Episode | undefined>(effectiveState?.episode);
   const qualityProfile = state?.settings.qualityProfile || 'auto';
+  const preferDirectPlay = Boolean(state?.settings.preferDirectPlay);
+  const [restartHintDismissed, setRestartHintDismissed] = useState(false);
   const [engineMode, setEngineMode] = useState<EngineMode>('direct');
   const [buffering, setBuffering] = useState(true);
   const [slowMirrorHint, setSlowMirrorHint] = useState(false);
@@ -598,7 +601,13 @@ export function PlayerPage() {
 
     const rawOrProxy = activeStream.url;
     const rawUrl = activeStream.rawUrl || rawOrProxy;
-    const looksLikeHls = /\.m3u8(\?|$)/i.test(rawOrProxy) || /\.m3u8(\?|$)/i.test(rawUrl) || rawOrProxy.includes('/api/inline-m3u8/');
+    const canTryDirect =
+      preferDirectPlay &&
+      !activeStream.headers &&
+      /^https:\/\//i.test(rawUrl) &&
+      !failedUrlsRef.current.has(`direct:${rawUrl}`);
+    const playbackUrl = canTryDirect ? rawUrl : rawOrProxy;
+    const looksLikeHls = /\.m3u8(\?|$)/i.test(playbackUrl) || /\.m3u8(\?|$)/i.test(rawUrl) || playbackUrl.includes('/api/inline-m3u8/');
     const looksLikeTsOrFlv = /\.(ts|flv)(\?|$)/i.test(rawUrl);
     const looksLikeMkvOrAvi = /\.(mkv|avi|wmv)(\?|$)/i.test(rawUrl);
 
@@ -822,7 +831,7 @@ export function PlayerPage() {
       const desiredResume = switchResumeSecRef.current ?? (effectiveState?.resumeSec || 0);
       if (looksLikeHls) {
         remuxOffsetRef.current = 0;
-        startPlayWithHls(rawOrProxy, desiredResume, false);
+        startPlayWithHls(playbackUrl, desiredResume, false);
         // Inspect muxed TS segments in background (essential for hls_mps multi-audio playlists without #EXT-X-MEDIA tags!)
         setAudioProbeStatus('scanning');
         void vlcApi
@@ -957,7 +966,7 @@ export function PlayerPage() {
       // Path E: Direct Hardware MP4 / Native MKV via AirBluem VLC Parallel Range Cache
       remuxOffsetRef.current = 0;
       setEngineMode('direct');
-      video.src = rawOrProxy;
+      video.src = playbackUrl;
       video.onloadedmetadata = () => {
         clearStallTimer();
         setBuffering(false);
@@ -971,6 +980,12 @@ export function PlayerPage() {
       };
       video.onerror = () => {
         if (cancelled) return;
+        if (canTryDirect) {
+          failedUrlsRef.current.add(`direct:${rawUrl}`);
+          video.src = rawOrProxy;
+          void video.play().catch(() => {});
+          return;
+        }
         if (!rawOrProxy.startsWith('/api/proxy') && /^https?:\/\//i.test(rawOrProxy)) {
           setActiveStream({ ...activeStream, url: `/api/proxy?url=${encodeURIComponent(rawOrProxy)}` });
         } else if (!tryFailoverOrRemux('Container or codec not natively supported')) {
@@ -1406,10 +1421,24 @@ export function PlayerPage() {
       onMouseMove={() => {
         if (!isLocked) wakeHud();
       }}
-      onClick={() => {
+      onClick={(e) => {
         if (isLocked) {
           wakeHud();
-        } else if (hudVisible && playing && drawer === 'none') {
+          return;
+        }
+        const rect = containerRef.current?.getBoundingClientRect();
+        const relX = rect ? (e.clientX - rect.left) / Math.max(1, rect.width) : 0.5;
+        const side: 'left' | 'right' | 'center' = relX < 0.3 ? 'left' : relX > 0.7 ? 'right' : 'center';
+        const now = Date.now();
+        if (side !== 'center' && lastTapRef.current.side === side && now - lastTapRef.current.time < 300) {
+          const delta = side === 'right' ? 10 : -10;
+          seekToTime(currentTime + delta);
+          showOsd(delta > 0 ? '+10s' : '-10s');
+          lastTapRef.current = { time: 0, side: 'center' };
+          return;
+        }
+        lastTapRef.current = { time: now, side };
+        if (hudVisible && playing && drawer === 'none') {
           setHudVisible(false);
         } else {
           wakeHud();
@@ -1624,6 +1653,22 @@ export function PlayerPage() {
             </button>
           </div>
         </div>
+      )}
+
+      {!restartHintDismissed && (effectiveState?.resumeSec || 0) > 15 && currentTime < (effectiveState?.resumeSec || 0) + 12 && (
+        <button
+          type="button"
+          className="pill-btn ghost tv-focusable"
+          style={{ position: 'absolute', left: 22, bottom: 112, zIndex: 30, padding: '7px 14px', fontSize: 12.5 }}
+          onClick={(e) => {
+            e.stopPropagation();
+            seekToTime(0);
+            setRestartHintDismissed(true);
+            showOsd('Restarted from 0:00');
+          }}
+        >
+          <RotateCcw size={14} /> Restart
+        </button>
       )}
 
       {activeSkip && (

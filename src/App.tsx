@@ -5,6 +5,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import { Sidebar } from './components/Sidebar';
 import { ToastOverlay } from './components/ToastOverlay';
 import { AirBluemLogo, SakuraSplashIntro } from './components/AirBluemLogo';
+import { installTvDpadNavigation } from './lib/tvNav';
 import { HomePage } from './pages/HomePage';
 import { SearchPage } from './pages/SearchPage';
 import { ExplorePage } from './pages/ExplorePage';
@@ -113,6 +114,10 @@ function AppRoutes() {
       }
     }
   }, [state]);
+
+  useEffect(() => {
+    return installTvDpadNavigation();
+  }, []);
 
   if (loading && !state) {
     return (

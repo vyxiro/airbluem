@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { cloudstreamApi, dohApi } from '../api/client';
 import { useApp } from '../context/AppContext';
-import type { CloudStreamRepo, DohProvider, QualityProfile } from '../types';
+import type { CloudStreamRepo, DebridProvider, DohProvider, QualityProfile } from '../types';
 
 const QUALITY_PROFILES: Array<{
   id: QualityProfile;
@@ -72,6 +72,7 @@ export function SettingsPage() {
   const [dohTestResult, setDohTestResult] = useState('');
   const [testingDoh, setTestingDoh] = useState(false);
   const [showRepos, setShowRepos] = useState(false);
+  const [debridKeyInput, setDebridKeyInput] = useState('');
 
   const settings = state?.settings;
 
@@ -178,6 +179,16 @@ export function SettingsPage() {
           </div>
           <span className={`pill-btn${settings.autoPlayNext ? ' primary' : ''}`} style={{ padding: '5px 14px', fontSize: 12 }}>
             {settings.autoPlayNext ? 'On' : 'Off'}
+          </span>
+        </div>
+
+        <div className="settings-row" style={{ padding: '12px 0 0', marginTop: 10, borderTop: '1px solid var(--border)', borderBottom: 'none' }} onClick={() => void updateSettings({ preferDirectPlay: !settings.preferDirectPlay })}>
+          <div>
+            <div style={{ fontWeight: 600, fontSize: 14 }}>Direct CDN Fast Play (TV 4K Boost)</div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Connects directly to stream CDNs to avoid server bottlenecks (auto-falls back to proxy if blocked)</div>
+          </div>
+          <span className={`pill-btn${settings.preferDirectPlay ? ' primary' : ''}`} style={{ padding: '5px 14px', fontSize: 12 }}>
+            {settings.preferDirectPlay ? 'On' : 'Off'}
           </span>
         </div>
       </div>
@@ -354,6 +365,65 @@ export function SettingsPage() {
 
         {showRepos && (
           <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {/* Optional Debrid boost for direct 1080p/4K Torrentio streams */}
+            <div
+              style={{
+                padding: 12,
+                borderRadius: 12,
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--border-strong)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+              }}
+            >
+              <div style={{ fontWeight: 700, fontSize: 13 }}>
+                Optional Debrid Boost (Real-Debrid / TorBox / AllDebrid)
+                {settings.hasDebridKey && (
+                  <span className="badge accent" style={{ marginLeft: 8 }}>
+                    Saved
+                  </span>
+                )}
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                Stored privately in your browser profile to unlock instant direct 4K/1080p Torrentio HTTP streams.
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                <select
+                  className="input"
+                  style={{ maxWidth: 160 }}
+                  value={settings.debridProvider || 'none'}
+                  onChange={(e) => void updateSettings({ debridProvider: e.target.value as DebridProvider })}
+                >
+                  <option value="none">None (Free HTTP)</option>
+                  <option value="realdebrid">Real-Debrid</option>
+                  <option value="torbox">TorBox</option>
+                  <option value="alldebrid">AllDebrid</option>
+                  <option value="premiumize">Premiumize</option>
+                </select>
+                <input
+                  className="input"
+                  type="password"
+                  placeholder="Paste API key..."
+                  style={{ flex: 1, minWidth: 180 }}
+                  value={debridKeyInput}
+                  onChange={(e) => setDebridKeyInput(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="pill-btn primary tv-focusable"
+                  style={{ padding: '6px 14px', fontSize: 12 }}
+                  onClick={() => {
+                    void updateSettings({ debridApiKey: debridKeyInput.trim() });
+                    setDebridKeyInput('');
+                    notify('Debrid Updated', debridKeyInput.trim() ? 'API key saved privately' : 'Debrid key cleared', 'success');
+                  }}
+                >
+                  Save
+                </button>
+              </div>
+            </div>
+
             {regionalAddons.length > 0 && (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 {regionalAddons.map((a) => (

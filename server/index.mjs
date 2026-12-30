@@ -204,15 +204,18 @@ function buildClientStatePayload(globalState, profile, req) {
   const hasTmdbKey = Boolean(mergedSettings.tmdbApiKey || process.env.TMDB_API_KEY);
   const hasOpenSubtitlesKey = Boolean(mergedSettings.openSubtitlesApiKey);
   const hasSubdlKey = Boolean(mergedSettings.subdlApiKey);
+  const hasDebridKey = Boolean(mergedSettings.debridApiKey);
   const safeSettings = {
     ...mergedSettings,
     tmdbApiKey: '',
     openSubtitlesApiKey: '',
     openSubtitlesPassword: '',
     subdlApiKey: '',
+    debridApiKey: '',
     hasTmdbKey,
     hasOpenSubtitlesKey,
     hasSubdlKey,
+    hasDebridKey,
   };
   return {
     humanVerified: hasValidHumanCookie(req),
@@ -282,6 +285,9 @@ app.put('/api/state', async (req, res) => {
           'dohEnabled',
           'dohProvider',
           'dohCustomUrl',
+          'debridProvider',
+          'debridApiKey',
+          'preferDirectPlay',
           'subtitleFontSize',
           'subtitleColor',
           'subtitleBgOpacity',
@@ -885,6 +891,8 @@ app.get('/api/streams/live', requireHumanOnPublicCloud, async (req, res) => {
   req.on('close', () => ac.abort());
 
   try {
+    const uid = ensureUserProfileId(req, res);
+    const profile = await loadUserProfile(uid);
     const { title = '', imdbId = '', tmdbId = '', type = 'movie', season, episode, description = '', qualityProfile = 'auto' } = req.query;
     await runFastStreamsEngine(
       {
@@ -896,6 +904,8 @@ app.get('/api/streams/live', requireHumanOnPublicCloud, async (req, res) => {
         episode: episode ? Number(episode) : undefined,
         description: String(description),
         qualityProfile: String(qualityProfile || 'auto'),
+        debridProvider: profile?.settings?.debridProvider || 'none',
+        debridApiKey: profile?.settings?.debridApiKey || '',
       },
       (ev) => writeSse(res, ev.type, ev),
       ac.signal,

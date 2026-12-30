@@ -1486,6 +1486,15 @@ textarea {
   pointer-events: none;
 }
 
+.ab-hero-petals {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0.42;
+}
+
 .ab-falling-petal {
   position: absolute;
   top: -24px;

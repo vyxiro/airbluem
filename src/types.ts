@@ -153,6 +153,7 @@ export interface NuvioPlugin {
 
 export type QualityProfile = 'auto' | 'tv_hq' | 'data_saver';
 export type DohProvider = 'cloudflare' | 'google' | 'quad9' | 'adguard' | 'custom';
+export type DebridProvider = 'none' | 'realdebrid' | 'alldebrid' | 'torbox' | 'premiumize';
 
 export interface CloudStreamRepo {
   id: string;
@@ -182,9 +183,13 @@ export interface AppSettings {
   dohEnabled?: boolean;
   dohProvider?: DohProvider;
   dohCustomUrl?: string;
+  debridProvider?: DebridProvider;
+  debridApiKey?: string;
+  preferDirectPlay?: boolean;
   hasTmdbKey?: boolean;
   hasOpenSubtitlesKey?: boolean;
   hasSubdlKey?: boolean;
+  hasDebridKey?: boolean;
   activeExtensionId: string;
   subtitleFontSize: number;
   subtitleColor: string;

@@ -18,6 +18,8 @@ const OTT_PLATFORMS = [
   { id: 'hbm', label: 'Max', color: '#6366f1', manifest: 'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/manifest.json', type: 'movie', catId: 'hbm' },
   { id: 'hstzee', label: 'Hotstar+', color: '#22c55e', manifest: 'https://indiastreams.rdata.in/manifest.json', type: 'movie', catId: 'hstzee' },
   { id: 'ml', label: 'Malayalam', color: '#f59e0b', manifest: 'https://tcl65.pythonanywhere.com/manifest.json', type: 'movie', catId: 'ml_movies_latest' },
+  { id: 'ta', label: 'Tamil', color: '#fb7185', manifest: 'https://indian-regional-catalog.vercel.app/manifest.json', type: 'movie', catId: 'ta' },
+  { id: 'te', label: 'Telugu', color: '#38bdf8', manifest: 'https://indian-regional-catalog.vercel.app/manifest.json', type: 'movie', catId: 'te' },
   { id: 'anime', label: 'Anime', color: '#c084fc', manifest: 'https://anime-kitsu.strem.fun/manifest.json', type: 'anime', catId: 'kitsu-anime-trending' },
 ] as const;
 
