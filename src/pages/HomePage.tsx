@@ -137,15 +137,23 @@ export function HomePage() {
                 (e) => e.packageName === 'dev.cinehole.archive' && e.enabled !== false && e.packageName !== activeExt?.packageName,
               );
               const kitsuAddon = state?.addons.find((a) => a.id === 'community.anime.kitsu' && a.enabled !== false);
-              const [popMovies, popSeries, archiveRes, kitsuRes] = await Promise.allSettled([
+              const [popMovies, popSeries, mlLatest, indiaTrend, archiveRes, kitsuRes] = await Promise.allSettled([
                 addonsApi.catalog('https://v3-cinemeta.strem.io/manifest.json', 'movie', 'top'),
                 addonsApi.catalog('https://v3-cinemeta.strem.io/manifest.json', 'series', 'top'),
+                addonsApi.catalog('https://tcl65.pythonanywhere.com/manifest.json', 'movie', 'ml_movies_latest'),
+                addonsApi.catalog('https://indiastreams.rdata.in/manifest.json', 'movie', 'trendingmovies'),
                 archiveExt
                   ? extensionsApi.run<Record<string, Array<Record<string, unknown>>>>(archiveExt.packageName, 'getHome')
                   : Promise.resolve(null),
                 kitsuAddon ? addonsApi.catalog(kitsuAddon.manifestUrl, 'anime', 'kitsu-anime-trending') : Promise.resolve([]),
               ]);
               const baseSections: FeedSection[] = [];
+              if (mlLatest.status === 'fulfilled' && mlLatest.value.length > 0) {
+                baseSections.push({ title: 'Malayalam Cinema', badge: 'NEW', items: mlLatest.value.slice(0, 24) });
+              }
+              if (indiaTrend.status === 'fulfilled' && indiaTrend.value.length > 0) {
+                baseSections.push({ title: 'Trending in India', items: indiaTrend.value.slice(0, 24) });
+              }
               if (popMovies.status === 'fulfilled' && popMovies.value.length > 0) {
                 baseSections.push({ title: 'Popular Movies', items: popMovies.value.slice(0, 24) });
               }
@@ -232,7 +240,7 @@ export function HomePage() {
   const homeTopLeft = (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flexWrap: 'wrap' }}>
       <span style={{ fontSize: 20, fontWeight: 800, color: '#fff', textShadow: '0 2px 10px rgba(0,0,0,0.6)', whiteSpace: 'nowrap' }}>
-        CineHole
+        Airlume
       </span>
       <button
         type="button"
@@ -387,7 +395,7 @@ export function HomePage() {
               }}
             >
               <span>
-                CineHole does not host, store, or publish any media files — it only aggregates external third-party stream services.
+                Airlume does not host, store, or publish any media files — it only aggregates external third-party stream services.
               </span>
               <button
                 type="button"

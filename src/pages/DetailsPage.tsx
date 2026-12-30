@@ -95,7 +95,10 @@ export function DetailsPage() {
     setItem(initialItem);
     setLogoFailed(false);
     setSelectedEpisode(undefined);
+    setSelectedSeason(1);
     setSelectedLanguage('all');
+    setSources([]);
+    setRankedStreams([]);
   }, [id]);
 
   // 1. Hydrate full metadata (Cinemeta / TMDB / Extension / AniList)
@@ -351,6 +354,7 @@ export function DetailsPage() {
         season: isEpisodic ? ep?.season : undefined,
         episode: isEpisodic ? ep?.episode : undefined,
         description: item.description,
+        qualityProfile: state?.settings.qualityProfile || 'auto',
       },
       {
         onStreams: (streams) => {

@@ -151,6 +151,21 @@ export interface NuvioPlugin {
   settings?: Record<string, unknown>;
 }
 
+export type QualityProfile = 'auto' | 'tv_hq' | 'data_saver';
+export type DohProvider = 'cloudflare' | 'google' | 'quad9' | 'adguard' | 'custom';
+
+export interface CloudStreamRepo {
+  id: string;
+  name: string;
+  shortcode: string;
+  altShortcode?: string;
+  url: string;
+  description: string;
+  languages: string[];
+  runtime: 'cs3-native';
+  priority: number;
+}
+
 export interface AppSettings {
   theme: 'dark' | 'light';
   defaultHomeScreen: '/home' | '/explore';
@@ -163,6 +178,13 @@ export interface AppSettings {
   subdlApiKey: string;
   preferredSubtitleLang: string;
   preferredAudioLang?: string;
+  qualityProfile?: QualityProfile;
+  dohEnabled?: boolean;
+  dohProvider?: DohProvider;
+  dohCustomUrl?: string;
+  hasTmdbKey?: boolean;
+  hasOpenSubtitlesKey?: boolean;
+  hasSubdlKey?: boolean;
   activeExtensionId: string;
   subtitleFontSize: number;
   subtitleColor: string;
@@ -180,4 +202,5 @@ export interface AppState {
   addons: StremioAddon[];
   nuvioRepos: Array<{ name: string; url: string }>;
   nuvioPlugins: NuvioPlugin[];
+  cloudstreamRepos?: CloudStreamRepo[];
 }

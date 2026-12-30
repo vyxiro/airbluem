@@ -352,13 +352,12 @@ function parseQualityScore(qStr = '', sourceStr = '') {
   return 180;
 }
 
-export function rankStreamsList(streams) {
+export function rankStreamsList(streams, qualityProfile = 'auto') {
   return [...streams].sort((a, b) => {
     const av = a.verified ? 1 : 0;
     const bv = b.verified ? 1 : 0;
     if (av !== bv) return bv - av;
 
-    // Prioritize universally browser-compatible H.264 HLS/.mp4 over HEVC/H.265/MKV!
     const aSpeed = a.latencyMs ?? 3000;
     const bSpeed = b.latencyMs ?? 3000;
     const aQual = parseQualityScore(a.quality, a.source);
@@ -366,6 +365,33 @@ export function rankStreamsList(streams) {
 
     const aRaw = `${a.rawUrl || a.url} ${a.source || ''} ${a.quality || ''}`;
     const bRaw = `${b.rawUrl || b.url} ${b.source || ''} ${b.quality || ''}`;
+
+    if (qualityProfile === 'tv_hq') {
+      // TV High-Quality mode: strongly prefer 4K / 1080p high-bitrate mirrors & keep HEVC viable
+      const tvFormatBonus = (txt, isHls) => {
+        let bonus = isHls || /\.m3u8(\?|$)/i.test(txt) ? 70 : /\.mp4(\?|$)/i.test(txt) ? 55 : /\.(mkv|avi)(\?|$)/i.test(txt) ? 10 : 0;
+        if (/\/h265\/|[._-]h265|hevc|x265|10bit/i.test(txt)) bonus -= 40;
+        return bonus;
+      };
+      const aScore = aQual * 2.4 - aSpeed * 0.04 + tvFormatBonus(aRaw, a.isHls);
+      const bScore = bQual * 2.4 - bSpeed * 0.04 + tvFormatBonus(bRaw, b.isHls);
+      return bScore - aScore;
+    }
+
+    if (qualityProfile === 'data_saver') {
+      // Low-end TV / Data Saver mode: prefer lightweight 720p H.264 HLS with lowest latency
+      const saverQual = (q) => (q === 220 ? 340 : q === 120 ? 280 : q === 310 ? 200 : q === 400 ? 60 : 210);
+      const saverBonus = (txt, isHls) => {
+        let bonus = isHls || /\.m3u8(\?|$)/i.test(txt) ? 150 : /\.mp4(\?|$)/i.test(txt) ? 60 : /\.(mkv|avi)(\?|$)/i.test(txt) ? -320 : 0;
+        if (/\/h265\/|[._-]h265|hevc|x265|10bit/i.test(txt)) bonus -= 500;
+        return bonus;
+      };
+      const aScore = saverQual(aQual) - aSpeed * 0.25 + saverBonus(aRaw, a.isHls);
+      const bScore = saverQual(bQual) - bSpeed * 0.25 + saverBonus(bRaw, b.isHls);
+      return bScore - aScore;
+    }
+
+    // Default Auto mode: balanced quality & browser compatibility
     const formatBonus = (txt, isHls) => {
       let bonus = isHls || /\.m3u8(\?|$)/i.test(txt) ? 110 : /\.mp4(\?|$)/i.test(txt) ? 45 : /\.(mkv|avi)(\?|$)/i.test(txt) ? -180 : 0;
       if (/\/h265\/|[._-]h265|hevc|x265|10bit/i.test(txt)) bonus -= 420;
@@ -824,8 +850,11 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
   const season = params.season ? Number(params.season) : undefined;
   const episode = params.episode ? Number(params.episode) : undefined;
   const tmdbKey = params.tmdbKey || state.settings?.tmdbApiKey || '';
+  const qualityProfile = ['tv_hq', 'data_saver', 'auto'].includes(params.qualityProfile)
+    ? params.qualityProfile
+    : state.settings?.qualityProfile || 'auto';
 
-  const cacheKey = buildStreamCacheKey({ ...enriched, season, episode });
+  const cacheKey = `${buildStreamCacheKey({ ...enriched, season, episode })}:${qualityProfile}`;
   const cached = streamResultCache.get(cacheKey);
   if (cached && cached.length > 0) {
     void prewarmStreamUrl(cached[0].url, cached[0].headers);
@@ -1016,7 +1045,7 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
           });
         }
 
-        accumulated = rankStreamsList([...accumulated, hit]);
+        accumulated = rankStreamsList([...accumulated, hit], qualityProfile);
         raceEntry.latest = accumulated;
 
         if (accumulated[0] && accumulated[0].url !== prewarmedTopUrl) {
@@ -1062,7 +1091,7 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
 
   // Rescue unverified valid video/HLS candidates if probes timed out on strict CDNs
   if (accumulated.length === 0 && rawFallbackCandidates.length > 0) {
-    accumulated = rankStreamsList(rawFallbackCandidates.slice(0, 6));
+    accumulated = rankStreamsList(rawFallbackCandidates.slice(0, 6), qualityProfile);
     raceEntry.latest = accumulated;
     broadcast({ type: 'streams', streams: accumulated });
   }

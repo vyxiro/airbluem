@@ -18,7 +18,7 @@ import { installSkyPackage, resolveRepoUrl } from './skyJsEngine.mjs';
 import { invalidateNuvioCodeCache } from './nuvioEngine.mjs';
 import { isAllowedPublicUrl } from './proxy.mjs';
 
-const BOOTSTRAP_VERSION = 5;
+const BOOTSTRAP_VERSION = 6;
 
 async function mapPool(items, limit, worker) {
   const results = [];

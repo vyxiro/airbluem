@@ -1,9 +1,11 @@
 import type {
   AppState,
+  CloudStreamRepo,
   Episode,
   ExtensionPlugin,
   MediaItem,
   MediaType,
+  QualityProfile,
   SkipSegment,
   StreamSource,
   StremioAddon,
@@ -485,6 +487,7 @@ export const godSpeedApi = {
     season?: number;
     episode?: number;
     description?: string;
+    qualityProfile?: QualityProfile;
   }) =>
     apiJson<{ ok: boolean; media: Record<string, unknown>; streams: StreamSource[]; cached?: boolean }>(
       '/api/streams/fast',
@@ -516,6 +519,7 @@ export const godSpeedApi = {
       season?: number;
       episode?: number;
       description?: string;
+      qualityProfile?: QualityProfile;
     },
     handlers: {
       onMeta?: (media: { tmdbId?: string; imdbId?: string; title?: string }) => void;
@@ -530,6 +534,7 @@ export const godSpeedApi = {
     if (params.season) sp.set('season', String(params.season));
     if (params.episode) sp.set('episode', String(params.episode));
     if (params.description) sp.set('description', params.description.slice(0, 200));
+    if (params.qualityProfile) sp.set('qualityProfile', params.qualityProfile);
 
     const es = new EventSource(`/api/streams/live?${sp.toString()}`);
     es.addEventListener('meta', (ev) => {
@@ -648,6 +653,7 @@ export const vlcApi = {
     startSec?: number;
     forceTranscode?: boolean;
     audioIndex?: number;
+    qualityProfile?: QualityProfile;
   }) =>
     apiJson<VlcRemuxSession>('/api/vlc/remux', {
       method: 'POST',
@@ -655,6 +661,27 @@ export const vlcApi = {
     }),
   closeSession: (sessionId: string) =>
     fetch(`/api/vlc/session/${encodeURIComponent(sessionId)}`, { method: 'DELETE' }).catch(() => {}),
+};
+
+export const cloudstreamApi = {
+  listRepos: () =>
+    apiJson<{
+      repos: CloudStreamRepo[];
+      archivedRedirects: Array<{ match: string; reason: string; replacements: string[] }>;
+      note: string;
+    }>('/api/cloudstream/repos'),
+};
+
+export const dohApi = {
+  status: () =>
+    apiJson<{ enabled: boolean; provider: string; endpoint: string; status: string; cachedDomains: number }>(
+      '/api/doh/status',
+    ),
+  test: (hostname = 'raw.githubusercontent.com') =>
+    apiJson<{ ok: boolean; hostname: string; ip: string | null; latencyMs: number; status: string }>(
+      '/api/doh/test',
+      { method: 'POST', body: JSON.stringify({ hostname }) },
+    ),
 };
 
 const CLIENT_LANG_MATCHERS: Array<[string, RegExp]> = [

@@ -14,10 +14,34 @@ const DEFAULT_UA =
 
 let cachedBins = null;
 const probeCache = new Map(); // url -> { at, info }
+const MAX_PROBE_CACHE = 250;
 const inflightProbes = new Map(); // url -> Promise<info>
 const activeSessions = new Map(); // sessionId -> { id, dir, proc, rawUrl, durationSec, startSec, lastTouch, killed }
 const MAX_ACTIVE_SESSIONS = 3;
 const IDLE_TIMEOUT_MS = 45_000;
+
+function setProbeCache(key, info) {
+  if (probeCache.has(key)) probeCache.delete(key);
+  while (probeCache.size >= MAX_PROBE_CACHE) {
+    const oldest = probeCache.keys().next().value;
+    if (oldest === undefined) break;
+    probeCache.delete(oldest);
+  }
+  probeCache.set(key, { at: Date.now(), info });
+}
+
+export async function cleanupOrphanedVlcCache() {
+  try {
+    await fs.mkdir(VLC_CACHE_DIR, { recursive: true });
+    const entries = await fs.readdir(VLC_CACHE_DIR, { withFileTypes: true });
+    for (const entry of entries) {
+      if (activeSessions.has(entry.name)) continue;
+      await fs.rm(path.join(VLC_CACHE_DIR, entry.name), { recursive: true, force: true }).catch(() => {});
+    }
+  } catch {
+    // ignore cleanup error
+  }
+}
 
 export async function findFfmpegBins() {
   if (cachedBins) return cachedBins;
@@ -372,7 +396,7 @@ export async function inspectMediaStream(maybeProxiedUrl, customHeaders = null) 
             copyableVideo: ['h264', 'avc', 'hevc', 'h265'].includes(tsInfo.videoCodec),
             needsRemux: false,
           };
-          probeCache.set(absUrl, { at: Date.now(), info });
+          setProbeCache(absUrl, info);
           return info;
         }
       } catch {
@@ -454,7 +478,7 @@ export async function inspectMediaStream(maybeProxiedUrl, customHeaders = null) 
         needsRemux,
       };
       if (formattedTracks.length > 0 || vCodec) {
-        probeCache.set(absUrl, { at: Date.now(), info });
+        setProbeCache(absUrl, info);
       }
       return info;
     } catch {
@@ -506,6 +530,14 @@ const cleanupAll = () => {
   }
 };
 process.once('exit', cleanupAll);
+process.once('SIGINT', () => {
+  cleanupAll();
+  process.exit(0);
+});
+process.once('SIGTERM', () => {
+  cleanupAll();
+  process.exit(0);
+});
 
 async function waitForFile(filePath, timeoutMs = 8000) {
   const deadline = Date.now() + timeoutMs;
@@ -527,6 +559,7 @@ export async function startVlcRemuxSession({
   startSec = 0,
   forceTranscode = false,
   audioIndex = 0,
+  qualityProfile = 'auto',
 }) {
   const { ffmpeg } = await findFfmpegBins();
   if (!ffmpeg) {
@@ -577,9 +610,16 @@ export async function startVlcRemuxSession({
   const canCopy = !forceTranscode && probe.videoCodec !== 'hevc' && probe.videoCodec !== 'h265' && probe.copyableVideo !== false;
   const canCopyAudio = !forceTranscode && targetTrack?.codec === 'aac' && (!targetTrack.channels || targetTrack.channels <= 2);
 
-  const vCodecArgs = canCopy
-    ? ['-c:v', 'copy']
-    : ['-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-crf', '22', '-pix_fmt', 'yuv420p'];
+  let vCodecArgs;
+  if (canCopy) {
+    vCodecArgs = ['-c:v', 'copy'];
+  } else if (qualityProfile === 'tv_hq') {
+    vCodecArgs = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-maxrate', '8M', '-bufsize', '16M', '-pix_fmt', 'yuv420p'];
+  } else if (qualityProfile === 'data_saver') {
+    vCodecArgs = ['-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '25', '-vf', "scale='min(1280,iw)':-2", '-pix_fmt', 'yuv420p'];
+  } else {
+    vCodecArgs = ['-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-crf', '22', '-pix_fmt', 'yuv420p'];
+  }
   const aCodecArgs = canCopyAudio ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-ac', '2', '-b:a', '192k'];
 
   const seekSec = Math.max(0, Math.floor(Number(startSec) || 0));

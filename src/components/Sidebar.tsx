@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Home, Info, Search, LayoutGrid, Library, Sun, Moon } from 'lucide-react';
+import { Home, Info, Search, LayoutGrid, Library, Settings, Sun, Moon } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { DisclaimerModal } from './DisclaimerModal';
@@ -9,6 +9,7 @@ const DESTINATIONS = [
   { path: '/search', label: 'Search', icon: Search },
   { path: '/explore', label: 'Discover', icon: LayoutGrid },
   { path: '/library', label: 'Library', icon: Library },
+  { path: '/settings', label: 'Settings', icon: Settings },
 ];
 
 export function Sidebar() {
@@ -29,7 +30,7 @@ export function Sidebar() {
         <button
           type="button"
           onClick={() => navigate('/home')}
-          title="CineHole"
+          title="Airlume"
           style={{
             background: 'transparent',
             border: 'none',
@@ -37,7 +38,7 @@ export function Sidebar() {
             padding: 4,
           }}
         >
-          <img src="/logo.png" alt="CineHole" width={38} height={38} style={{ objectFit: 'contain', display: 'block' }} />
+          <img src="/logo.png" alt="Airlume" width={38} height={38} style={{ objectFit: 'contain', display: 'block' }} />
         </button>
 
         <nav className="sidebar-nav-list">
@@ -100,15 +101,6 @@ export function Sidebar() {
             </button>
           );
         })}
-        <button
-          type="button"
-          className="bottom-nav-btn"
-          onClick={() => void updateSettings({ theme: isDark ? 'light' : 'dark' })}
-          aria-label="Toggle color theme"
-        >
-          {isDark ? <Sun size={18} /> : <Moon size={18} />}
-          <span>{isDark ? 'Light' : 'Dark'}</span>
-        </button>
       </nav>
     </>
   );

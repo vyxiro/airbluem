@@ -213,18 +213,103 @@ export const PREINSTALLED_ADDONS = [
     resources: ['subtitles'],
     catalogs: [],
   },
+  {
+    id: 'in.rdata.indiastreams',
+    name: 'IndiaStreams',
+    version: '1.0.0',
+    description: 'All-in-One Indian OTT catalogs (Malayalam, Tamil, Telugu, Hindi, Kannada)',
+    manifestUrl: 'https://indiastreams.rdata.in/manifest.json',
+    enabled: true,
+    types: ['movie', 'series'],
+    resources: ['catalog'],
+    catalogs: [],
+  },
+  {
+    id: 'com.stremio.indianStreamCatalog',
+    name: 'Indian Regional Catalog',
+    version: '1.0.0',
+    description: 'Regional Indian theatrical & OTT release catalogs across Malayalam, Tamil, Telugu & Hindi',
+    manifestUrl: 'https://indian-regional-catalog.vercel.app/manifest.json',
+    enabled: true,
+    types: ['movie', 'series'],
+    resources: ['catalog'],
+    catalogs: [],
+  },
+  {
+    id: 'org.malayalam.cinema.hub',
+    name: 'Malayalam Cinema Hub',
+    version: '1.0.0',
+    description: 'Dedicated Malayalam new releases, fan favorites, web series & dubbed catalogs',
+    manifestUrl: 'https://tcl65.pythonanywhere.com/manifest.json',
+    enabled: true,
+    types: ['movie', 'series'],
+    resources: ['catalog'],
+    catalogs: [],
+  },
+];
+
+export const CLOUDSTREAM_REPOS = [
+  {
+    id: 'phisherrepo',
+    name: 'Phisher Repo',
+    shortcode: 'phisherrepo',
+    altShortcode: '864',
+    url: 'https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/refs/heads/builds/repo.json',
+    description: 'Primary active Indian regional, South Indian & global repo (89+ plugins: Tamilblasters, Tamilian, Movierulz, Movies4u, UHDmovies). Replaces archived LikDev.',
+    languages: ['Malayalam', 'Tamil', 'Telugu', 'Hindi', 'English'],
+    runtime: 'cs3-native',
+    priority: 1,
+  },
+  {
+    id: 'cncverse',
+    name: 'CNC Verse',
+    shortcode: 'cncverse',
+    url: 'https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/refs/heads/builds/CNC.json',
+    description: 'Indian & South Indian streams including Einthusan (great for Malayalam movies), Tamilian, Moviezwap & SunGo.',
+    languages: ['Malayalam', 'Tamil', 'Telugu', 'Hindi'],
+    runtime: 'cs3-native',
+    priority: 2,
+  },
+  {
+    id: 'megarepo',
+    name: 'CloudStream MegaRepo',
+    shortcode: 'megarepo',
+    url: 'https://raw.githubusercontent.com/self-similarity/MegaRepo/builds/repo.json',
+    description: 'All-in-one CloudStream meta repository that pulls active community repos in one step.',
+    languages: ['Multi'],
+    runtime: 'cs3-native',
+    priority: 3,
+  },
+  {
+    id: 'raghav766',
+    name: 'Raghav Repo',
+    shortcode: 'raghav766',
+    url: 'https://raw.githubusercontent.com/KSHITIJ8473/raghav/builds/repo.json',
+    description: 'Wide mix of Indian regional, Bollywood, Hollywood & anime CloudStream providers.',
+    languages: ['Malayalam', 'Hindi', 'Tamil', 'English'],
+    runtime: 'cs3-native',
+    priority: 4,
+  },
+];
+
+export const ARCHIVED_REPO_REDIRECTS = [
+  {
+    match: /bwyw0Mcv|likdev256-tamil-providers/i,
+    reason: 'LikDev / bwyw0Mcv is archived and unmaintained. Use Phisher Repo (phisherrepo) or CNC Verse instead.',
+    replacements: ['phisherrepo', 'cncverse'],
+  },
 ];
 
 export const CINEMETA_ADDON = PREINSTALLED_ADDONS[0];
 
 export const DEMO_PLUGIN_MANIFEST = {
   packageName: 'dev.cinehole.showcase',
-  name: 'CineHole Showcase',
+  name: 'Airlume Showcase',
   version: 2,
   repositoryId: 'LocalShowcase',
   sourceUrl: 'builtin://showcase',
   description: 'Built-in open cinema & adaptive HLS/MP4 showcase (Blender Foundation & Mux)',
-  authors: ['CineHole'],
+  authors: ['Airlume'],
   languages: ['en'],
   categories: ['Movie', 'Series'],
   status: 1,
@@ -239,7 +324,7 @@ export const ARCHIVE_PLUGIN_MANIFEST = {
   repositoryId: 'LocalShowcase',
   sourceUrl: 'builtin://archive',
   description: 'Classic public-domain feature films, sci-fi, and animation streamed live from Internet Archive',
-  authors: ['CineHole'],
+  authors: ['Airlume'],
   languages: ['en'],
   categories: ['Movie'],
   status: 1,
@@ -253,6 +338,7 @@ export const PREINSTALLED_SKY_REPOS = [
   'https://raw.githubusercontent.com/senkuboy0-cyber/kaleo-extensions/main/repo.json',
   'https://raw.githubusercontent.com/laichm1219-design/skystream-repo/main/repo.json',
   'https://raw.githubusercontent.com/ADMIN9526/skystream-dropdrive/main/repo.json',
+  'https://raw.githubusercontent.com/Niloy-Sarker/skystream-bdix-plugins/main/repo.json',
 ];
 
 export const PREINSTALLED_NUVIO_REPOS = [
@@ -646,6 +732,10 @@ const DEFAULT_STATE = {
     subdlApiKey: '',
     preferredSubtitleLang: 'en',
     preferredAudioLang: 'Original',
+    qualityProfile: 'auto',
+    dohEnabled: false,
+    dohProvider: 'cloudflare',
+    dohCustomUrl: '',
     activeExtensionId: 'dev.cinehole.showcase',
     subtitleFontSize: 20,
     subtitleColor: '#FFFFFF',
@@ -664,8 +754,28 @@ const DEFAULT_STATE = {
 };
 
 let writeLock = Promise.resolve();
+let dirsEnsured = false;
+let cachedState = null;
+
+function sanitizeIdSegment(rawId, fallback = 'invalid') {
+  const cleaned = String(rawId || '').trim().replace(/[^a-zA-Z0-9._-]/g, '_');
+  if (!cleaned || cleaned === '.' || cleaned === '..' || cleaned.includes('..')) {
+    return fallback;
+  }
+  return cleaned;
+}
+
+function assertInsideDir(baseDir, targetPath) {
+  const base = path.resolve(baseDir);
+  const resolved = path.resolve(targetPath);
+  if (resolved !== base && !resolved.startsWith(`${base}${path.sep}`)) {
+    throw new Error('Invalid path outside storage directory');
+  }
+  return resolved;
+}
 
 export async function ensureDataDirs() {
+  if (dirsEnsured) return;
   await fs.mkdir(DATA_DIR, { recursive: true });
   await fs.mkdir(PLUGINS_DIR, { recursive: true });
   await fs.mkdir(NUVIO_DIR, { recursive: true });
@@ -681,9 +791,10 @@ export async function ensureDataDirs() {
       await fs.writeFile(scriptPath, script, 'utf8');
     }
   }
+  dirsEnsured = true;
 }
 
-export async function loadState() {
+async function readStateFromDisk() {
   await ensureDataDirs();
   try {
     const raw = await fs.readFile(STATE_FILE, 'utf8');
@@ -715,67 +826,88 @@ export async function loadState() {
     merged.history = [];
     return merged;
   } catch {
-    await saveState(DEFAULT_STATE);
-    return structuredClone(DEFAULT_STATE);
+    const fresh = structuredClone(DEFAULT_STATE);
+    await writeStateToDisk(fresh);
+    return fresh;
   }
 }
 
+async function writeStateToDisk(state) {
+  await ensureDataDirs();
+  const tmp = `${STATE_FILE}.${process.pid}.${Date.now()}.tmp`;
+  await fs.writeFile(tmp, JSON.stringify(state), 'utf8');
+  await fs.rename(tmp, STATE_FILE);
+  cachedState = state;
+}
+
+export async function loadState() {
+  if (cachedState) return cachedState;
+  cachedState = await readStateFromDisk();
+  return cachedState;
+}
+
 export function saveState(state) {
-  writeLock = writeLock.then(async () => {
-    await ensureDataDirs();
-    const tmp = `${STATE_FILE}.tmp`;
-    await fs.writeFile(tmp, JSON.stringify(state, null, 2), 'utf8');
-    await fs.rename(tmp, STATE_FILE);
-  });
+  writeLock = writeLock.then(() => writeStateToDisk(state));
   return writeLock;
 }
 
-export async function updateState(updater) {
-  const current = await loadState();
-  const next = (await updater(current)) || current;
-  await saveState(next);
-  return next;
+export function updateState(updater) {
+  const run = writeLock.then(async () => {
+    const current = cachedState ? structuredClone(cachedState) : await readStateFromDisk();
+    const next = (await updater(current)) || current;
+    await writeStateToDisk(next);
+    return next;
+  });
+  writeLock = run.catch(() => {});
+  return run;
 }
 
 export async function readPluginScript(packageName) {
-  const safe = packageName.replace(/[^a-zA-Z0-9._-]/g, '_');
-  const filePath = path.join(PLUGINS_DIR, safe, 'plugin.js');
+  const safe = sanitizeIdSegment(packageName);
+  const filePath = assertInsideDir(PLUGINS_DIR, path.join(PLUGINS_DIR, safe, 'plugin.js'));
   return fs.readFile(filePath, 'utf8');
 }
 
 export async function writePluginScript(packageName, script) {
-  const safe = packageName.replace(/[^a-zA-Z0-9._-]/g, '_');
-  const dir = path.join(PLUGINS_DIR, safe);
+  const safe = sanitizeIdSegment(packageName);
+  const dir = assertInsideDir(PLUGINS_DIR, path.join(PLUGINS_DIR, safe));
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, 'plugin.js'), script, 'utf8');
 }
 
 export async function deletePluginScript(packageName) {
-  const safe = packageName.replace(/[^a-zA-Z0-9._-]/g, '_');
-  const dir = path.join(PLUGINS_DIR, safe);
+  const safe = sanitizeIdSegment(packageName, '');
+  if (!safe || safe === 'invalid') throw new Error('Invalid extension packageName');
+  const dir = assertInsideDir(PLUGINS_DIR, path.join(PLUGINS_DIR, safe));
+  if (path.resolve(dir) === path.resolve(PLUGINS_DIR)) throw new Error('Refusing to delete plugins root');
   await fs.rm(dir, { recursive: true, force: true });
 }
 
 export async function readNuvioScript(scraperId) {
-  const safe = scraperId.replace(/[^a-zA-Z0-9._-]/g, '_');
-  return fs.readFile(path.join(NUVIO_DIR, `${safe}.js`), 'utf8');
+  const safe = sanitizeIdSegment(scraperId);
+  const filePath = assertInsideDir(NUVIO_DIR, path.join(NUVIO_DIR, `${safe}.js`));
+  return fs.readFile(filePath, 'utf8');
 }
 
 export async function writeNuvioScript(scraperId, script) {
   await ensureDataDirs();
-  const safe = scraperId.replace(/[^a-zA-Z0-9._-]/g, '_');
-  await fs.writeFile(path.join(NUVIO_DIR, `${safe}.js`), script, 'utf8');
+  const safe = sanitizeIdSegment(scraperId);
+  const filePath = assertInsideDir(NUVIO_DIR, path.join(NUVIO_DIR, `${safe}.js`));
+  await fs.writeFile(filePath, script, 'utf8');
 }
 
 export async function deleteNuvioScript(scraperId) {
-  const safe = scraperId.replace(/[^a-zA-Z0-9._-]/g, '_');
-  await fs.rm(path.join(NUVIO_DIR, `${safe}.js`), { force: true });
+  const safe = sanitizeIdSegment(scraperId, '');
+  if (!safe || safe === 'invalid') throw new Error('Invalid scraper id');
+  const filePath = assertInsideDir(NUVIO_DIR, path.join(NUVIO_DIR, `${safe}.js`));
+  await fs.rm(filePath, { force: true });
 }
 
 // ── Cookie-Isolated Per-User Watch Profiles (History, Bookmarks & UI Prefs) ─
 
 const userProfileCache = new Map();
 const MAX_PROFILE_CACHE = 200;
+const profileLocks = new Map();
 
 export function parseCookieHeader(cookieHeader) {
   const out = {};
@@ -857,14 +989,24 @@ export async function saveUserProfile(uid, profile) {
   };
   cacheProfile(uid, clean);
   const p = getProfilePath(uid);
-  const tmp = `${p}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(clean, null, 2), 'utf8');
+  const tmp = `${p}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+  await fs.writeFile(tmp, JSON.stringify(clean), 'utf8');
   await fs.rename(tmp, p);
   return clean;
 }
 
-export async function updateUserProfile(uid, updater) {
-  const current = await loadUserProfile(uid);
-  const next = (await updater(current)) || current;
-  return saveUserProfile(uid, next);
+export function updateUserProfile(uid, updater) {
+  const prev = profileLocks.get(uid) || Promise.resolve();
+  const nextRun = prev.then(async () => {
+    const current = await loadUserProfile(uid);
+    const next = (await updater(current)) || current;
+    return saveUserProfile(uid, next);
+  });
+  profileLocks.set(
+    uid,
+    nextRun.catch(() => {}).finally(() => {
+      if (profileLocks.get(uid) === nextRun) profileLocks.delete(uid);
+    }),
+  );
+  return nextRun;
 }

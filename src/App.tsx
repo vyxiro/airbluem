@@ -10,6 +10,7 @@ import { ExplorePage } from './pages/ExplorePage';
 import { LibraryPage } from './pages/LibraryPage';
 import { DetailsPage } from './pages/DetailsPage';
 import { PlayerPage } from './pages/PlayerPage';
+import { SettingsPage } from './pages/SettingsPage';
 
 const HUMAN_LOCAL_KEY = 'cinehole_human_verified_v1';
 
@@ -63,7 +64,7 @@ function BotProtectionGate({ onVerified }: { onVerified: () => void }) {
           borderRadius: 20,
         }}
       >
-        <img src="/logo.png" alt="CineHole" width={82} height={82} style={{ marginBottom: 14, objectFit: 'contain' }} />
+        <img src="/logo.png" alt="Airlume" width={82} height={82} style={{ marginBottom: 14, objectFit: 'contain' }} />
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
           <ShieldCheck size={20} style={{ color: '#10b981' }} />
           <h2 style={{ margin: 0, fontSize: 19, fontWeight: 800 }}>Security Check</h2>
@@ -71,7 +72,7 @@ function BotProtectionGate({ onVerified }: { onVerified: () => void }) {
         <p style={{ margin: '0 0 18px', fontSize: 13.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
           {status === 'checking'
             ? 'Checking your browser to protect stream speed from automated bots...'
-            : 'Click below to confirm you are a real visitor and enter CineHole.'}
+            : 'Click below to confirm you are a real visitor and enter Airlume.'}
         </p>
         <button
           type="button"
@@ -80,7 +81,7 @@ function BotProtectionGate({ onVerified }: { onVerified: () => void }) {
           disabled={status === 'checking'}
           onClick={() => void runCheck(true)}
         >
-          {status === 'checking' ? 'Verifying Browser...' : 'Enter CineHole'}
+          {status === 'checking' ? 'Verifying Browser...' : 'Enter Airlume'}
         </button>
       </div>
     </div>
@@ -113,8 +114,8 @@ function AppRoutes() {
     return (
       <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>
         <div style={{ textAlign: 'center' }}>
-          <img src="/logo.png" alt="CineHole" width={88} height={88} style={{ marginBottom: 12, objectFit: 'contain' }} />
-          <div style={{ fontWeight: 700, fontSize: 18 }}>Loading CineHole...</div>
+          <img src="/logo.png" alt="Airlume" width={88} height={88} style={{ marginBottom: 12, objectFit: 'contain' }} />
+          <div style={{ fontWeight: 700, fontSize: 18 }}>Loading Airlume...</div>
         </div>
       </div>
     );
@@ -134,6 +135,7 @@ function AppRoutes() {
           <Route path="/search" element={<SearchPage />} />
           <Route path="/explore" element={<ExplorePage />} />
           <Route path="/library" element={<LibraryPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
           <Route path="/details/:id" element={<DetailsPage />} />
           <Route path="/watch" element={<PlayerPage />} />
           <Route path="*" element={<Navigate to="/home" replace />} />

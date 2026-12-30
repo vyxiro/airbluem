@@ -1,7 +1,19 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import JSZip from 'jszip';
-import { loadState, PREINSTALLED_ADDONS, ensureUserProfileId, loadUserProfile, updateUserProfile, PROFILES_DIR, isAllowedNuvioScraper } from './storage.mjs';
+import {
+  loadState,
+  PREINSTALLED_ADDONS,
+  CLOUDSTREAM_REPOS,
+  ARCHIVED_REPO_REDIRECTS,
+  deletePluginScript,
+  ensureUserProfileId,
+  loadUserProfile,
+  updateUserProfile,
+  PROFILES_DIR,
+  isAllowedNuvioScraper,
+} from './storage.mjs';
+import { applyDohSettings, getDohStatus } from './dohResolver.mjs';
 import { invokeSkyPlugin, resolveRepoUrl } from './skyJsEngine.mjs';
 import { isAllowedPublicUrl, resolveMagicStreamUrl, srtToVtt, getInlineM3u8 } from './proxy.mjs';
 import { ensureMediaIds, rankStreamsList, detectStreamLanguages, scoreTitleMatch } from './godSpeedEngine.mjs';
@@ -148,8 +160,40 @@ async function run() {
   await fs.rm(`${PROFILES_DIR}/test_user_b.json`, { force: true });
   assert.equal(isAllowedNuvioScraper({ id: 'vidsrc', url: 'https://example.com/vidsrc.js' }), false, 'OOM-leaking vidsrc scraper must be quarantined');
 
+  // Verify Airlume v2 features: Malayalam catalogs, CloudStream .cs3 registry, DoH, TV quality profiles & path traversal guard
+  assert.ok(state.addons.some((a) => a.id === 'org.malayalam.cinema.hub'), 'Malayalam Cinema Hub missing');
+  assert.ok(state.addons.some((a) => a.id === 'com.stremio.indianStreamCatalog'), 'Indian Regional Catalog missing');
+  assert.ok(state.addons.some((a) => a.id === 'in.rdata.indiastreams'), 'IndiaStreams missing');
+  assert.ok(CLOUDSTREAM_REPOS.some((r) => r.id === 'phisherrepo'), 'Phisher Repo missing from CloudStream registry');
+  assert.ok(CLOUDSTREAM_REPOS.some((r) => r.id === 'cncverse'), 'CNC Verse missing from CloudStream registry');
+  assert.ok(ARCHIVED_REPO_REDIRECTS.some((a) => a.match.test('bwyw0Mcv')), 'Archived bwyw0Mcv redirect missing');
+  await assert.rejects(() => deletePluginScript('..'), /Invalid extension packageName/, 'Path traversal delete must be rejected');
+
+  applyDohSettings({ enabled: true, provider: 'cloudflare' });
+  assert.equal(getDohStatus().status, 'active', 'DoH should report active when enabled');
+  applyDohSettings({ enabled: false, provider: 'cloudflare' });
+  assert.equal(getDohStatus().status, 'off', 'DoH should report off when disabled');
+
+  const tvRanked = rankStreamsList(
+    [
+      { url: '/fast720', source: 'Fast 720p', quality: '720p', verified: true, latencyMs: 120, isHls: true },
+      { url: '/hq4k', source: '4K Mirror', quality: '2160p', verified: true, latencyMs: 950, isHls: true },
+    ],
+    'tv_hq',
+  );
+  assert.equal(tvRanked[0].source, '4K Mirror', 'tv_hq profile should prefer 4K mirror over faster 720p');
+
+  const saverRanked = rankStreamsList(
+    [
+      { url: '/fast720', source: 'Fast 720p', quality: '720p', verified: true, latencyMs: 120, isHls: true },
+      { url: '/hq4k', source: '4K Mirror', quality: '2160p', verified: true, latencyMs: 950, isHls: true },
+    ],
+    'data_saver',
+  );
+  assert.equal(saverRanked[0].source, 'Fast 720p', 'data_saver profile should prefer fast 720p HLS for low-end TVs');
+
   console.log(
-    `All CineHole God-Speed + VLC + WASM tests passed! (ext: ${state.extensions.length}, nuvio: ${state.nuvioPlugins.length} across ${state.nuvioRepos.length} repos, addons: ${state.addons.length})`,
+    `All Airlume v2 tests passed! (ext: ${state.extensions.length}, nuvio: ${state.nuvioPlugins.length} across ${state.nuvioRepos.length} repos, addons: ${state.addons.length}, cs3Repos: ${CLOUDSTREAM_REPOS.length})`,
   );
 }
 

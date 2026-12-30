@@ -1,7 +1,7 @@
 {
-  "name": "CineHole",
-  "short_name": "CineHole",
-  "description": "CineHole — Web media streaming client & extension engine inspired by SkyStream",
+  "name": "Airlume",
+  "short_name": "Airlume",
+  "description": "Airlume — Hybrid web, mobile & TV streaming client (SkyStream, Nuvio, Stremio, CloudStream)",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#000000",

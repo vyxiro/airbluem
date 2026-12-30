@@ -1,0 +1,245 @@
+name: Airlume Hybrid Release (APK · Android TV · Unsigned IPA)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version tag (e.g. v2.0.0)'
+        required: true
+        default: 'v2.0.0'
+        type: string
+      build_capacitor_lite:
+        description: 'Build Capacitor Lite APKs (Low-End TV / Phone) & Lite Unsigned IPA'
+        required: true
+        default: true
+        type: boolean
+      build_flutter_native:
+        description: 'Build Native Flutter APKs (Phone + Low-End TV + 4K TV with .cs3 & libVLC) & Unsigned IPA'
+        required: true
+        default: true
+        type: boolean
+      flutter_upstream_repo:
+        description: 'Flutter client source repo (must include cs3_engine + vlc_player + doh_service)'
+        required: false
+        default: 'https://github.com/akashdh11/skystream.git'
+        type: string
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+env:
+  FLUTTER_VERSION: 3.47.7
+  AIRLUME_SERVER_URL: https://cinehole.onrender.com
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "version=${{ github.event.inputs.version }}" >> $GITHUB_OUTPUT
+          else
+            echo "version=${GITHUB_REF_NAME}" >> $GITHUB_OUTPUT
+          fi
+
+  create_release:
+    needs: meta
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ncipollo/release-action@v1
+        with:
+          tag: ${{ needs.meta.outputs.version }}
+          name: Airlume ${{ needs.meta.outputs.version }}
+          bodyFile: RELEASES.md
+          allowUpdates: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # OPTION B: Capacitor Hybrid Web/Lite Android APK & TV APK (Best for 1GB RAM)
+  # ───────────────────────────────────────────────────────────────────────────
+  capacitor_android:
+    name: Capacitor Lite APK (Phone & Low-End TV)
+    needs: [meta, create_release]
+    if: ${{ github.event_name == 'push' || github.event.inputs.build_capacitor_lite == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build Airlume Web Bundle
+        run: |
+          npm ci
+          npm run build
+      - name: Scaffold Capacitor Android + Leanback TV Manifest
+        env:
+          AIRLUME_SERVER_URL: ${{ env.AIRLUME_SERVER_URL }}
+        run: |
+          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+          npx cap add android
+          npx cap sync android
+          node -e '
+            const fs = require("fs");
+            const p = "android/app/src/main/AndroidManifest.xml";
+            let xml = fs.readFileSync(p, "utf8");
+            if (!xml.includes("android.software.leanback")) {
+              xml = xml.replace("<application", `<uses-feature android:name="android.software.leanback" android:required="false" />\n    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />\n    <application`);
+            }
+            if (!xml.includes("LEANBACK_LAUNCHER")) {
+              xml = xml.replace(/(<category\s+android:name="android\.intent\.category\.LAUNCHER"\s*\/>)/, `$1\n                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />`);
+            }
+            fs.writeFileSync(p, xml, "utf8");
+          '
+      - name: Build Lite Universal APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk "../airlume-lite-tv-universal-${{ needs.meta.outputs.version }}.apk"
+      - uses: ncipollo/release-action@v1
+        with:
+          tag: ${{ needs.meta.outputs.version }}
+          allowUpdates: true
+          replacesArtifacts: true
+          omitBodyDuringUpdate: true
+          omitNameDuringUpdate: true
+          artifacts: "airlume-lite-tv-universal-${{ needs.meta.outputs.version }}.apk"
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # OPTION A: Native Flutter Android + Low-End/4K Android TV APKs (.cs3 + VLC)
+  # ───────────────────────────────────────────────────────────────────────────
+  flutter_android:
+    name: Native Flutter APKs (Low-End TV · 4K TV · Universal)
+    needs: [meta, create_release]
+    if: ${{ github.event_name == 'push' || github.event.inputs.build_flutter_native == 'true' }}
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: airlume-meta
+      - name: Clone Flutter Native Source
+        run: |
+          REPO="${{ github.event.inputs.flutter_upstream_repo || 'https://github.com/akashdh11/skystream.git' }}"
+          git clone --depth 1 "$REPO" flutter-app
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+      - name: Apply Airlume Branding & Repo Manifest
+        run: |
+          cd flutter-app
+          mkdir -p assets assets/plugins
+          cp ../airlume-meta/native/airlume_repos.json assets/airlume_repos.json || true
+          cp ../airlume-meta/public/logo.png assets/logo.png || true
+          # Rebrand Android app label & applicationId safely
+          if [ -f android/app/src/main/AndroidManifest.xml ]; then
+            sed -i 's/android:label="[^"]*"/android:label="Airlume"/g' android/app/src/main/AndroidManifest.xml
+          fi
+          flutter pub get
+          flutter gen-l10n || true
+          dart run build_runner build --delete-conflicting-outputs || true
+          rm -f packages/flutter_torrent_server/assets/torrserver/TorrServer-*
+      - name: Decode Release Keystore (Optional)
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        run: |
+          cd flutter-app
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/release.jks
+          echo "storePassword=$ANDROID_STORE_PASSWORD" > android/key.properties
+          echo "keyPassword=$ANDROID_KEY_PASSWORD" >> android/key.properties
+          echo "keyAlias=$ANDROID_KEY_ALIAS" >> android/key.properties
+          echo "storeFile=release.jks" >> android/key.properties
+      - name: Build Split ABIs (Low-End armeabi-v7a · High-End 4K arm64-v8a · x86_64) & Universal APK
+        run: |
+          cd flutter-app
+          VER="${{ needs.meta.outputs.version }}"
+          flutter build apk --release --split-per-abi
+          flutter build apk --release
+          OUT="build/app/outputs/flutter-apk"
+          [ -f "$OUT/app-armeabi-v7a-release.apk" ] && cp "$OUT/app-armeabi-v7a-release.apk" "../airlume-tv-lowend-armeabi-v7a-${VER}.apk"
+          [ -f "$OUT/app-arm64-v8a-release.apk" ] && cp "$OUT/app-arm64-v8a-release.apk" "../airlume-tv-4k-arm64-v8a-${VER}.apk"
+          [ -f "$OUT/app-x86_64-release.apk" ] && cp "$OUT/app-x86_64-release.apk" "../airlume-android-x86_64-${VER}.apk"
+          [ -f "$OUT/app-release.apk" ] && cp "$OUT/app-release.apk" "../airlume-android-universal-${VER}.apk"
+      - uses: ncipollo/release-action@v1
+        with:
+          tag: ${{ needs.meta.outputs.version }}
+          allowUpdates: true
+          replacesArtifacts: true
+          omitBodyDuringUpdate: true
+          omitNameDuringUpdate: true
+          artifacts: "airlume-*.apk"
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # OPTION A: Native Flutter iOS Unsigned IPA (AltStore / SideStore / TrollStore)
+  # ───────────────────────────────────────────────────────────────────────────
+  flutter_ios_unsigned:
+    name: Native Flutter iOS IPA (Unsigned)
+    needs: [meta, create_release]
+    if: ${{ github.event_name == 'push' || github.event.inputs.build_flutter_native == 'true' }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: airlume-meta
+      - name: Clone Flutter Native Source
+        run: |
+          REPO="${{ github.event.inputs.flutter_upstream_repo || 'https://github.com/akashdh11/skystream.git' }}"
+          git clone --depth 1 "$REPO" flutter-app
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - name: Apply Airlume Branding & Strip Unused Desktop Binaries
+        run: |
+          cd flutter-app
+          mkdir -p assets assets/plugins
+          cp ../airlume-meta/native/airlume_repos.json assets/airlume_repos.json || true
+          if [ -f ios/Runner/Info.plist ]; then
+            /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Airlume" ios/Runner/Info.plist || true
+          fi
+          flutter pub get
+          flutter gen-l10n || true
+          dart run build_runner build --delete-conflicting-outputs || true
+          rm -f packages/flutter_torrent_server/assets/torrserver/TorrServer-*
+      - name: Build Unsigned IPA (--no-codesign)
+        run: |
+          cd flutter-app
+          flutter build ios --release --no-codesign
+          mkdir -p Payload
+          mv build/ios/iphoneos/Runner.app Payload/
+          zip -r "../airlume-ios-unsigned-${{ needs.meta.outputs.version }}.ipa" Payload
+      - uses: ncipollo/release-action@v1
+        with:
+          tag: ${{ needs.meta.outputs.version }}
+          allowUpdates: true
+          replacesArtifacts: true
+          omitBodyDuringUpdate: true
+          omitNameDuringUpdate: true
+          artifacts: "airlume-ios-unsigned-${{ needs.meta.outputs.version }}.ipa"
+          token: ${{ secrets.GITHUB_TOKEN }}

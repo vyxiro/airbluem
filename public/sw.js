@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cinehole-shell-v5';
+const CACHE_NAME = 'airlume-shell-v6';
 const PRECACHE = ['/', '/logo.png', '/favicon.png', '/manifest.webmanifest', '/wasm/cinehole_core.wasm'];
 
 self.addEventListener('install', (event) => {

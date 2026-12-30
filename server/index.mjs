@@ -12,6 +12,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
   ROOT_DIR,
+  CLOUDSTREAM_REPOS,
+  ARCHIVED_REPO_REDIRECTS,
   loadState,
   updateState,
   deletePluginScript,
@@ -22,6 +24,7 @@ import {
   updateUserProfile,
   parseCookieHeader,
 } from './storage.mjs';
+import { applyDohSettings, getDohStatus, resolveHostViaDoh } from './dohResolver.mjs';
 import {
   handleMediaProxy,
   handleSubtitleVtt,
@@ -49,6 +52,7 @@ import {
   warmOnBoot,
 } from './godSpeedEngine.mjs';
 import {
+  cleanupOrphanedVlcCache,
   closeVlcSession,
   handleVlcAssetRequest,
   inspectMediaStream,
@@ -133,18 +137,93 @@ app.post('/api/verify-human', (req, res) => {
 });
 
 app.get('/api/health', (_, res) => {
-  res.json({ ok: true, app: 'CineHole', version: '1.0.0' });
+  res.json({
+    ok: true,
+    app: 'Airlume',
+    version: '2.0.0',
+    doh: getDohStatus().status,
+    cloudstreamReposCount: CLOUDSTREAM_REPOS.length,
+  });
+});
+
+// Lightweight in-memory rate limiter for heavy/sensitive endpoints
+const rateBuckets = new Map();
+function rateLimit(maxPerMin) {
+  return (req, res, next) => {
+    const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'anon').split(',')[0].trim();
+    const key = `${req.path}|${ip}`;
+    const now = Date.now();
+    let b = rateBuckets.get(key);
+    if (!b || now - b.start > 60_000) {
+      b = { start: now, count: 0 };
+      if (rateBuckets.size > 2000) rateBuckets.clear();
+      rateBuckets.set(key, b);
+    }
+    b.count += 1;
+    if (b.count > maxPerMin) {
+      res.status(429).json({ error: 'Too many requests, please wait a moment' });
+      return;
+    }
+    next();
+  };
+}
+
+function isLocalAdminRequest(req) {
+  if (process.env.ALLOW_GLOBAL_MUTATIONS === '1') return true;
+  if (process.env.RENDER) return false;
+  const host = String(req.headers.host || '').toLowerCase();
+  const remote = String(req.socket?.remoteAddress || '');
+  return (
+    (host.startsWith('localhost') || host.startsWith('127.0.0.1')) &&
+    (remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1')
+  );
+}
+
+app.get('/api/cloudstream/repos', (_, res) => {
+  res.json({
+    repos: CLOUDSTREAM_REPOS,
+    archivedRedirects: ARCHIVED_REPO_REDIRECTS,
+    note: 'CloudStream (.cs3) plugins are Android/Kotlin DEX bytecode and execute natively in the Airlume Android / Android TV APK via cs3_engine. On Web/iOS, Airlume uses SkyStream JS, Nuvio JS, and Stremio addons.',
+  });
+});
+
+app.get('/api/doh/status', (_, res) => {
+  res.json(getDohStatus());
+});
+
+app.post('/api/doh/test', rateLimit(20), async (req, res) => {
+  const host = String(req.body?.hostname || 'raw.githubusercontent.com').trim();
+  const t0 = Date.now();
+  const ip = await resolveHostViaDoh(host);
+  res.json({ ok: Boolean(ip), hostname: host, ip, latencyMs: Date.now() - t0, ...getDohStatus() });
 });
 
 function buildClientStatePayload(globalState, profile, req) {
+  const mergedSettings = { ...(globalState.settings || {}), ...(profile.settings || {}) };
+  // Never expose server-configured API keys or passwords to browsers
+  const hasTmdbKey = Boolean(mergedSettings.tmdbApiKey || process.env.TMDB_API_KEY);
+  const hasOpenSubtitlesKey = Boolean(mergedSettings.openSubtitlesApiKey);
+  const hasSubdlKey = Boolean(mergedSettings.subdlApiKey);
+  const safeSettings = {
+    ...mergedSettings,
+    tmdbApiKey: '',
+    openSubtitlesApiKey: '',
+    openSubtitlesPassword: '',
+    subdlApiKey: '',
+    hasTmdbKey,
+    hasOpenSubtitlesKey,
+    hasSubdlKey,
+  };
   return {
-    ...globalState,
     humanVerified: hasValidHumanCookie(req),
     addons: (globalState.addons || []).map((a) => ({
       id: a.id,
       name: a.name,
+      version: a.version || '1.0.0',
+      description: a.description,
       manifestUrl: a.manifestUrl,
       types: a.types,
+      resources: a.resources,
       catalogs: a.catalogs,
       enabled: a.enabled,
     })),
@@ -161,10 +240,12 @@ function buildClientStatePayload(globalState, profile, req) {
       builtIn: e.builtIn,
     })),
     repositories: [],
+    nuvioRepos: (globalState.nuvioRepos || []).map((r) => ({ name: r.name, url: r.url })),
     nuvioPlugins: [],
+    cloudstreamRepos: CLOUDSTREAM_REPOS,
     bookmarks: profile.bookmarks,
     history: profile.history,
-    settings: { ...globalState.settings, ...(profile.settings || {}) },
+    settings: safeSettings,
   };
 }
 
@@ -191,10 +272,16 @@ app.put('/api/state', async (req, res) => {
       if (patch.settings && typeof patch.settings === 'object') {
         const PERSONAL_KEYS = [
           'theme',
+          'defaultHomeScreen',
+          'titlePosition',
           'activeExtensionId',
           'watchHistoryEnabled',
           'preferredSubtitleLang',
           'preferredAudioLang',
+          'qualityProfile',
+          'dohEnabled',
+          'dohProvider',
+          'dohCustomUrl',
           'subtitleFontSize',
           'subtitleColor',
           'subtitleBgOpacity',
@@ -204,6 +291,14 @@ app.put('/api/state', async (req, res) => {
         cur.settings = cur.settings || {};
         for (const k of PERSONAL_KEYS) {
           if (patch.settings[k] !== undefined) cur.settings[k] = patch.settings[k];
+        }
+        // Only apply DoH globally when caller is local/admin
+        if (isLocalAdminRequest(req) && (patch.settings.dohEnabled !== undefined || patch.settings.dohProvider !== undefined || patch.settings.dohCustomUrl !== undefined)) {
+          applyDohSettings({
+            enabled: cur.settings.dohEnabled,
+            provider: cur.settings.dohProvider,
+            customUrl: cur.settings.dohCustomUrl,
+          });
         }
       }
       return cur;
@@ -217,7 +312,7 @@ app.put('/api/state', async (req, res) => {
       Array.isArray(patch.nuvioRepos) ||
       Array.isArray(patch.nuvioPlugins);
 
-    if (hasGlobalPatch) {
+    if (hasGlobalPatch && isLocalAdminRequest(req)) {
       globalState = await updateState((cur) => {
         if (Array.isArray(patch.addons)) cur.addons = patch.addons;
         if (Array.isArray(patch.extensions)) cur.extensions = patch.extensions;
@@ -617,10 +712,35 @@ app.post('/api/addons/sync-community', async (_, res) => {
   }
 });
 
-app.post('/api/extensions/resolve-repo', async (req, res) => {
+app.post('/api/extensions/resolve-repo', rateLimit(15), async (req, res) => {
+  const rawUrl = String(req.body?.url || '').trim();
+  const archived = ARCHIVED_REPO_REDIRECTS.find((a) => a.match.test(rawUrl));
+  if (archived) {
+    res.status(410).json({
+      error: archived.reason,
+      archived: true,
+      replacements: CLOUDSTREAM_REPOS.filter((r) => archived.replacements.includes(r.id)),
+    });
+    return;
+  }
+  const csRepo = CLOUDSTREAM_REPOS.find(
+    (r) => r.shortcode === rawUrl.toLowerCase() || r.altShortcode === rawUrl || r.url === rawUrl,
+  );
+  if (csRepo) {
+    res.status(422).json({
+      error: `${csRepo.name} uses CloudStream (.cs3) Android/Kotlin bytecode. Open it inside the Airlume Android / Android TV APK (cs3_engine).`,
+      runtime: 'cs3-native',
+      repo: csRepo,
+    });
+    return;
+  }
+  if (!isLocalAdminRequest(req)) {
+    res.status(403).json({ error: 'Repository installation is restricted to host/admin' });
+    return;
+  }
   try {
     const autoInstall = req.body?.autoInstall !== false;
-    const repo = await resolveRepoUrl(req.body?.url);
+    const repo = await resolveRepoUrl(rawUrl);
 
     let installed = [];
     let failed = [];
@@ -662,7 +782,11 @@ app.post('/api/extensions/resolve-repo', async (req, res) => {
   }
 });
 
-app.post('/api/extensions/install', async (req, res) => {
+app.post('/api/extensions/install', rateLimit(10), async (req, res) => {
+  if (!isLocalAdminRequest(req)) {
+    res.status(403).json({ error: 'Installing custom extensions is restricted to host/admin' });
+    return;
+  }
   try {
     const plugin = req.body?.plugin;
     const inlineCode = req.body?.code;
@@ -685,6 +809,10 @@ app.post('/api/extensions/install', async (req, res) => {
 });
 
 app.delete('/api/extensions/:packageName', async (req, res) => {
+  if (!isLocalAdminRequest(req)) {
+    res.status(403).json({ error: 'Uninstalling extensions is restricted to host/admin' });
+    return;
+  }
   const pkg = req.params.packageName;
   if (pkg === 'dev.cinehole.showcase') {
     res.status(400).json({ error: 'Built-in showcase plugin can be disabled, not deleted.' });
@@ -757,7 +885,7 @@ app.get('/api/streams/live', requireHumanOnPublicCloud, async (req, res) => {
   req.on('close', () => ac.abort());
 
   try {
-    const { title = '', imdbId = '', tmdbId = '', type = 'movie', season, episode, description = '' } = req.query;
+    const { title = '', imdbId = '', tmdbId = '', type = 'movie', season, episode, description = '', qualityProfile = 'auto' } = req.query;
     await runFastStreamsEngine(
       {
         title: String(title),
@@ -767,6 +895,7 @@ app.get('/api/streams/live', requireHumanOnPublicCloud, async (req, res) => {
         season: season ? Number(season) : undefined,
         episode: episode ? Number(episode) : undefined,
         description: String(description),
+        qualityProfile: String(qualityProfile || 'auto'),
       },
       (ev) => writeSse(res, ev.type, ev),
       ac.signal,
@@ -858,9 +987,9 @@ app.post('/api/vlc/inspect', async (req, res) => {
   }
 });
 
-app.post('/api/vlc/remux', async (req, res) => {
+app.post('/api/vlc/remux', rateLimit(20), async (req, res) => {
   try {
-    const { url, headers, startSec = 0, forceTranscode = false, audioIndex = 0 } = req.body || {};
+    const { url, headers, startSec = 0, forceTranscode = false, audioIndex = 0, qualityProfile = 'auto' } = req.body || {};
     if (!url) {
       res.status(400).json({ error: 'Missing stream url' });
       return;
@@ -871,6 +1000,7 @@ app.post('/api/vlc/remux', async (req, res) => {
       startSec: Number(startSec || 0),
       forceTranscode: Boolean(forceTranscode),
       audioIndex: Number(audioIndex || 0),
+      qualityProfile: String(qualityProfile || 'auto'),
     });
     res.json({ ok: true, ...session });
   } catch (err) {
@@ -1175,11 +1305,21 @@ try {
 }
 
 const PORT = Number(process.env.PORT || 4747);
-ensureAllLibrariesBootstrapped()
+cleanupOrphanedVlcCache()
+  .then(() => ensureAllLibrariesBootstrapped())
+  .then((s) => {
+    if (s?.settings) {
+      applyDohSettings({
+        enabled: s.settings.dohEnabled,
+        provider: s.settings.dohProvider,
+        customUrl: s.settings.dohCustomUrl,
+      });
+    }
+  })
   .catch(() => {})
   .finally(() => {
     app.listen(PORT, () => {
-      console.log(`CineHole API & Proxy server running at http://localhost:${PORT} (http://127.0.0.1:${PORT})`);
+      console.log(`Airlume API & Proxy server running at http://localhost:${PORT} (http://127.0.0.1:${PORT})`);
       void warmOnBoot();
     });
   });

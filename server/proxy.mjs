@@ -1,6 +1,7 @@
 import net from 'node:net';
 import os from 'node:os';
 import { Agent, fetch as undiciFetch } from 'undici';
+import { airlumeDnsLookup } from './dohResolver.mjs';
 
 const DEFAULT_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -11,8 +12,31 @@ export const proxyHttpAgent = new Agent({
   pipelining: 1,
   keepAliveTimeout: 30_000,
   keepAliveMaxTimeout: 60_000,
-  connect: { timeout: 5000 },
+  connect: { timeout: 5000, lookup: airlumeDnsLookup },
 });
+
+async function fetchWithSafeRedirects(targetUrl, opts = {}, maxHops = 5) {
+  let current = targetUrl;
+  for (let hop = 0; hop <= maxHops; hop++) {
+    if (!isAllowedPublicUrl(current)) {
+      throw new Error('Blocked redirect target URL');
+    }
+    const res = await undiciFetch(current, {
+      ...opts,
+      dispatcher: opts.dispatcher || proxyHttpAgent,
+      redirect: 'manual',
+    });
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers.get('location');
+      if (!loc) return res;
+      await res.body?.cancel?.().catch(() => {});
+      current = new URL(loc, current).toString();
+      continue;
+    }
+    return res;
+  }
+  throw new Error('Too many redirects');
+}
 
 const inlinePlaylists = new Map();
 const MAX_PLAYLISTS = 60;
@@ -285,11 +309,10 @@ async function prefetchUrlToRam(absUrl, hParam = '', rangeHeader = null) {
   const p = (async () => {
     try {
       const customHeaders = decodeBase64UrlJson(hParam) || {};
-      const res = await undiciFetch(absUrl, {
+      const res = await fetchWithSafeRedirects(absUrl, {
         dispatcher: proxyHttpAgent,
         method: 'GET',
         headers: buildUpstreamHeaders(customHeaders, rangeHeader),
-        redirect: 'follow',
         signal: AbortSignal.timeout(5500),
       });
       if (!res.ok) return null;
@@ -486,11 +509,10 @@ export async function handleMediaProxy(req, res) {
   req.on('close', () => controller.abort());
 
   try {
-    const upstream = await undiciFetch(targetUrl, {
+    const upstream = await fetchWithSafeRedirects(targetUrl, {
       dispatcher: proxyHttpAgent,
       method: 'GET',
       headers,
-      redirect: 'follow',
       signal: controller.signal,
     });
 
@@ -595,7 +617,7 @@ export async function handleSubtitleVtt(req, res) {
   const hParam = typeof req.query.h === 'string' ? req.query.h : '';
   const customHeaders = decodeBase64UrlJson(hParam) || {};
   try {
-    const upstream = await undiciFetch(targetUrl, {
+    const upstream = await fetchWithSafeRedirects(targetUrl, {
       dispatcher: proxyHttpAgent,
       headers: buildUpstreamHeaders(customHeaders),
       signal: AbortSignal.timeout(8000),

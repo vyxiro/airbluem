@@ -177,7 +177,9 @@ export function PlayerPage() {
   const switchResumeSecRef = useRef<number | null>(null);
 
   const [activeStream, setActiveStream] = useState<StreamSource | null>(effectiveState?.stream || null);
+  const [episodeStreams, setEpisodeStreams] = useState<StreamSource[] | null>(null);
   const [activeEpisode, setActiveEpisode] = useState<Episode | undefined>(effectiveState?.episode);
+  const qualityProfile = state?.settings.qualityProfile || 'auto';
   const [engineMode, setEngineMode] = useState<EngineMode>('direct');
   const [buffering, setBuffering] = useState(true);
   const [playing, setPlaying] = useState(false);
@@ -230,9 +232,9 @@ export function PlayerPage() {
 
   const item = effectiveState?.item;
   const allStreams = useMemo(() => {
-    const raw = effectiveState?.allStreams || (activeStream ? [activeStream] : []);
+    const raw = episodeStreams || effectiveState?.allStreams || (activeStream ? [activeStream] : []);
     return raw.map((s) => enrichStreamLanguages(s, item?.title));
-  }, [effectiveState?.allStreams, activeStream, item?.title]);
+  }, [episodeStreams, effectiveState?.allStreams, activeStream, item?.title]);
 
   const activeStreamEnriched = useMemo(
     () => (activeStream ? enrichStreamLanguages(activeStream, item?.title) : null),
@@ -647,13 +649,16 @@ export function PlayerPage() {
 
       setEngineMode(isRemux ? 'remux' : 'hls');
       setHlsAudioTracks([]);
+      const isTvHq = qualityProfile === 'tv_hq';
+      const isLowEnd = qualityProfile === 'data_saver';
       const hls = new Hls({
         enableWorker: true,
         lowLatencyMode: false,
-        maxBufferLength: 60,
-        maxMaxBufferLength: 150,
-        backBufferLength: 35,
-        abrEwmaDefaultEstimate: 10_000_000,
+        maxBufferLength: isLowEnd ? 20 : isTvHq ? 90 : 60,
+        maxMaxBufferLength: isLowEnd ? 40 : isTvHq ? 180 : 150,
+        backBufferLength: isLowEnd ? 15 : 35,
+        abrEwmaDefaultEstimate: isTvHq ? 25_000_000 : isLowEnd ? 2_000_000 : 10_000_000,
+        startLevel: isTvHq ? -1 : undefined,
         fragLoadingMaxRetry: 5,
         fragLoadingRetryDelay: 220,
         manifestLoadingTimeOut: 8500,
@@ -693,6 +698,20 @@ export function PlayerPage() {
           label: lvl.height ? `${lvl.height}p` : `${Math.round(lvl.bitrate / 1000)} kbps`,
         }));
         setHlsLevels(levels);
+        if (qualityProfile === 'tv_hq' && hls.levels.length > 0) {
+          // Prefer highest resolution >= 1080p for TV High Quality mode
+          let bestIdx = hls.levels.length - 1;
+          for (let i = 0; i < hls.levels.length; i++) {
+            if ((hls.levels[i].height || 0) >= (hls.levels[bestIdx].height || 0)) bestIdx = i;
+          }
+          hls.nextLevel = bestIdx;
+          hls.currentLevel = bestIdx;
+          setActiveLevel(bestIdx);
+        } else if (qualityProfile === 'data_saver' && hls.levels.length > 0) {
+          // Cap resolution <= 720p on low-end 1GB RAM TVs to prevent frame drops & OOM
+          const capIdx = hls.levels.reduce((best, lvl, i) => ((lvl.height || 0) <= 720 && (lvl.height || 0) >= (hls.levels[best]?.height || 0) ? i : best), 0);
+          hls.autoLevelCapping = capIdx;
+        }
         if (levels[0] && !codecSummary.res) {
           setCodecSummary((prev) => ({ ...prev, res: levels[levels.length - 1]?.label }));
         }
@@ -728,6 +747,7 @@ export function PlayerPage() {
             startSec: remuxTrigger.startSec,
             forceTranscode: remuxTrigger.forceTranscode,
             audioIndex: activeAudioIndex,
+            qualityProfile,
           });
           if (cancelled) {
             void vlcApi.closeSession(res.sessionId);
@@ -1296,6 +1316,47 @@ export function PlayerPage() {
   const rawVideo = videoRef.current as (HTMLVideoElement & { getVideoPlaybackQuality?: () => { droppedVideoFrames: number } }) | null;
   const droppedFrames = rawVideo?.getVideoPlaybackQuality?.()?.droppedVideoFrames ?? 0;
 
+  const switchEpisodeInPlayer = (ep: Episode) => {
+    remuxOffsetRef.current = 0;
+    setRemuxTrigger(null);
+    setActiveEpisode(ep);
+    setDrawer('none');
+    if (ep.streams?.[0]) {
+      setEpisodeStreams(ep.streams);
+      setActiveStream(ep.streams[0]);
+      showOsd(`S${ep.season}·E${ep.episode}`);
+      return;
+    }
+    if (!item) return;
+    showOsd(`Loading S${ep.season}·E${ep.episode}...`);
+    void godSpeedApi
+      .fastStreams({
+        title: item.title,
+        imdbId: item.imdbId,
+        tmdbId: item.tmdbId,
+        type: item.type,
+        season: ep.season,
+        episode: ep.episode,
+        qualityProfile,
+      })
+      .then((res) => {
+        if (res.streams?.length) {
+          failedUrlsRef.current.clear();
+          setEpisodeStreams(res.streams);
+          setActiveStream(res.streams[0]);
+        } else {
+          notify('No Streams Found', `Could not find streams for S${ep.season}·E${ep.episode}`, 'error');
+        }
+      })
+      .catch(() => {
+        notify('Episode Load Failed', `Try opening S${ep.season}·E${ep.episode} from Details`, 'error');
+      });
+  };
+
+  const subFontSize = state?.settings.subtitleFontSize || 20;
+  const subColor = state?.settings.subtitleColor || '#FFFFFF';
+  const subBgOpacity = state?.settings.subtitleBgOpacity ?? 0.65;
+
   return (
     <div
       ref={containerRef}
@@ -1319,12 +1380,27 @@ export function PlayerPage() {
         applyVolumeGain(volumeGain + (e.deltaY < 0 ? 0.1 : -0.1));
       }}
     >
+      <style>{`
+        .player-video::cue {
+          font-size: ${subFontSize}px;
+          color: ${subColor};
+          background-color: rgba(0, 0, 0, ${subBgOpacity});
+          font-family: 'Outfit', sans-serif;
+        }
+      `}</style>
       <video
         ref={videoRef}
         className={`player-video fit-${aspectMode}`}
         crossOrigin="anonymous"
         preload="auto"
         playsInline
+        onEnded={() => {
+          if (state?.settings.autoPlayNext !== false && item?.episodes && activeEpisode) {
+            const idx = item.episodes.findIndex((e) => e.url === activeEpisode.url);
+            const nextEp = idx >= 0 ? item.episodes[idx + 1] : null;
+            if (nextEp) switchEpisodeInPlayer(nextEp);
+          }
+        }}
         onPlay={() => {
           clearStallTimer();
           setBuffering(false);
@@ -1566,6 +1642,20 @@ export function PlayerPage() {
           <div className="player-top-actions no-scrollbar">
             <button
               type="button"
+              className={`pill-btn ${qualityProfile === 'tv_hq' ? 'primary' : 'ghost'}`}
+              title="Cycle Playback Quality Profile (TV 1080p+ / Auto / Low-End TV)"
+              onClick={() => {
+                const order = ['tv_hq', 'auto', 'data_saver'] as const;
+                const next = order[(order.indexOf(qualityProfile) + 1) % order.length];
+                void updateSettings({ qualityProfile: next });
+                const label = next === 'tv_hq' ? 'TV 1080p/4K' : next === 'data_saver' ? 'Low-End TV (720p)' : 'Auto';
+                showOsd(`Profile: ${label}`);
+              }}
+            >
+              <span>{qualityProfile === 'tv_hq' ? 'TV HD' : qualityProfile === 'data_saver' ? 'Lite TV' : 'Auto'}</span>
+            </button>
+            <button
+              type="button"
               className="pill-btn ghost"
               title="Lock Screen Controls"
               onClick={() => {
@@ -1577,18 +1667,6 @@ export function PlayerPage() {
               }}
             >
               <Lock size={14} /> <span className="player-btn-label">Lock</span>
-            </button>
-            <button
-              type="button"
-              className={isPiP ? 'pill-btn primary' : 'pill-btn ghost'}
-              title="Picture in Picture (P)"
-              onClick={() => void togglePiP()}
-            >
-              <PictureInPicture2 size={14} /> <span>PiP</span>
-            </button>
-            <button type="button" className="pill-btn ghost" onClick={() => setDrawer('audio')} title="Select Audio Language">
-              <Languages size={15} />{' '}
-              <span>{activeAudioDisplay}</span>
             </button>
             {item.episodes && item.episodes.length > 0 && (
               <button type="button" className="pill-btn ghost" onClick={() => setDrawer('episodes')}>
@@ -2083,13 +2161,7 @@ export function PlayerPage() {
                     className={`pill-btn${ep.url === activeEpisode?.url ? ' primary' : ''}`}
                     style={{ borderRadius: 12, justifyContent: 'space-between' }}
                     onClick={() => {
-                      remuxOffsetRef.current = 0;
-                      setRemuxTrigger(null);
-                      setActiveEpisode(ep);
-                      if (ep.streams?.[0]) {
-                        setActiveStream(ep.streams[0]);
-                      }
-                      setDrawer('none');
+                      switchEpisodeInPlayer(ep);
                     }}
                   >
                     <span>

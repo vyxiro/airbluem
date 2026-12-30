@@ -92,10 +92,17 @@
   box-sizing: border-box;
 }
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
+.tv-focusable:focus-visible,
+.rail-item:focus-visible,
+.media-card:focus-visible,
+.pill-btn:focus-visible,
+.icon-circle:focus-visible,
+.source-card:focus-visible,
+.cw-card:focus-visible,
+.bottom-nav-btn:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+  transform: scale(1.03);
 }
 
 html,

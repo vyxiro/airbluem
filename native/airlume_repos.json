@@ -1,0 +1,115 @@
+{
+  "brand": "Airlume",
+  "version": "2.0.0",
+  "appId": "app.airlume.client",
+  "defaultDoh": {
+    "enabled": true,
+    "provider": "cloudflare",
+    "endpoint": "https://cloudflare-dns.com/dns-query"
+  },
+  "cloudstreamRepositories": [
+    {
+      "id": "phisherrepo",
+      "name": "Phisher Repo",
+      "shortcode": "phisherrepo",
+      "altShortcode": "864",
+      "url": "https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/refs/heads/builds/repo.json",
+      "languages": ["Malayalam", "Tamil", "Telugu", "Hindi", "English"],
+      "notes": "Primary active replacement for archived LikDev / bwyw0Mcv (89+ plugins)"
+    },
+    {
+      "id": "cncverse",
+      "name": "CNC Verse",
+      "shortcode": "cncverse",
+      "url": "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/refs/heads/builds/CNC.json",
+      "languages": ["Malayalam", "Tamil", "Telugu", "Hindi"],
+      "notes": "Strong South Indian repo with Einthusan, Tamilian, Moviezwap & SunGo"
+    },
+    {
+      "id": "megarepo",
+      "name": "CloudStream MegaRepo",
+      "shortcode": "megarepo",
+      "url": "https://raw.githubusercontent.com/self-similarity/MegaRepo/builds/repo.json",
+      "languages": ["Multi"],
+      "notes": "All-in-one community CloudStream meta repository"
+    },
+    {
+      "id": "raghav766",
+      "name": "Raghav Repo",
+      "shortcode": "raghav766",
+      "url": "https://raw.githubusercontent.com/KSHITIJ8473/raghav/builds/repo.json",
+      "languages": ["Malayalam", "Hindi", "Tamil", "English"],
+      "notes": "Indian regional, Bollywood, Hollywood & anime providers"
+    }
+  ],
+  "skystreamRepositories": [
+    {
+      "name": "Sky-Universe (MegaRepo)",
+      "shortcode": "universe",
+      "url": "https://raw.githubusercontent.com/akashdh11/sky-universe/main/mega_repo.json",
+      "includes": ["TJ-Plugins", "MiraiExt", "Hindmovie", "Stars"]
+    },
+    {
+      "name": "TJ-Plugins",
+      "shortcode": "tjplugins",
+      "url": "https://raw.githubusercontent.com/Skywave22/TJ-Plugins/main/repo.json"
+    },
+    {
+      "name": "MiraiExt",
+      "url": "https://raw.githubusercontent.com/arranoust/MiraiExt-SkyStream/main/repo.json"
+    },
+    {
+      "name": "Hindmovie (ZORO)",
+      "url": "https://raw.githubusercontent.com/likhithkrishna1103-tech/Hindmovie/main/repo.json"
+    },
+    {
+      "name": "Skystream-BDIX-Plugins",
+      "url": "https://raw.githubusercontent.com/Niloy-Sarker/skystream-bdix-plugins/main/repo.json"
+    }
+  ],
+  "stremioAddons": [
+    {
+      "id": "org.malayalam.cinema.hub",
+      "name": "Malayalam Cinema Hub",
+      "url": "https://tcl65.pythonanywhere.com/manifest.json",
+      "role": "catalog"
+    },
+    {
+      "id": "com.stremio.indianStreamCatalog",
+      "name": "Indian Regional Catalog",
+      "url": "https://indian-regional-catalog.vercel.app/manifest.json",
+      "role": "catalog"
+    },
+    {
+      "id": "in.rdata.indiastreams",
+      "name": "IndiaStreams",
+      "url": "https://indiastreams.rdata.in/manifest.json",
+      "role": "catalog"
+    },
+    {
+      "id": "com.stremio.torrentio.addon",
+      "name": "Torrentio",
+      "url": "https://torrentio.strem.fun/manifest.json",
+      "role": "stream"
+    },
+    {
+      "id": "com.mediafusion.elfhosted",
+      "name": "MediaFusion | ElfHosted",
+      "url": "https://mediafusion.elfhosted.com/manifest.json",
+      "role": "stream"
+    },
+    {
+      "id": "com.comet.elfhosted",
+      "name": "Comet | ElfHosted",
+      "url": "https://comet.elfhosted.com/manifest.json",
+      "role": "stream"
+    }
+  ],
+  "archivedBlocked": [
+    {
+      "shortcode": "bwyw0Mcv",
+      "url": "https://codeberg.org/JakeWasHere7/likdev256-tamil-providers/raw/branch/builds/repo.json",
+      "replacement": "phisherrepo"
+    }
+  ]
+}
