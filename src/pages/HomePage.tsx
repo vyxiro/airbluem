@@ -9,6 +9,7 @@ import { ContinueWatchingCard, MediaCard, MediaRow, TopTenRow } from '../compone
 import { DisclaimerModal } from '../components/DisclaimerModal';
 import { AirBluemWordmark } from '../components/AirBluemLogo';
 import { OttBrandLogo } from '../components/OttLogos';
+import { hapticTap } from '../lib/nativeBridge';
 
 const SC_MANIFEST = 'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/manifest.json';
 
@@ -396,6 +397,7 @@ export function HomePage() {
   }, []);
 
   const selectOtt = async (ottId: string) => {
+    hapticTap('light');
     setActiveOtt(ottId);
     if (ottId === 'all') {
       setOttSections(null);
@@ -429,6 +431,7 @@ export function HomePage() {
   };
 
   const loadLanguageFeed = async (langId: string, persist = true, forceRefresh = false) => {
+    if (persist) hapticTap('light');
     const langObj = HOME_LANGUAGES.find((l) => l.id === langId) || HOME_LANGUAGES[0];
     setActiveLang(langId);
     writeSavedHomeLang(langId);

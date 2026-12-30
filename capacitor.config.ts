@@ -1,4 +1,4 @@
-// Capacitor Hybrid Shell configuration for AirBluem (Option B: Lite APK / Low-End TV / Lite Unsigned IPA)
+// Capacitor Hybrid Shell configuration for AirBluem (Exact-UI Android APK, TV APK & Native-Plugin iOS Unsigned IPA)
 const serverUrl = process.env.AIRBLUEM_SERVER_URL || undefined;
 
 const config = {
@@ -26,6 +26,22 @@ const config = {
     allowsLinkPreview: false,
     preferredContentMode: 'mobile',
     scrollEnabled: true,
+  },
+  plugins: {
+    SplashScreen: {
+      launchShowDuration: 600,
+      launchAutoHide: true,
+      launchFadeOutDuration: 280,
+      backgroundColor: '#050507',
+      showSpinner: false,
+      splashFullScreen: true,
+      splashImmersive: true,
+    },
+    StatusBar: {
+      style: 'DARK',
+      backgroundColor: '#050507',
+      overlaysWebView: true,
+    },
   },
 };
 

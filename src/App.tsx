@@ -6,6 +6,7 @@ import { Sidebar } from './components/Sidebar';
 import { ToastOverlay } from './components/ToastOverlay';
 import { AirBluemLogo, SakuraSplashIntro } from './components/AirBluemLogo';
 import { installTvDpadNavigation } from './lib/tvNav';
+import { initNativeShell } from './lib/nativeBridge';
 import { HomePage } from './pages/HomePage';
 import { SearchPage } from './pages/SearchPage';
 import { ExplorePage } from './pages/ExplorePage';
@@ -116,6 +117,7 @@ function AppRoutes() {
   }, [state]);
 
   useEffect(() => {
+    initNativeShell();
     return installTvDpadNavigation();
   }, []);
 

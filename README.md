@@ -8,7 +8,7 @@
       <img src="https://img.shields.io/badge/Live%20Web%20App-Open%20AirBluem-ff6b9d?style=for-the-badge" alt="Open Live Web App" />
     </a>
     <a href="https://github.com/vyxiro/airbluem/releases/latest">
-      <img src="https://img.shields.io/badge/Release-v3.8.0-4ca8ff?style=for-the-badge" alt="Release v3.8.0" />
+      <img src="https://img.shields.io/badge/Release-v3.9.0-4ca8ff?style=for-the-badge" alt="Release v3.9.0" />
     </a>
     <img src="https://img.shields.io/badge/Android%20%26%20TV-APK-10b981?style=for-the-badge" alt="Android & TV APK" />
     <img src="https://img.shields.io/badge/iOS-Unsigned%20IPA-c084fc?style=for-the-badge" alt="iOS Unsigned IPA" />

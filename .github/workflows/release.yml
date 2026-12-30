@@ -91,7 +91,7 @@ jobs:
         env:
           AIRBLUEM_SERVER_URL: ${{ env.AIRBLUEM_SERVER_URL }}
         run: |
-          npm install --no-save @capacitor/core@${{ env.CAPACITOR_VERSION }} @capacitor/cli@${{ env.CAPACITOR_VERSION }} @capacitor/android@${{ env.CAPACITOR_VERSION }}
+          npm install --no-save @capacitor/core@${{ env.CAPACITOR_VERSION }} @capacitor/cli@${{ env.CAPACITOR_VERSION }} @capacitor/android@${{ env.CAPACITOR_VERSION }} @capacitor/status-bar@7.0.6 @capacitor/splash-screen@7.0.5 @capacitor/haptics@7.0.5 @capacitor/screen-orientation@7.0.4 @capacitor-community/keep-awake@7.1.0
           npx cap add android
           npx cap sync android
           # Only replace bitmap launcher PNGs in density folders — NEVER write .png into mipmap-anydpi-v26!
@@ -174,7 +174,7 @@ jobs:
           cd airbluem-meta
           npm ci
           npm run build
-          npm install --no-save @capacitor/core@${{ env.CAPACITOR_VERSION }} @capacitor/cli@${{ env.CAPACITOR_VERSION }} @capacitor/ios@${{ env.CAPACITOR_VERSION }}
+          npm install --no-save @capacitor/core@${{ env.CAPACITOR_VERSION }} @capacitor/cli@${{ env.CAPACITOR_VERSION }} @capacitor/ios@${{ env.CAPACITOR_VERSION }} @capacitor/status-bar@7.0.6 @capacitor/splash-screen@7.0.5 @capacitor/haptics@7.0.5 @capacitor/screen-orientation@7.0.4 @capacitor-community/keep-awake@7.1.0
           npx cap add ios
           npx cap sync ios
 

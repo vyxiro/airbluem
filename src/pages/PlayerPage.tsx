@@ -37,6 +37,7 @@ import {
   vlcApi,
 } from '../api/client';
 import { useApp } from '../context/AppContext';
+import { hapticTap, setKeepAwake, setPlayerFullscreenChrome } from '../lib/nativeBridge';
 import type { Episode, MediaItem, SkipSegment, StreamSource, SubtitleTrack } from '../types';
 
 interface PlayerRouteState {
@@ -591,18 +592,27 @@ export function PlayerPage() {
     };
   }, [playing, hudVisible, drawer, playerError, isLocked]);
 
-  // Sync fullscreen state & unlock screen orientation cleanly when leaving fullscreen (Android/Desktop)
+  // Keep iPhone/Android/Web screen awake while playing video; allow sleep when paused or leaving /watch!
+  useEffect(() => {
+    void setKeepAwake(playing);
+    return () => {
+      void setKeepAwake(false);
+    };
+  }, [playing]);
+
+  // Ensure native status bar & orientation cleanly restore when leaving /watch
+  useEffect(() => {
+    return () => {
+      void setPlayerFullscreenChrome(false);
+    };
+  }, []);
+
+  // Sync fullscreen state & unlock screen orientation cleanly when leaving fullscreen (Android/iOS/Desktop)
   useEffect(() => {
     const onFsChange = () => {
       const fs = Boolean(document.fullscreenElement);
       setIsFullscreen(fs);
-      if (!fs) {
-        try {
-          (screen.orientation as { unlock?: () => void } | undefined)?.unlock?.();
-        } catch {
-          // ignore orientation unlock failure
-        }
-      }
+      void setPlayerFullscreenChrome(fs);
     };
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
@@ -1280,6 +1290,7 @@ export function PlayerPage() {
   const seekToTime = (targetSec: number) => {
     const v = videoRef.current;
     if (!v) return;
+    hapticTap('light');
     lastSeekAtRef.current = Date.now();
     const maxSec = duration || (Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 10000);
     const clamped = Math.max(0, Math.min(maxSec, targetSec));
@@ -1380,6 +1391,7 @@ export function PlayerPage() {
   const togglePlay = () => {
     const v = videoRef.current;
     if (!v) return;
+    hapticTap('light');
     if (audioCtxRef.current?.state === 'suspended') {
       void audioCtxRef.current.resume().catch(() => {});
     }
@@ -1391,20 +1403,17 @@ export function PlayerPage() {
     const el = containerRef.current;
     const vid = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
     if (!el) return;
+    hapticTap('light');
     if (!document.fullscreenElement) {
       try {
         await el.requestFullscreen();
         setIsFullscreen(true);
-        // Lock to landscape cleanly on Android/mobile Chrome when entering fullscreen!
-        try {
-          await (screen.orientation as { lock?: (o: string) => Promise<void> } | undefined)?.lock?.('landscape');
-        } catch {
-          // ignore on desktop / iOS Safari
-        }
+        await setPlayerFullscreenChrome(true);
       } catch {
         // Fallback for mobile iOS/older WebKit fullscreen video
         try {
           vid?.webkitEnterFullscreen?.();
+          await setPlayerFullscreenChrome(true);
         } catch {
           // ignore
         }
@@ -1412,11 +1421,7 @@ export function PlayerPage() {
     } else {
       await document.exitFullscreen().catch(() => {});
       setIsFullscreen(false);
-      try {
-        (screen.orientation as { unlock?: () => void } | undefined)?.unlock?.();
-      } catch {
-        // ignore
-      }
+      await setPlayerFullscreenChrome(false);
     }
   };
 

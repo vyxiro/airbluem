@@ -10,6 +10,7 @@ import {
 } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { filterAndRankWithWasm } from '../lib/wasmEngine';
+import { hapticTap } from '../lib/nativeBridge';
 import type { MediaItem } from '../types';
 import { MediaRow } from '../components/MediaRow';
 
@@ -265,6 +266,7 @@ export function SearchPage() {
   };
 
   const fastPlayItem = (item: MediaItem) => {
+    hapticTap('medium');
     if (submitted || query.trim()) recordHistory(submitted || query);
     persistLastSearch({ query: submitted || query, submitted: submitted || query, typeFilter, sections });
     godSpeedApi.prewarm({

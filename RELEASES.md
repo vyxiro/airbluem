@@ -1,4 +1,4 @@
-# AirBluem v3.8.0 — Seek-Reset Fix, True Best-Clarity Start, GitHub Header Link & Zero Clutter
+# AirBluem v3.9.0 — Native-Plugin Exact-UI iOS IPA & Android/TV APK
 
 **🌐 Live Web App:** **[https://cinehole.onrender.com/home](https://cinehole.onrender.com/home)**
 
@@ -10,18 +10,27 @@
 
 | Device | File |
 | --- | --- |
-| **Android Phone, Tablet & Low-End TV (Exact AirBluem UI)** | `airbluem-lite-tv-universal-v3.8.0.apk` |
-| **iPhone & iPad Unsigned IPA (Exact AirBluem UI)** | `airbluem-exact-ui-ios-unsigned-v3.8.0.ipa` *(AltStore / SideStore / TrollStore / Sideloadly)* |
+| **Android Phone, Tablet & Low-End TV (Exact AirBluem UI + Native Plugins)** | `airbluem-lite-tv-universal-v3.9.0.apk` |
+| **iPhone & iPad Unsigned IPA (Exact AirBluem UI + Native Plugins)** | `airbluem-exact-ui-ios-unsigned-v3.9.0.ipa` *(AltStore / SideStore / TrollStore / Sideloadly)* |
 
 ### Native Flutter Option A (`.cs3` CloudStream + `libVLC` 4K HDR + DoH)
 
 | Device | File |
 | --- | --- |
-| **High-End 4K HDR Android TV / Shield / Google TV** | `airbluem-tv-4k-arm64-v8a-v3.8.0.apk` |
-| **Budget / Older 32-bit Android TV (1–2 GB RAM)** | `airbluem-tv-lowend-armeabi-v7a-v3.8.0.apk` |
-| **Android Phone / Tablet (Universal)** | `airbluem-android-universal-v3.8.0.apk` |
-| **Android x86_64 Emulator / TV** | `airbluem-android-x86_64-v3.8.0.apk` |
-| **iPhone / iPad Unsigned IPA (Native `.cs3` + `libVLC`)** | `airbluem-ios-unsigned-v3.8.0.ipa` *(AltStore / SideStore / TrollStore)* |
+| **High-End 4K HDR Android TV / Shield / Google TV** | `airbluem-tv-4k-arm64-v8a-v3.9.0.apk` |
+| **Budget / Older 32-bit Android TV (1–2 GB RAM)** | `airbluem-tv-lowend-armeabi-v7a-v3.9.0.apk` |
+| **Android Phone / Tablet (Universal)** | `airbluem-android-universal-v3.9.0.apk` |
+| **Android x86_64 Emulator / TV** | `airbluem-android-x86_64-v3.9.0.apk` |
+| **iPhone / iPad Unsigned IPA (Native `.cs3` + `libVLC`)** | `airbluem-ios-unsigned-v3.9.0.ipa` *(AltStore / SideStore / TrollStore)* |
+
+## What's New in v3.9.0
+
+- **Native iOS & Android Capacitor 7 Plugins** wired into the Exact-UI IPA & APK via zero-bloat [`src/lib/nativeBridge.ts`](src/lib/nativeBridge.ts):
+  - **Native Splash Screen** (`@capacitor/splash-screen@7.0.5`) — seamless `#050507` obsidian launch screen with smooth fade-out.
+  - **Native Status Bar** (`@capacitor/status-bar@7.0.6`) — edge-to-edge dark obsidian bar, automatically hidden in fullscreen video.
+  - **Native Keep Screen Awake** (`@capacitor-community/keep-awake@7.1.0`) — screen never dims/sleeps while watching video (with Web Wake Lock fallback).
+  - **Native Screen Orientation Lock** (`@capacitor/screen-orientation@7.0.4`) — locks landscape in fullscreen playback and unlocks cleanly on exit.
+  - **Native Haptics** (`@capacitor/haptics@7.0.5`) — crisp tactile feedback on Play, ±10s seek, OTT logo tap, Language switch & Fast Play.
 
 ## What's New in v3.8.0
 
