@@ -565,7 +565,7 @@ export function HomePage() {
         <ChevronDown size={13} />
       </button>
       <a
-        href="https://github.com/vyxiro/cinehole"
+        href="https://github.com/vyxiro/airbluem"
         target="_blank"
         rel="noopener noreferrer"
         className="glass-circle tv-focusable"
