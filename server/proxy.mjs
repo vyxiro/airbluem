@@ -8,11 +8,11 @@ const DEFAULT_USER_AGENT =
 const LOW_MEM = Boolean(process.env.RENDER || process.env.LOW_MEM === '1' || os.totalmem() < 1536 * 1024 * 1024);
 
 export const proxyHttpAgent = new Agent({
-  connections: LOW_MEM ? 24 : 64,
+  connections: LOW_MEM ? 28 : 72,
   pipelining: 1,
   keepAliveTimeout: 30_000,
   keepAliveMaxTimeout: 60_000,
-  connect: { timeout: 5000, lookup: airlumeDnsLookup },
+  connect: { timeout: 3500, lookup: airlumeDnsLookup },
 });
 
 async function fetchWithSafeRedirects(targetUrl, opts = {}, maxHops = 5) {
@@ -285,13 +285,14 @@ function rewriteM3u8Content(content, baseUrl, headersParam) {
     })
     .join('\n');
 
-  // Register lookahead chain for HLS segments (+3 segments ahead)
+  // Register lookahead chain for HLS segments (+4 segments ahead for zero-buffer playback)
   if (orderedSegs.length > 0) {
     if (hlsNextSegMap.size > 4000) hlsNextSegMap.clear();
+    const lookahead = LOW_MEM ? 3 : 4;
     for (let i = 0; i < orderedSegs.length; i++) {
       hlsNextSegMap.set(orderedSegs[i], {
         hParam: headersParam,
-        next: orderedSegs.slice(i + 1, i + 4),
+        next: orderedSegs.slice(i + 1, i + 1 + lookahead),
       });
     }
   }
@@ -416,7 +417,8 @@ export function srtToVtt(srtText) {
 
 function sendBufferEntry(res, entry, rangeHeader) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('X-CineHole-Cache', 'HIT');
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
+  res.setHeader('X-Airlume-Cache', 'HIT');
 
   // If caller asked for Range=bytes=A-B and we cached 0-(1.5MB-1), slice exact range!
   if (rangeHeader && entry.buf.length > 0 && /^bytes=\d+-\d*$/i.test(rangeHeader) && entry.status === 206 && entry.contentRange) {
@@ -551,6 +553,7 @@ export async function handleMediaProxy(req, res) {
       res.status(200);
       res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
       res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
       res.setHeader('Cache-Control', 'no-cache');
       res.send(outBuf);
       return;
@@ -570,6 +573,7 @@ export async function handleMediaProxy(req, res) {
       if (val) res.setHeader(h, val);
     }
     res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
 
     if (!upstream.body) {
       res.end();
@@ -630,6 +634,7 @@ export async function handleSubtitleVtt(req, res) {
     const vtt = text.trimStart().startsWith('WEBVTT') ? text : srtToVtt(text);
     res.setHeader('Content-Type', 'text/vtt; charset=utf-8');
     res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
     res.send(vtt);
   } catch (err) {
     res.status(502).send(`Subtitle error: ${err?.message || err}`);

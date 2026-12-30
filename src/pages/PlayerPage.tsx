@@ -182,6 +182,7 @@ export function PlayerPage() {
   const qualityProfile = state?.settings.qualityProfile || 'auto';
   const [engineMode, setEngineMode] = useState<EngineMode>('direct');
   const [buffering, setBuffering] = useState(true);
+  const [slowMirrorHint, setSlowMirrorHint] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const [volumeGain, setVolumeGain] = useState(1); // 0 .. 2 (200% VLC boost!)
@@ -292,6 +293,9 @@ export function PlayerPage() {
     const cur = Math.floor(currentTime);
     if (cur > 3) switchResumeSecRef.current = cur;
     remuxOffsetRef.current = 0;
+    setPlayerError(null);
+    setBuffering(true);
+    setSlowMirrorHint(false);
     setRemuxTrigger(null);
     setActiveStream(nextStream);
     if (osdMsg) showOsd(osdMsg);
@@ -654,14 +658,23 @@ export function PlayerPage() {
       const hls = new Hls({
         enableWorker: true,
         lowLatencyMode: false,
-        maxBufferLength: isLowEnd ? 20 : isTvHq ? 90 : 60,
-        maxMaxBufferLength: isLowEnd ? 40 : isTvHq ? 180 : 150,
-        backBufferLength: isLowEnd ? 15 : 35,
-        abrEwmaDefaultEstimate: isTvHq ? 25_000_000 : isLowEnd ? 2_000_000 : 10_000_000,
-        startLevel: isTvHq ? -1 : undefined,
-        fragLoadingMaxRetry: 5,
-        fragLoadingRetryDelay: 220,
+        startFragPrefetch: true,
+        testBandwidth: true,
+        capLevelToPlayerSize: isLowEnd,
+        maxBufferHole: 0.5,
+        nudgeOffset: 0.2,
+        nudgeMaxRetry: 5,
+        maxBufferLength: isLowEnd ? 18 : isTvHq ? 90 : 50,
+        maxMaxBufferLength: isLowEnd ? 35 : isTvHq ? 180 : 120,
+        backBufferLength: isLowEnd ? 10 : 30,
+        abrEwmaDefaultEstimate: isTvHq ? 25_000_000 : isLowEnd ? 1_800_000 : 12_000_000,
+        startLevel: isLowEnd ? 0 : undefined,
+        fragLoadingMaxRetry: 6,
+        fragLoadingTimeOut: 12000,
+        fragLoadingRetryDelay: 200,
+        manifestLoadingMaxRetry: 4,
         manifestLoadingTimeOut: 8500,
+        levelLoadingMaxRetry: 4,
       });
       hlsRef.current = hls;
       const syncHlsAudio = () => {
@@ -724,14 +737,31 @@ export function PlayerPage() {
         video.playbackRate = speed;
         void video.play().catch(() => {});
       });
+      let mediaRecoveryTried = false;
+      let netRecoveryTried = false;
       hls.on(Hls.Events.ERROR, (_, data) => {
-        if (data.fatal && !cancelled) {
-          if (data.type === Hls.ErrorTypes.NETWORK_ERROR && !playlistUrl.startsWith('/api/')) {
-            const proxied = `/api/proxy?url=${encodeURIComponent(rawUrl)}`;
-            setActiveStream({ ...activeStream, url: proxied });
-          } else if (!tryFailoverOrRemux(`HLS error (${data.details})`)) {
-            setPlayerError(`Playback error (${data.details}). Try switching stream source.`);
+        if (cancelled) return;
+        if (!data.fatal) {
+          if (data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR) {
+            hls.startLoad();
           }
+          return;
+        }
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !mediaRecoveryTried) {
+          mediaRecoveryTried = true;
+          hls.recoverMediaError();
+          return;
+        }
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && !netRecoveryTried) {
+          netRecoveryTried = true;
+          hls.startLoad();
+          return;
+        }
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && !playlistUrl.startsWith('/api/')) {
+          const proxied = `/api/proxy?url=${encodeURIComponent(rawUrl)}`;
+          setActiveStream({ ...activeStream, url: proxied });
+        } else if (!tryFailoverOrRemux(`HLS error (${data.details})`)) {
+          setPlayerError(`Playback error (${data.details}). Try switching stream source.`);
         }
       });
     };
@@ -1262,10 +1292,21 @@ export function PlayerPage() {
     }
   };
 
+  // Show quick "Switch Mirror" pill if buffering lingers > 2.5s
+  useEffect(() => {
+    if (!buffering || playerError) {
+      setSlowMirrorHint(false);
+      return;
+    }
+    const t = window.setTimeout(() => setSlowMirrorHint(true), 2500);
+    return () => window.clearTimeout(t);
+  }, [buffering, playerError, activeStream?.url]);
+
   const adjustSubOffset = (deltaSec: number) => {
     const v = videoRef.current;
     if (!v) return;
-    const track = v.textTracks?.[0];
+    const tracks = Array.from(v.textTracks || []);
+    const track = tracks.find((t) => t.mode === 'showing') || tracks[0];
     if (track?.cues) {
       for (let i = 0; i < track.cues.length; i++) {
         const c = track.cues[i];
@@ -1401,6 +1442,14 @@ export function PlayerPage() {
             if (nextEp) switchEpisodeInPlayer(nextEp);
           }
         }}
+        onLoadedData={() => {
+          clearStallTimer();
+          setBuffering(false);
+        }}
+        onCanPlay={() => {
+          clearStallTimer();
+          setBuffering(false);
+        }}
         onPlay={() => {
           clearStallTimer();
           setBuffering(false);
@@ -1480,21 +1529,33 @@ export function PlayerPage() {
           style={{
             position: 'absolute',
             zIndex: 20,
-            pointerEvents: 'none',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
-            gap: 8,
-            padding: '14px 20px',
+            gap: 10,
+            padding: '16px 22px',
             borderRadius: 16,
-            background: 'rgba(10,12,18,0.75)',
-            backdropFilter: 'blur(8px)',
+            background: 'rgba(10,12,18,0.8)',
+            backdropFilter: 'blur(10px)',
           }}
+          onClick={(e) => e.stopPropagation()}
         >
           <Loader2 size={32} className="spin" style={{ color: 'var(--primary)' }} />
           <span style={{ fontSize: 13, color: '#e5e7eb', fontWeight: 600 }}>
             Loading...
           </span>
+          {slowMirrorHint && allStreams.length > 1 && (
+            <button
+              type="button"
+              className="pill-btn primary tv-focusable"
+              style={{ padding: '6px 14px', fontSize: 12 }}
+              onClick={() => {
+                if (!tryFailoverOrRemux('Manual fast switch')) setDrawer('sources');
+              }}
+            >
+              Slow? Try Next Mirror
+            </button>
+          )}
         </div>
       )}
 
@@ -1712,6 +1773,22 @@ export function PlayerPage() {
           >
             <RotateCw size={20} />
           </button>
+          {item.episodes && activeEpisode && (() => {
+            const idx = item.episodes.findIndex((e) => e.url === activeEpisode.url);
+            const nextEp = idx >= 0 ? item.episodes[idx + 1] : null;
+            if (!nextEp) return null;
+            return (
+              <button
+                type="button"
+                className="pill-btn primary tv-focusable"
+                style={{ padding: '9px 14px', fontSize: 12.5 }}
+                onClick={() => switchEpisodeInPlayer(nextEp)}
+                title={`Next: S${nextEp.season}·E${nextEp.episode}`}
+              >
+                <FastForward size={15} /> Next Ep
+              </button>
+            );
+          })()}
         </div>
 
         {/* Bottom Scrubber & Clean Controls */}

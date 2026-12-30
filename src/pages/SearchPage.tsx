@@ -429,8 +429,26 @@ export function SearchPage() {
       )}
 
       {!submitted && !loading && (
-        <div className="panel" style={{ color: 'var(--text-muted)', maxWidth: 680 }}>
-          Search any <strong>Movie</strong>, <strong>TV Show</strong>, or <strong>Anime</strong>. Tip: add the release year (like <code>batman 2022</code>) for exact matching.
+        <div className="panel" style={{ color: 'var(--text-muted)', maxWidth: 720 }}>
+          <div style={{ marginBottom: 10, fontSize: 13.5 }}>
+            Try searching a popular title — or add the release year for exact matching.
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            {['Manjummel Boys', 'Premalu', 'Aavesham', 'Inception', 'Breaking Bad', 'One Piece'].map((pick) => (
+              <button
+                key={pick}
+                type="button"
+                className="pill-btn tv-focusable"
+                style={{ padding: '6px 13px', fontSize: 12.5 }}
+                onClick={() => {
+                  setQuery(pick);
+                  runSearch(pick, true);
+                }}
+              >
+                {pick}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 

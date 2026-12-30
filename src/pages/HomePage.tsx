@@ -17,7 +17,7 @@ let cachedHero: MediaItem[] = [];
 let cachedSections: FeedSection[] = [];
 const refreshedKeysInSession = new Set<string>();
 
-const HOME_SNAPSHOT_KEY = 'cinehole_home_snapshot_v1';
+const HOME_SNAPSHOT_KEY = 'airlume_home_snapshot_v2';
 
 interface HomeSnapshot {
   extKey: string;
@@ -75,6 +75,7 @@ export function HomePage() {
   const [catalogQuery, setCatalogQuery] = useState('');
   const [disclaimerOpen, setDisclaimerOpen] = useState(false);
   const [viewAll, setViewAll] = useState<{ title: string; items: MediaItem[] } | null>(null);
+  const [homeFilter, setHomeFilter] = useState<'all' | 'malayalam' | 'movie' | 'series' | 'anime'>('all');
 
   const activeExt =
     state?.extensions.find((e) => e.packageName === state.settings.activeExtensionId) ||
@@ -369,16 +370,65 @@ export function HomePage() {
               </section>
             )}
 
-            {sections.map((sec) => (
-              <MediaRow
-                key={`${sec.title}_${sec.badge || ''}`}
-                title={sec.title}
-                badge={sec.badge}
-                items={sec.items}
-                onSelect={openDetails}
-                onViewAll={() => setViewAll({ title: sec.title, items: sec.items })}
-              />
-            ))}
+            {sections.length > 0 && (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 20 }}>
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'malayalam', label: 'Malayalam' },
+                    { id: 'movie', label: 'Movies' },
+                    { id: 'series', label: 'Series' },
+                    { id: 'anime', label: 'Anime' },
+                  ] as const
+                ).map((chip) => (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    className={`pill-btn tv-focusable${homeFilter === chip.id ? ' primary' : ''}`}
+                    style={{ padding: '6px 14px', fontSize: 12.5 }}
+                    onClick={() => setHomeFilter(chip.id)}
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {sections
+              .filter((sec) => {
+                if (homeFilter === 'all') return true;
+                if (homeFilter === 'malayalam') return /malayalam|india/i.test(sec.title);
+                if (homeFilter === 'anime') return /anime/i.test(sec.title) || sec.items.some((i) => i.type === 'anime');
+                if (homeFilter === 'series') return /series|show/i.test(sec.title) || sec.items.some((i) => i.type === 'series');
+                return /movie|cinema|open/i.test(sec.title) || sec.items.some((i) => i.type === 'movie');
+              })
+              .map((sec) => (
+                <MediaRow
+                  key={`${sec.title}_${sec.badge || ''}`}
+                  title={sec.title}
+                  badge={sec.badge}
+                  items={sec.items}
+                  onSelect={openDetails}
+                  onViewAll={() => setViewAll({ title: sec.title, items: sec.items })}
+                />
+              ))}
+
+            {!loading && sections.length === 0 && (
+              <div className="panel" style={{ textAlign: 'center', padding: 40, marginBottom: 24 }}>
+                <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 8 }}>Couldn&apos;t load catalogs right now</div>
+                <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 14 }}>
+                  Check your connection or turn on Encrypted DNS (Cloudflare) in Settings.
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'center', gap: 10 }}>
+                  <button type="button" className="pill-btn primary" onClick={() => void loadFeed(true)}>
+                    Try Again
+                  </button>
+                  <button type="button" className="pill-btn" onClick={() => navigate('/settings')}>
+                    Open Settings
+                  </button>
+                </div>
+              </div>
+            )}
 
             <footer
               style={{

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Calendar, ChevronLeft, ChevronRight, Play } from 'lucide-react';
 import { godSpeedApi } from '../api/client';
 import type { MediaItem } from '../types';
 
@@ -12,6 +12,7 @@ interface HeroCarouselProps {
 
 export function HeroCarousel({ items, onOpenDetails, topLeft, topRight }: HeroCarouselProps) {
   const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
   const [logoFailed, setLogoFailed] = useState<Record<string, boolean>>({});
   const slides = items.slice(0, 8);
 
@@ -20,12 +21,12 @@ export function HeroCarousel({ items, onOpenDetails, topLeft, topRight }: HeroCa
   }, [items]);
 
   useEffect(() => {
-    if (slides.length <= 1) return;
+    if (slides.length <= 1 || paused) return;
     const id = setInterval(() => {
       setIndex((i) => (i + 1) % slides.length);
-    }, 5500);
+    }, 6000);
     return () => clearInterval(id);
-  }, [slides.length]);
+  }, [slides.length, paused]);
 
   const active = slides.length > 0 ? slides[index % slides.length] : null;
 
@@ -64,7 +65,13 @@ export function HeroCarousel({ items, onOpenDetails, topLeft, topRight }: HeroCa
   const showLogo = Boolean(active.logoUrl && !logoFailed[active.id]);
 
   return (
-    <section className="sky-hero" aria-label="Featured Spotlight" onClick={() => onOpenDetails(active)}>
+    <section
+      className="sky-hero"
+      aria-label="Featured Spotlight"
+      onClick={() => onOpenDetails(active)}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+    >
       {bgImage && (
         <img
           key={active.id}
@@ -162,6 +169,24 @@ export function HeroCarousel({ items, onOpenDetails, topLeft, topRight }: HeroCa
               <Calendar size={12} /> {active.year}
             </span>
           )}
+        </div>
+
+        <div style={{ pointerEvents: 'auto', marginBottom: 14 }}>
+          <button
+            type="button"
+            className="pill-btn primary tv-focusable"
+            style={{
+              padding: '9px 22px',
+              fontSize: 13.5,
+              boxShadow: '0 8px 26px rgba(68,138,255,0.45)',
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenDetails(active);
+            }}
+          >
+            <Play size={15} fill="currentColor" /> Watch Now
+          </button>
         </div>
 
         {slides.length > 1 && (

@@ -3,10 +3,10 @@ import cors from 'cors';
 import crypto from 'node:crypto';
 
 process.on('uncaughtException', (err) => {
-  console.error('[CineHole] Uncaught exception kept alive:', err?.message || err);
+  console.error('[Airlume] Uncaught exception kept alive:', err?.message || err);
 });
 process.on('unhandledRejection', (err) => {
-  console.error('[CineHole] Unhandled rejection kept alive:', err?.message || err);
+  console.error('[Airlume] Unhandled rejection kept alive:', err?.message || err);
 });
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -1154,7 +1154,7 @@ app.get('/api/subtitles/search', async (req, res) => {
       if (Number(episode) > 0) url.searchParams.set('episode_number', String(episode));
 
       const r = await fetch(url.toString(), {
-        headers: { 'Api-Key': String(osKey), 'User-Agent': 'CineHole v1.0.0', Accept: 'application/json' },
+        headers: { 'Api-Key': String(osKey), 'User-Agent': 'Airlume v2.0.0', Accept: 'application/json' },
       });
       if (r.ok) {
         const data = await r.json();
@@ -1224,7 +1224,7 @@ app.post('/api/subtitles/opensubtitles/download', async (req, res) => {
       method: 'POST',
       headers: {
         'Api-Key': String(osKey),
-        'User-Agent': 'CineHole v1.0.0',
+        'User-Agent': 'Airlume v2.0.0',
         'Content-Type': 'application/json',
         Accept: 'application/json',
       },

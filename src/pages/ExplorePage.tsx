@@ -40,7 +40,7 @@ const ANIME_GENRES = ['Action', 'Adventure', 'Comedy', 'Drama', 'Fantasy', 'Horr
 export function ExplorePage() {
   const navigate = useNavigate();
   const { state } = useApp();
-  const [mode, setMode] = useState<'cinema' | 'anime'>('cinema');
+  const [mode, setMode] = useState<'cinema' | 'malayalam' | 'anime'>('cinema');
   const [genre, setGenre] = useState<string>('');
   const [year, setYear] = useState<string>('');
   const [language, setLanguage] = useState<string>('en-US');
@@ -58,7 +58,30 @@ export function ExplorePage() {
       const out: Array<{ title: string; items: MediaItem[] }> = [];
 
       try {
-        if (mode === 'anime') {
+        if (mode === 'malayalam') {
+          const [mlLatest, mlPopular, mlSeries, tamil, telugu] = await Promise.allSettled([
+            addonsApi.catalog('https://tcl65.pythonanywhere.com/manifest.json', 'movie', 'ml_movies_latest'),
+            addonsApi.catalog('https://tcl65.pythonanywhere.com/manifest.json', 'movie', 'ml_movies_popular'),
+            addonsApi.catalog('https://tcl65.pythonanywhere.com/manifest.json', 'series', 'ml_series_latest'),
+            addonsApi.catalog('https://indian-regional-catalog.vercel.app/manifest.json', 'movie', 'ta'),
+            addonsApi.catalog('https://indian-regional-catalog.vercel.app/manifest.json', 'movie', 'te'),
+          ]);
+          if (mlLatest.status === 'fulfilled' && mlLatest.value.length > 0) {
+            out.push({ title: 'Malayalam · New Releases', items: mlLatest.value.slice(0, 24) });
+          }
+          if (mlPopular.status === 'fulfilled' && mlPopular.value.length > 0) {
+            out.push({ title: 'Malayalam · Fan Favorites', items: mlPopular.value.slice(0, 24) });
+          }
+          if (mlSeries.status === 'fulfilled' && mlSeries.value.length > 0) {
+            out.push({ title: 'Malayalam · Web Series', items: mlSeries.value.slice(0, 24) });
+          }
+          if (tamil.status === 'fulfilled' && tamil.value.length > 0) {
+            out.push({ title: 'Tamil Cinema', items: tamil.value.slice(0, 24) });
+          }
+          if (telugu.status === 'fulfilled' && telugu.value.length > 0) {
+            out.push({ title: 'Telugu Cinema', items: telugu.value.slice(0, 24) });
+          }
+        } else if (mode === 'anime') {
           const gql = `query ($sort: [MediaSort], $genre: String, $seasonYear: Int) {
             Page(page: 1, perPage: 20) {
               media(type: ANIME, sort: $sort, genre: $genre, seasonYear: $seasonYear, isAdult: false) {
@@ -180,10 +203,10 @@ export function ExplorePage() {
                 <span style={{ fontSize: 22, fontWeight: 800, color: '#fff', textShadow: '0 2px 10px rgba(0,0,0,0.6)' }}>
                   Discover
                 </span>
-                <div style={{ display: 'flex', gap: 6 }}>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   <button
                     type="button"
-                    className={`pill-btn ${mode === 'cinema' ? 'primary' : 'ghost'}`}
+                    className={`pill-btn tv-focusable ${mode === 'cinema' ? 'primary' : 'ghost'}`}
                     style={{ padding: '5px 12px', fontSize: 12 }}
                     onClick={() => {
                       setMode('cinema');
@@ -194,7 +217,18 @@ export function ExplorePage() {
                   </button>
                   <button
                     type="button"
-                    className={`pill-btn ${mode === 'anime' ? 'primary' : 'ghost'}`}
+                    className={`pill-btn tv-focusable ${mode === 'malayalam' ? 'primary' : 'ghost'}`}
+                    style={{ padding: '5px 12px', fontSize: 12 }}
+                    onClick={() => {
+                      setMode('malayalam');
+                      setGenre('');
+                    }}
+                  >
+                    Malayalam & India
+                  </button>
+                  <button
+                    type="button"
+                    className={`pill-btn tv-focusable ${mode === 'anime' ? 'primary' : 'ghost'}`}
                     style={{ padding: '5px 12px', fontSize: 12 }}
                     onClick={() => {
                       setMode('anime');
@@ -219,6 +253,20 @@ export function ExplorePage() {
           />
 
           <div className="content-pad">
+            {(genre || year) && (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
+                {genre && (
+                  <button type="button" className="pill-btn primary" style={{ padding: '4px 12px', fontSize: 12 }} onClick={() => setGenre('')}>
+                    {genre} <X size={12} />
+                  </button>
+                )}
+                {year && (
+                  <button type="button" className="pill-btn primary" style={{ padding: '4px 12px', fontSize: 12 }} onClick={() => setYear('')}>
+                    {year} <X size={12} />
+                  </button>
+                )}
+              </div>
+            )}
             {sections.map((s) => (
               <MediaRow
                 key={s.title}

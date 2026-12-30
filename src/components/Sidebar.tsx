@@ -51,6 +51,7 @@ export function Sidebar() {
                 className={`rail-item${active ? ' active' : ''}`}
                 onClick={() => navigate(path)}
                 aria-label={label}
+                aria-current={active ? 'page' : undefined}
               >
                 <span className="rail-icon-pill">
                   <Icon size={19} strokeWidth={active ? 2.3 : 1.8} />
@@ -95,6 +96,7 @@ export function Sidebar() {
               className={`bottom-nav-btn${active ? ' active' : ''}`}
               onClick={() => navigate(path)}
               aria-label={label}
+              aria-current={active ? 'page' : undefined}
             >
               <Icon size={19} strokeWidth={active ? 2.3 : 1.8} />
               <span>{label}</span>

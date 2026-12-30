@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ChevronRight, Film, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Film, Play, X } from 'lucide-react';
 import type { MediaItem, WatchHistoryEntry } from '../types';
 import { godSpeedApi } from '../api/client';
 import { useApp } from '../context/AppContext';
@@ -114,7 +114,32 @@ export function ContinueWatchingCard({
   return (
     <div className="cw-card" onClick={() => onOpen(entry.item)}>
       {entry.item.posterUrl ? (
-        <img src={entry.item.posterUrl} alt={entry.item.title} className="cw-poster" loading="lazy" decoding="async" />
+        <div style={{ position: 'relative', width: 78, flexShrink: 0 }}>
+          <img src={entry.item.posterUrl} alt={entry.item.title} className="cw-poster" style={{ width: '100%' }} loading="lazy" decoding="async" />
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background: 'rgba(0,0,0,0.3)',
+              display: 'grid',
+              placeItems: 'center',
+            }}
+          >
+            <span
+              style={{
+                width: 30,
+                height: 30,
+                borderRadius: 999,
+                background: 'rgba(68,138,255,0.92)',
+                color: '#fff',
+                display: 'grid',
+                placeItems: 'center',
+              }}
+            >
+              <Play size={13} fill="currentColor" />
+            </span>
+          </div>
+        </div>
       ) : (
         <div className="cw-poster" style={{ display: 'grid', placeItems: 'center' }}>
           <Film size={22} />
@@ -229,10 +254,28 @@ export function MediaRow({
         )}
       </div>
 
-      <div ref={scrollerRef} className="shelf-scroll no-scrollbar">
-        {items.map((item) => (
-          <MediaCard key={item.id} item={item} onClick={onSelect} />
-        ))}
+      <div className="shelf-scroll-outer">
+        <button
+          type="button"
+          className="shelf-scroll-btn left"
+          aria-label={`Scroll ${title} left`}
+          onClick={() => scrollerRef.current?.scrollBy({ left: -620, behavior: 'smooth' })}
+        >
+          <ChevronLeft size={18} />
+        </button>
+        <div ref={scrollerRef} className="shelf-scroll no-scrollbar">
+          {items.map((item) => (
+            <MediaCard key={item.id} item={item} onClick={onSelect} />
+          ))}
+        </div>
+        <button
+          type="button"
+          className="shelf-scroll-btn right"
+          aria-label={`Scroll ${title} right`}
+          onClick={() => scrollerRef.current?.scrollBy({ left: 620, behavior: 'smooth' })}
+        >
+          <ChevronRight size={18} />
+        </button>
       </div>
     </section>
   );

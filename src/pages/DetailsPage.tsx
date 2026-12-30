@@ -75,6 +75,8 @@ export function DetailsPage() {
   const { state, isBookmarked, toggleBookmark } = useApp();
 
   const initialItem = (location.state as { item?: MediaItem } | null)?.item || null;
+  const initialItemRef = useRef<MediaItem | null>(initialItem);
+  initialItemRef.current = initialItem;
   const [item, setItem] = useState<MediaItem | null>(initialItem);
   const [loading, setLoading] = useState(true);
   const [logoFailed, setLogoFailed] = useState(false);
@@ -101,12 +103,24 @@ export function DetailsPage() {
     setRankedStreams([]);
   }, [id]);
 
+  // Close modals cleanly with Escape key
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setActiveSourcePicker(null);
+        setTrailerUrl(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   // 1. Hydrate full metadata (Cinemeta / TMDB / Extension / AniList)
   useEffect(() => {
     let cancelled = false;
 
     async function hydrate() {
-      let current = initialItem;
+      let current = initialItemRef.current;
       if (!current && id) {
         const decoded = decodeURIComponent(id);
         if (decoded.startsWith('stremio:')) {
@@ -235,7 +249,7 @@ export function DetailsPage() {
     return () => {
       cancelled = true;
     };
-  }, [id, initialItem, tmdbKey]);
+  }, [id, tmdbKey]);
 
   const isEpisodic = Boolean(item && item.type !== 'movie' && item.episodes && item.episodes.length > 0);
 
@@ -536,7 +550,12 @@ export function DetailsPage() {
             padding: '22px 32px 0',
           }}
         >
-          <button type="button" className="glass-circle" onClick={() => navigate(-1)} aria-label="Back">
+          <button
+            type="button"
+            className="glass-circle"
+            onClick={() => (window.history.length > 2 ? navigate(-1) : navigate('/home'))}
+            aria-label="Back"
+          >
             <ArrowLeft size={18} />
           </button>
           <button

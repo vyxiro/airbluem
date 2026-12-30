@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react';
 import {
-  AlertTriangle,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Globe,
   Languages,
-  Monitor,
   Play,
   ShieldCheck,
-  Smartphone,
   Sparkles,
   Subtitles,
+  Trash2,
   Tv,
   Zap,
 } from 'lucide-react';
@@ -26,20 +26,20 @@ const QUALITY_PROFILES: Array<{
 }> = [
   {
     id: 'tv_hq',
-    title: 'TV 1080p / 4K High Quality',
-    desc: 'Prioritizes crisp 1080p/4K bitrate & high-quality FFmpeg preset (best for Smart TVs & high-end devices).',
+    title: 'TV HD / 4K',
+    desc: 'Sharpest 1080p/4K picture for Smart TVs & fast Wi-Fi.',
     icon: Tv,
   },
   {
     id: 'auto',
-    title: 'Auto (Balanced)',
-    desc: 'Balances playback speed, universal H.264 compatibility, and Full HD quality.',
+    title: 'Auto (Fast)',
+    desc: 'Best balance of instant start & HD quality.',
     icon: Sparkles,
   },
   {
     id: 'data_saver',
-    title: 'Low-End TV / Data Saver',
-    desc: 'Caps HLS & buffers for 1 GB RAM TV sticks, older boxes, and slower Wi-Fi (720p H.264 fast start).',
+    title: 'Lite TV / Fast',
+    desc: 'Zero lag for older TVs, 1 GB RAM sticks & slow Wi-Fi.',
     icon: Zap,
   },
 ];
@@ -62,26 +62,23 @@ const DOH_OPTIONS: Array<{ id: DohProvider; label: string }> = [
   { id: 'google', label: 'Google DNS' },
   { id: 'quad9', label: 'Quad9' },
   { id: 'adguard', label: 'AdGuard' },
-  { id: 'custom', label: 'Custom DoH URL' },
+  { id: 'custom', label: 'Custom URL' },
 ];
 
 export function SettingsPage() {
-  const { state, updateSettings, notify } = useApp();
+  const { state, updateSettings, clearHistory, notify } = useApp();
   const [csRepos, setCsRepos] = useState<CloudStreamRepo[]>(state?.cloudstreamRepos || []);
-  const [csNote, setCsNote] = useState('');
-  const [copiedId, setCopiedId] = useState<string>('');
-  const [dohTestResult, setDohTestResult] = useState<string>('');
+  const [copiedId, setCopiedId] = useState('');
+  const [dohTestResult, setDohTestResult] = useState('');
   const [testingDoh, setTestingDoh] = useState(false);
+  const [showRepos, setShowRepos] = useState(false);
 
   const settings = state?.settings;
 
   useEffect(() => {
     void cloudstreamApi
       .listRepos()
-      .then((res) => {
-        setCsRepos(res.repos || []);
-        setCsNote(res.note || '');
-      })
+      .then((res) => setCsRepos(res.repos || []))
       .catch(() => {});
   }, []);
 
@@ -89,7 +86,7 @@ export function SettingsPage() {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedId(id);
-      notify('Copied', `${label} copied to clipboard`, 'success');
+      notify('Copied', `${label} link copied`, 'success');
       window.setTimeout(() => setCopiedId(''), 1800);
     } catch {
       notify('Copy failed', text, 'info');
@@ -102,10 +99,10 @@ export function SettingsPage() {
     try {
       const r = await dohApi.test('raw.githubusercontent.com');
       setDohTestResult(
-        r.ok ? `Active · resolved ${r.hostname} → ${r.ip} (${r.latencyMs}ms)` : `Status: ${r.status} (enable DoH first)`,
+        r.ok ? `Working · ${r.latencyMs}ms` : r.status === 'off' ? 'Turn on first to test' : `Status: ${r.status}`,
       );
     } catch (err) {
-      setDohTestResult(`Test failed: ${(err as Error).message}`);
+      setDohTestResult(`Failed: ${(err as Error).message}`);
     } finally {
       setTestingDoh(false);
     }
@@ -115,26 +112,27 @@ export function SettingsPage() {
 
   const activeQuality = settings.qualityProfile || 'auto';
   const activeDohProvider = settings.dohProvider || 'cloudflare';
+  const isDark = (settings.theme || 'dark') === 'dark';
 
   const regionalAddons = (state?.addons || []).filter((a) =>
     /india|malayalam|tamil|telugu|regional/i.test(`${a.id} ${a.name} ${a.description || ''}`),
   );
 
   return (
-    <div className="page-pad" style={{ maxWidth: 980 }}>
+    <div className="page-pad" style={{ maxWidth: 880 }}>
       <header className="top-bar">
         <div>
           <h1 style={{ margin: 0, fontSize: 26, fontWeight: 800 }}>Settings</h1>
-          <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>
-            Airlume Hybrid Edition · TV Quality, ISP Bypass (DoH), Regional & Native Repositories
+          <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 3 }}>
+            Simple controls for faster playback & sharper quality
           </div>
         </div>
       </header>
 
-      {/* 1. Playback & TV Quality Profile */}
-      <h2 className="settings-group-title">Playback & TV Quality</h2>
+      {/* 1. Playback Mode */}
+      <h2 className="settings-group-title">Playback Quality</h2>
       <div className="settings-card" style={{ padding: 16 }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, marginBottom: 14 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10, marginBottom: 14 }}>
           {QUALITY_PROFILES.map(({ id, title, desc, icon: Icon }) => {
             const selected = activeQuality === id;
             return (
@@ -144,7 +142,7 @@ export function SettingsPage() {
                 className="tv-focusable"
                 onClick={() => {
                   void updateSettings({ qualityProfile: id });
-                  notify('Playback Profile Updated', title, 'success');
+                  notify('Quality Mode', title, 'success');
                 }}
                 style={{
                   textAlign: 'left',
@@ -163,28 +161,24 @@ export function SettingsPage() {
                   <Icon size={18} style={{ color: selected ? 'var(--primary)' : 'var(--text-muted)' }} />
                   {selected && <Check size={16} style={{ color: 'var(--primary)' }} />}
                 </div>
-                <div style={{ fontWeight: 700, fontSize: 13.5 }}>{title}</div>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>{title}</div>
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.4 }}>{desc}</div>
               </button>
             );
           })}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+        <div className="settings-row" style={{ padding: '12px 0 0', borderBottom: 'none' }} onClick={() => void updateSettings({ autoPlayNext: !settings.autoPlayNext })}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Play size={16} style={{ color: 'var(--primary)' }} />
             <div>
               <div style={{ fontWeight: 600, fontSize: 14 }}>Auto-Play Next Episode</div>
-              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Automatically continues to the next episode when playback ends</div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Keep watching automatically when an episode finishes</div>
             </div>
           </div>
-          <button
-            type="button"
-            className={`pill-btn tv-focusable${settings.autoPlayNext ? ' primary' : ''}`}
-            onClick={() => void updateSettings({ autoPlayNext: !settings.autoPlayNext })}
-          >
+          <span className={`pill-btn${settings.autoPlayNext ? ' primary' : ''}`} style={{ padding: '5px 14px', fontSize: 12 }}>
             {settings.autoPlayNext ? 'On' : 'Off'}
-          </button>
+          </span>
         </div>
       </div>
 
@@ -193,7 +187,7 @@ export function SettingsPage() {
       <div className="settings-card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, fontWeight: 600, fontSize: 14 }}>
-            <Languages size={16} style={{ color: 'var(--primary)' }} /> Default Audio Language
+            <Languages size={16} style={{ color: 'var(--primary)' }} /> Preferred Audio
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {AUDIO_LANGS.map((lang) => (
@@ -210,7 +204,7 @@ export function SettingsPage() {
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 14, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
               <Subtitles size={15} /> Subtitle Size ({settings.subtitleFontSize || 20}px)
@@ -225,7 +219,7 @@ export function SettingsPage() {
             />
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
-            <span style={{ fontWeight: 600 }}>Background Opacity ({Math.round((settings.subtitleBgOpacity ?? 0.65) * 100)}%)</span>
+            <span style={{ fontWeight: 600 }}>Background ({Math.round((settings.subtitleBgOpacity ?? 0.65) * 100)}%)</span>
             <input
               type="range"
               min={0}
@@ -236,31 +230,31 @@ export function SettingsPage() {
             />
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
-            <span style={{ fontWeight: 600 }}>Subtitle Text Color</span>
+            <span style={{ fontWeight: 600 }}>Text Color</span>
             <select
               className="input"
               value={settings.subtitleColor || '#FFFFFF'}
               onChange={(e) => void updateSettings({ subtitleColor: e.target.value })}
             >
               <option value="#FFFFFF">White</option>
-              <option value="#FDE047">Yellow (High Contrast)</option>
-              <option value="#93C5FD">Soft Blue</option>
-              <option value="#86EFAC">Mint Green</option>
+              <option value="#FDE047">Yellow</option>
+              <option value="#93C5FD">Light Blue</option>
+              <option value="#86EFAC">Mint</option>
             </select>
           </label>
         </div>
       </div>
 
-      {/* 3. Network & ISP Bypass (Cloudflare DoH) */}
-      <h2 className="settings-group-title">Network & ISP Bypass (Jio / Airtel DoH)</h2>
+      {/* 3. Network & ISP Fix (Simple Toggle) */}
+      <h2 className="settings-group-title">Network Fix (Jio / Airtel Blocks)</h2>
       <div className="settings-card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <ShieldCheck size={18} style={{ color: settings.dohEnabled ? '#10b981' : 'var(--text-muted)' }} />
             <div>
-              <div style={{ fontWeight: 700, fontSize: 14 }}>DNS-over-HTTPS (DoH)</div>
+              <div style={{ fontWeight: 700, fontSize: 14 }}>Encrypted DNS (Cloudflare)</div>
               <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                Helps bypass ISP domain blocks (Jio, Airtel, Wi-Fi) with automatic circuit-breaker fallback.
+                Turn this on if some movies or sources won&apos;t load on your Wi-Fi or mobile network.
               </div>
             </div>
           </div>
@@ -269,14 +263,14 @@ export function SettingsPage() {
             className={`pill-btn tv-focusable${settings.dohEnabled ? ' primary' : ''}`}
             onClick={() => void updateSettings({ dohEnabled: !settings.dohEnabled })}
           >
-            {settings.dohEnabled ? 'Enabled' : 'Disabled'}
+            {settings.dohEnabled ? 'On' : 'Off'}
           </button>
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           <select
             className="input"
-            style={{ maxWidth: 260 }}
+            style={{ maxWidth: 230 }}
             value={activeDohProvider}
             onChange={(e) => void updateSettings({ dohProvider: e.target.value as DohProvider })}
           >
@@ -286,13 +280,8 @@ export function SettingsPage() {
               </option>
             ))}
           </select>
-          <button
-            type="button"
-            className="pill-btn tv-focusable"
-            disabled={testingDoh}
-            onClick={() => void runDohTest()}
-          >
-            <Globe size={14} /> {testingDoh ? 'Testing...' : 'Test DoH'}
+          <button type="button" className="pill-btn tv-focusable" disabled={testingDoh} onClick={() => void runDohTest()}>
+            <Globe size={14} /> {testingDoh ? 'Checking...' : 'Test Connection'}
           </button>
           {dohTestResult && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{dohTestResult}</span>}
         </div>
@@ -307,53 +296,101 @@ export function SettingsPage() {
         )}
       </div>
 
-      {/* 4. Regional & Malayalam Catalogs + CloudStream (.cs3) Repositories */}
-      <h2 className="settings-group-title">Malayalam & South Indian Repositories</h2>
-      <div className="settings-card" style={{ padding: 16, marginBottom: 18 }}>
-        <div
-          style={{
-            display: 'flex',
-            gap: 10,
-            padding: 12,
-            borderRadius: 12,
-            background: 'rgba(245, 158, 11, 0.12)',
-            border: '1px solid rgba(245, 158, 11, 0.35)',
-            fontSize: 12.5,
-            marginBottom: 14,
-            lineHeight: 1.45,
-          }}
-        >
-          <AlertTriangle size={18} style={{ color: '#f59e0b', flexShrink: 0, marginTop: 1 }} />
+      {/* 4. Appearance & Quick Actions */}
+      <h2 className="settings-group-title">Display & Privacy</h2>
+      <div className="settings-card">
+        <button type="button" className="settings-row tv-focusable" onClick={() => void updateSettings({ theme: isDark ? 'light' : 'dark' })}>
           <div>
-            <strong>Archived Repo Notice:</strong> The old <code>bwyw0Mcv</code> / LikDev Codeberg repo is archived. Use{' '}
-            <strong>Phisher Repo</strong> (<code>phisherrepo</code>) and <strong>CNC Verse</strong> below.
+            <div style={{ fontWeight: 600, fontSize: 14 }}>Theme</div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{isDark ? 'Dark mode (best for TVs)' : 'Light mode'}</div>
           </div>
+          <span className="badge">{isDark ? 'Dark' : 'Light'}</span>
+        </button>
+
+        <div className="settings-row" style={{ cursor: 'default' }}>
+          <div>
+            <div style={{ fontWeight: 600, fontSize: 14 }}>Poster Titles</div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Show or hide movie titles under posters</div>
+          </div>
+          <select
+            className="input"
+            style={{ width: 130, padding: '7px 10px' }}
+            value={settings.titlePosition || 'below'}
+            onChange={(e) => void updateSettings({ titlePosition: e.target.value as 'below' | 'hidden' })}
+          >
+            <option value="below">Show</option>
+            <option value="hidden">Hide</option>
+          </select>
         </div>
 
-        <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 12 }}>
-          {csNote ||
-            'CloudStream (.cs3) plugins execute natively inside the Airlume Android & Android TV APK. Web/iOS runs SkyStream JS, Nuvio JS, and Stremio addons.'}
-        </div>
+        <button type="button" className="settings-row tv-focusable" onClick={() => void clearHistory()}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <Trash2 size={16} style={{ color: 'var(--danger)' }} />
+            <div>
+              <div style={{ fontWeight: 600, fontSize: 14 }}>Clear Watch History</div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Private to this browser only</div>
+            </div>
+          </div>
+          <span className="badge">{state?.history.length || 0}</span>
+        </button>
+      </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {csRepos.map((repo) => (
-            <div
-              key={repo.id}
-              style={{
-                padding: 12,
-                borderRadius: 12,
-                border: '1px solid var(--border-strong)',
-                background: 'var(--bg-elevated)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 6,
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <strong style={{ fontSize: 14 }}>{repo.name}</strong>
-                  <span className="badge accent">Shortcode: {repo.shortcode}</span>
-                  <span className="badge outline">APK / TV .cs3</span>
+      {/* 5. Collapsible Advanced / TV APK Repositories */}
+      <div className="settings-card">
+        <button
+          type="button"
+          className="settings-row tv-focusable"
+          style={{ borderBottom: showRepos ? '1px solid var(--border)' : 'none' }}
+          onClick={() => setShowRepos((v) => !v)}
+        >
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 14 }}>Malayalam & TV App Sources (Advanced)</div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              {regionalAddons.length} regional catalogs active · {csRepos.length} Android TV repo links
+            </div>
+          </div>
+          {showRepos ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+        </button>
+
+        {showRepos && (
+          <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {regionalAddons.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {regionalAddons.map((a) => (
+                  <span key={a.id} className="badge">
+                    {a.name}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              Copy these into the Airlume Android / TV APK (replaces archived <code>bwyw0Mcv</code>):
+            </div>
+
+            {csRepos.map((repo) => (
+              <div
+                key={repo.id}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  padding: '10px 12px',
+                  borderRadius: 12,
+                  background: 'var(--bg-elevated)',
+                  border: '1px solid var(--border-strong)',
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: 13.5 }}>
+                    {repo.name}{' '}
+                    <span className="badge accent" style={{ marginLeft: 4 }}>
+                      {repo.shortcode}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>{repo.languages.join(' · ')}</div>
                 </div>
                 <button
                   type="button"
@@ -362,87 +399,12 @@ export function SettingsPage() {
                   onClick={() => void copyText(repo.id, repo.url, repo.name)}
                 >
                   {copiedId === repo.id ? <Check size={13} /> : <Copy size={13} />}
-                  {copiedId === repo.id ? 'Copied' : 'Copy URL'}
+                  {copiedId === repo.id ? 'Copied' : 'Copy'}
                 </button>
               </div>
-              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{repo.description}</div>
-              <div style={{ fontSize: 11, color: 'var(--text-subtle)', wordBreak: 'break-all' }}>{repo.url}</div>
-            </div>
-          ))}
-        </div>
-
-        {regionalAddons.length > 0 && (
-          <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--border)' }}>
-            <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 8 }}>
-              Active Malayalam & Indian Regional Stremio Catalogs (Web + Mobile + TV)
-            </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-              {regionalAddons.map((a) => (
-                <span key={a.id} className="badge" style={{ padding: '5px 10px' }}>
-                  {a.name}
-                </span>
-              ))}
-            </div>
+            ))}
           </div>
         )}
-      </div>
-
-      {/* 5. Hybrid App Editions (Phone / Low-End & High-End TV / Unsigned iOS) */}
-      <h2 className="settings-group-title">Airlume Hybrid Releases (APK · TV APK · Unsigned IPA)</h2>
-      <div className="settings-card" style={{ padding: 16, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
-        <div style={{ padding: 12, borderRadius: 12, background: 'var(--bg-elevated)', border: '1px solid var(--border-strong)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, marginBottom: 6 }}>
-            <Tv size={17} style={{ color: 'var(--primary)' }} /> Android TV (Low-End & 4K)
-          </div>
-          <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.45 }}>
-            Flutter Leanback TV APK with native <strong>.cs3</strong> (Phisher/CNC Verse/MegaRepo), libVLC 4K HDR, DoH, plus lightweight Capacitor WebView fallback for 1 GB RAM TVs.
-          </div>
-        </div>
-        <div style={{ padding: 12, borderRadius: 12, background: 'var(--bg-elevated)', border: '1px solid var(--border-strong)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, marginBottom: 6 }}>
-            <Smartphone size={17} style={{ color: 'var(--secondary)' }} /> Android Phone APK
-          </div>
-          <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.45 }}>
-            Universal + split ABIs (<code>arm64-v8a</code>, <code>armeabi-v7a</code>) built automatically via GitHub Actions.
-          </div>
-        </div>
-        <div style={{ padding: 12, borderRadius: 12, background: 'var(--bg-elevated)', border: '1px solid var(--border-strong)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, marginBottom: 6 }}>
-            <Monitor size={17} style={{ color: 'var(--amber)' }} /> iOS Unsigned IPA
-          </div>
-          <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.45 }}>
-            Unsigned <code>Payload/Runner.app</code> IPA ready for AltStore, SideStore, or TrollStore (SkyStream JS, Nuvio, Stremio, DoH & libVLC).
-          </div>
-        </div>
-      </div>
-
-      {/* 6. Appearance & Display */}
-      <h2 className="settings-group-title">Appearance</h2>
-      <div className="settings-card" style={{ padding: 16, display: 'flex', flexWrap: 'wrap', gap: 14, alignItems: 'center', justifyContent: 'space-between' }}>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5 }}>
-          <span>Card Title Position</span>
-          <select
-            className="input"
-            style={{ width: 150 }}
-            value={settings.titlePosition || 'below'}
-            onChange={(e) => void updateSettings({ titlePosition: e.target.value as 'below' | 'overlay' | 'hidden' })}
-          >
-            <option value="below">Below Poster</option>
-            <option value="hidden">Hidden</option>
-          </select>
-        </label>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5 }}>
-          <span>Default Landing Page</span>
-          <select
-            className="input"
-            style={{ width: 140 }}
-            value={settings.defaultHomeScreen || '/home'}
-            onChange={(e) => void updateSettings({ defaultHomeScreen: e.target.value as '/home' | '/explore' })}
-          >
-            <option value="/home">Home</option>
-            <option value="/explore">Discover</option>
-          </select>
-        </label>
       </div>
     </div>
   );

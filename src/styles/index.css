@@ -278,20 +278,22 @@ textarea {
     background: rgba(250, 248, 245, 0.94);
   }
   .bottom-nav-btn {
+    flex: 1;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 2px;
-    min-width: 60px;
-    padding: 5px 10px;
-    border-radius: 14px;
+    min-width: 0;
+    padding: 5px 4px;
+    border-radius: 12px;
     color: var(--text-muted);
     background: transparent;
     border: none;
     cursor: pointer;
-    font-size: 10.5px;
+    font-size: 10px;
     font-weight: 600;
+    white-space: nowrap;
     transition: background 0.15s ease, color 0.15s ease, transform 0.12s ease;
   }
   .bottom-nav-btn:active {
@@ -437,7 +439,8 @@ textarea {
 }
 
 [data-theme='light'] .sky-hero-meta {
-  color: var(--text);
+  color: #ffffff;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
 }
 
 .sky-hero-arrow {
@@ -533,6 +536,53 @@ textarea {
 .view-all-pill:hover {
   border-color: var(--primary);
   background: var(--surface-2);
+}
+
+.shelf-scroll-outer {
+  position: relative;
+}
+
+.shelf-scroll-btn {
+  position: absolute;
+  top: 38%;
+  transform: translateY(-50%);
+  z-index: 6;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(12, 14, 20, 0.82);
+  backdrop-filter: blur(8px);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.18s ease, background 0.15s ease;
+}
+
+.shelf-scroll-btn.left {
+  left: -10px;
+}
+
+.shelf-scroll-btn.right {
+  right: -10px;
+}
+
+.shelf-scroll-outer:hover .shelf-scroll-btn,
+.shelf-scroll-btn:focus-visible {
+  opacity: 1;
+}
+
+.shelf-scroll-btn:hover {
+  background: var(--primary);
+}
+
+@media (max-width: 768px) {
+  .shelf-scroll-btn {
+    display: none;
+  }
 }
 
 .shelf-scroll {

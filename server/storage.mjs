@@ -526,7 +526,7 @@ export const DEMO_PLUGIN_SCRIPT = `(function() {
       status: "completed",
       contentRating: "PG",
       tags: ["Anthology", "Open Source", "HLS"],
-      description: "A curated multi-episode showcase demonstrating CineHole's episode switcher, resume playback, and adaptive HLS streaming.",
+      description: "A curated multi-episode showcase demonstrating Airlume's episode switcher, resume playback, and adaptive HLS streaming.",
       episodes: [
         {
           name: "Episode 1: Tears of Steel",
