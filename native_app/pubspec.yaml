@@ -1,0 +1,27 @@
+name: airbluem
+description: AirBluem Native 4K HDR Streaming App (Sakura Glass OLED + libmpv/FFmpeg)
+publish_to: 'none'
+version: 5.0.0+500
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  media_kit: ^1.1.11
+  media_kit_video: ^1.2.5
+  media_kit_libs_video: ^1.0.5
+  http: ^1.2.2
+  shared_preferences: ^2.3.5
+  wakelock_plus: ^1.2.10
+  url_launcher: ^6.3.1
+  cached_network_image: ^3.4.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true

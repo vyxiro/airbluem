@@ -1,0 +1,175 @@
+name: AirBluem Native 5.0 (libmpv 4K HDR · Android · TV · Unsigned iOS IPA)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version tag (e.g. v5.0.0)'
+        required: true
+        default: 'v5.0.0'
+        type: string
+  push:
+    tags:
+      - 'v5*'
+
+concurrency:
+  group: airbluem-native-release
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "version=${{ github.event.inputs.version }}" >> $GITHUB_OUTPUT
+          else
+            echo "version=${GITHUB_REF_NAME}" >> $GITHUB_OUTPUT
+          fi
+
+  create_release:
+    needs: meta
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ncipollo/release-action@v1
+        with:
+          tag: ${{ needs.meta.outputs.version }}
+          name: AirBluem Native ${{ needs.meta.outputs.version }}
+          bodyFile: RELEASES.md
+          allowUpdates: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  native_android:
+    name: Native Flutter + libmpv Android & TV APKs (100% Our AirBluem UI)
+    needs: [meta, create_release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.27.4'
+          channel: stable
+          cache: true
+      - name: Scaffold Android Project & Build libmpv APKs
+        env:
+          VER: ${{ needs.meta.outputs.version }}
+        run: |
+          cd native_app
+          flutter create --platforms=android --org app.airbluem --project-name airbluem .
+          # Patch AndroidManifest for internet, cleartext HTTP streams, hardware acceleration & Android TV Leanback
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path("android/app/src/main/AndroidManifest.xml")
+          xml = p.read_text()
+          if "android.permission.INTERNET" not in xml:
+              xml = xml.replace("<application", '<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <uses-feature android:name="android.software.leanback" android:required="false" />\n    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />\n    <application')
+          xml = xml.replace('android:label="airbluem"', 'android:label="AirBluem"')
+          if "usesCleartextTraffic" not in xml:
+              xml = xml.replace("<application", '<application android:usesCleartextTraffic="true" android:hardwareAccelerated="true"')
+          if "LEANBACK_LAUNCHER" not in xml:
+              xml = xml.replace(
+                  '<category android:name="android.intent.category.LAUNCHER"/>',
+                  '<category android:name="android.intent.category.LAUNCHER"/>\n                <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>'
+              )
+          p.write_text(xml)
+          PY
+          # Copy AirBluem icon into bitmap mipmap densities
+          if [ -f ../public/logo.png ]; then
+            for d in android/app/src/main/res/mipmap-mdpi android/app/src/main/res/mipmap-hdpi android/app/src/main/res/mipmap-xhdpi android/app/src/main/res/mipmap-xxhdpi android/app/src/main/res/mipmap-xxxhdpi; do
+              [ -d "$d" ] && cp ../public/logo.png "$d/ic_launcher.png"
+            done
+          fi
+          # Ensure minSdkVersion >= 21 for media_kit / libmpv
+          python3 - <<'PY'
+          import pathlib, re
+          g = pathlib.Path("android/app/build.gradle")
+          if g.exists():
+              t = g.read_text()
+              t = re.sub(r'minSdk\s*=?\s*flutter\.minSdkVersion', 'minSdk = 21', t)
+              t = re.sub(r'minSdkVersion\s+flutter\.minSdkVersion', 'minSdkVersion 21', t)
+              g.write_text(t)
+          PY
+          flutter pub get
+          flutter analyze --no-fatal-infos --no-fatal-warnings
+          flutter build apk --release --split-per-abi
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "../airbluem-native-android-arm64-${VER}.apk"
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "../airbluem-native-tv-armv7-${VER}.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "../airbluem-native-android-universal-${VER}.apk"
+          ls -lh "../airbluem-native-"*.apk
+      - uses: ncipollo/release-action@v1
+        with:
+          tag: ${{ needs.meta.outputs.version }}
+          allowUpdates: true
+          replacesArtifacts: true
+          omitBodyDuringUpdate: true
+          omitNameDuringUpdate: true
+          artifacts: "airbluem-native-android-arm64-${{ needs.meta.outputs.version }}.apk,airbluem-native-tv-armv7-${{ needs.meta.outputs.version }}.apk,airbluem-native-android-universal-${{ needs.meta.outputs.version }}.apk"
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  native_ios_unsigned:
+    name: Native Flutter + libmpv Unsigned iOS IPA (100% Our AirBluem UI)
+    needs: [meta, create_release]
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.27.4'
+          channel: stable
+          cache: true
+      - name: Scaffold iOS Project & Build Unsigned libmpv IPA
+        env:
+          VER: ${{ needs.meta.outputs.version }}
+        run: |
+          cd native_app
+          flutter create --platforms=ios --org app.airbluem --project-name airbluem .
+          # Ensure iOS deployment target >= 13.0 for media_kit / libmpv
+          if [ -f ios/Podfile ]; then
+            sed -i '' "s/# platform :ios, '12.0'/platform :ios, '13.0'/g" ios/Podfile
+            sed -i '' "s/platform :ios, '12.0'/platform :ios, '13.0'/g" ios/Podfile
+          fi
+          PLIST="ios/Runner/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName AirBluem" "$PLIST" || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string AirBluem" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleName AirBluem" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Set :NSAppTransportSecurity:NSAllowsArbitraryLoads true" "$PLIST" || /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Delete :UIBackgroundModes" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes:0 string audio" "$PLIST"
+          if [ -f ../public/logo.png ]; then
+            ICON_SET="ios/Runner/Assets.xcassets/AppIcon.appiconset"
+            [ -f "$ICON_SET/Icon-App-1024x1024@1x.png" ] && sips -z 1024 1024 ../public/logo.png --out "$ICON_SET/Icon-App-1024x1024@1x.png" || true
+          fi
+          flutter pub get
+          flutter build ios --release --no-codesign
+          rm -rf Payload && mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/Runner.app
+          zip -r "../airbluem-native-ios-unsigned-${VER}.ipa" Payload
+          test -s "../airbluem-native-ios-unsigned-${VER}.ipa"
+          ls -lh "../airbluem-native-ios-unsigned-${VER}.ipa"
+      - uses: ncipollo/release-action@v1
+        with:
+          tag: ${{ needs.meta.outputs.version }}
+          allowUpdates: true
+          replacesArtifacts: true
+          omitBodyDuringUpdate: true
+          omitNameDuringUpdate: true
+          artifacts: "airbluem-native-ios-unsigned-${{ needs.meta.outputs.version }}.ipa"
+          token: ${{ secrets.GITHUB_TOKEN }}

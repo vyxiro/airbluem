@@ -10,7 +10,7 @@ on:
         type: string
   push:
     tags:
-      - 'v*'
+      - 'v4*'
 
 concurrency:
   group: airbluem-release-pipeline

@@ -1,36 +1,30 @@
-# AirBluem v4.1.0 — 4K OLED+LCD UI, Direct CDN Posters, IMDb Daily Top, State Priority & Subtitle Sync
+# AirBluem Native v5.0.0 — True High-MB Native Apps (100% Our UI + Bundled `libmpv` / FFmpeg 4K HDR)
 
 **🌐 Live Web App:** **[https://cinehole.onrender.com/home](https://cinehole.onrender.com/home)**
 
-Every release file is **100% OUR AirBluem app** — zero third-party SkyStream clone UI anywhere.
+Every single app in **v5.0.0** is **100% OUR native AirBluem Sakura Glass `#000000` OLED+LCD app** — **ZERO third-party SkyStream clone UI** — with **real bundled `libmpv` + FFmpeg C libraries** directly inside the APK and IPA for on-device **4K HDR, MKV, AC3, EAC3, DTS, HEVC/H.265, multi-audio track switching, and live subtitle delay sync**.
 
 ## Downloads
 
 | Device | File | Notes |
 | --- | --- | --- |
-| **Android Phone, Tablet & TV** | `airbluem-android-tv-v4.1.0.apk` | 100% AirBluem UI + Leanback TV + D-pad + Native Capacitor 7 plugins + `#000000` OLED splash |
-| **iPhone & iPad (Unsigned IPA)** | `airbluem-ios-unsigned-v4.1.0.ipa` | 100% AirBluem UI + Native Capacitor 7 plugins *(AltStore / SideStore / TrollStore / Sideloadly)* |
-| **Web Browser / PWA** | [cinehole.onrender.com/home](https://cinehole.onrender.com/home) | Instant zero-install access |
+| **Android Phones & 4K TVs (`arm64-v8a`)** | `airbluem-native-android-arm64-v5.0.0.apk` | Native Flutter + bundled `libmpv`/FFmpeg (~50–65 MB) |
+| **Low-End Android TVs & Fire Sticks (`armeabi-v7a`)** | `airbluem-native-tv-armv7-v5.0.0.apk` | Native Flutter + bundled `libmpv`/FFmpeg (~45–60 MB) |
+| **Android Universal (All Devices)** | `airbluem-native-android-universal-v5.0.0.apk` | Works on every phone, tablet & TV (~95–120 MB) |
+| **iPhone & iPad (Unsigned IPA)** | `airbluem-native-ios-unsigned-v5.0.0.ipa` | Native Flutter + bundled `libmpv`/FFmpeg *(AltStore / SideStore / TrollStore / Sideloadly)* (~50–75 MB) |
+| **Lite Web-Shell Apps (`v4.1.0`)** | [Releases v4.1.0](https://github.com/vyxiro/airbluem/releases/tag/v4.1.0) | Compact 2.5–7 MB Capacitor apps |
 
-## What's New in v4.1.0
+## What's Inside Native AirBluem v5.0.0
 
-- **Fixed Blank IMDb Daily Top 10 & App Top 10 Posters:**
-  - Bypassed Render's throttled `/api/poster` proxy with direct high-res **`metahub.space` → `ratingposterdb.com` CDN** artwork in `MediaCard` and `TopTenPoster`.
-  - Restored safe `.media-poster` default `opacity: 1` with smooth CSS decode fade-in.
-- **Subtitle Fetching & Sync Overhaul:**
-  - Migrated retired `RosettaSubs` to `https://rosettasubs.mwatney.com/manifest.json` (`v1.3.0`) and stripped legacy warning cues.
-  - Added release-name & FPS matching (`WEBRip`/`BluRay`/`YTS`/`Top Pick`), gzip/Windows-1252 decoding, RAM-cached server-side **`?offset=`** shifting, FFmpeg remux offset locking, forced `track.mode = 'showing'`, and **`-2s / -0.5s / -0.1s / Reset / +0.1s / +0.5s / +2s`** sync controls.
-- **IMDb Daily Top 10, Zero-Key Recommendations & Per-OTT App Systems:**
-  - Added **`Trakt Daily Trending`** (`100` movies + `100` series daily) and fixed Rotten Tomatoes `rtfresh_movie` / `rtfresh_series`.
-  - Every OTT logo click (`Netflix`, `Prime Video`, `Disney+`, `Apple TV+`, `Max`, `Hotstar+`, `MUBI`, `Crunchyroll`, `IMDb Top`, `Fresh Hits`, `Anime`) launches its own **`Top 10 Today on <App>`**, **Highest Rated (IMDb)**, **Fresh Releases**, and **Recommended For You** shelves.
-- **IP Region + State-Level Prioritization:**
-  - Auto-detects country & Indian state via edge headers / `ipwho.is` / `get.geojs.io` (24h cached, private) and surfaces **`Trending in <State> · <Language>`** (e.g. `Malayalam · Kerala`) below IMDb Daily Top 10 — editable manually under **Settings → Region & Recommendations**.
-- **Rich Movie Info & Faster Real Servers:**
-  - Zero-key Wikipedia + IMDb enricher adds real **plot synopsis, genres, language, country, screenplay, IMDb ID**, and **real cast portrait photos** in ~276ms.
-  - Faster Wave 1/2 real-server scan (`3.6s` / `2.8s`) displaying real `quality` + `latencyMs` with zero fake servers.
-  - Language-matched Netflix-style **`More Like This`** recommendations on every movie & series.
-- **4K OLED + LCD Contrast & 60/120Hz Smoothness:**
-  - True `#000000` OLED canvas + calibrated specular obsidian card elevation, crisp LCD text contrast, smooth poster fade, and capped `18px` mobile/TV dock blur.
-- **Service Audit Cleanup:**
-  - Added **`Hexated ML/TA`** CloudStream repo + official `skystream-plugins`.
-  - Removed dead `Eclipsia`, `Kaleo`, and empty `PMW Stream Archive`; disabled `Comet | ElfHosted` (`403` publicly) by default.
+- **Real Bundled `libmpv` + FFmpeg 4K HDR Engine (`media_kit`)**
+  - 64 MB RAM playback buffer, hardware decoding, **MKV / AC3 / EAC3 / DTS / H.265 / HLS / MP4** playback directly on device.
+  - **In-player Audio Track switcher** (real embedded multi-audio tracks).
+  - **Online Subtitles (`OpenSubtitles v3`, `RosettaSubs v1.3.0`, `TheSubtitleDB`) + Live `sub-delay` sync** (`-2s / -0.5s / -0.1s / Reset / +0.1s / +0.5s / +2s`).
+  - Paste **any direct `.m3u8` / `.mp4` / `.mkv` URL** in Search to play natively.
+- **Standalone On-Device Catalog & Info Engine** (works even when Render is sleeping!)
+  - Direct **IMDb Daily Top 10** (Trakt live trending + Cinemeta), **OTT Platform Logos** (Netflix, Prime Video, Disney+, Apple TV+, Max, Hotstar+, MUBI, Crunchyroll, IMDb Top, Fresh Hits, Anime) — each with its own **Top 10 Today**, **Highest Rated (IMDb)**, **Fresh Releases**, and **Recommended For You**.
+  - **IP Region + State-Level Priority** (`ipwho.is` → `get.geojs.io`, e.g. `Kerala, India → Malayalam`) with manual override in Settings.
+  - **Direct Metahub → RPDB CDN posters** (never blank!).
+  - **Wikipedia + IMDb enricher** for full plot synopsis, genres, language, country, screenplay, and **real cast portrait photos** + language-matched **`More Like This`**.
+- **CloudStream `.cs3` Repository Directory & Custom Stremio Addon Manager** in Settings.
+- **True `#000000` OLED+LCD Sakura Glass UI** with adaptive TV sidebar rail and mobile floating glass pill dock.

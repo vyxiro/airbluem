@@ -1,0 +1,490 @@
+class CastMember {
+  final String name;
+  final String? role;
+  final String? image;
+
+  const CastMember({required this.name, this.role, this.image});
+
+  CastMember copyWith({String? image, String? role}) => CastMember(
+        name: name,
+        role: role ?? this.role,
+        image: image ?? this.image,
+      );
+
+  Map<String, dynamic> toJson() => {'name': name, 'role': role, 'image': image};
+  factory CastMember.fromJson(Map<String, dynamic> j) => CastMember(
+        name: (j['name'] ?? '').toString(),
+        role: j['role']?.toString(),
+        image: j['image']?.toString(),
+      );
+}
+
+class EpisodeItem {
+  final String id;
+  final String name;
+  final int season;
+  final int episode;
+  final String? description;
+  final String? posterUrl;
+
+  const EpisodeItem({
+    required this.id,
+    required this.name,
+    required this.season,
+    required this.episode,
+    this.description,
+    this.posterUrl,
+  });
+}
+
+class StreamSource {
+  final String url;
+  final String source;
+  final String quality;
+  final String provider;
+  final int? latencyMs;
+  final String? description;
+  final Map<String, String> headers;
+  final List<String> languages;
+  final bool isDualAudio;
+
+  const StreamSource({
+    required this.url,
+    required this.source,
+    this.quality = 'Auto',
+    this.provider = 'Direct',
+    this.latencyMs,
+    this.description,
+    this.headers = const {},
+    this.languages = const [],
+    this.isDualAudio = false,
+  });
+
+  factory StreamSource.fromJson(Map<String, dynamic> j, String serverBase) {
+    var rawUrl = (j['rawUrl'] ?? j['url'] ?? '').toString();
+    if (rawUrl.startsWith('/')) {
+      rawUrl = '$serverBase$rawUrl';
+    }
+    final rawHeaders = j['headers'];
+    final hdrs = <String, String>{};
+    if (rawHeaders is Map) {
+      rawHeaders.forEach((k, v) {
+        if (v != null) hdrs[k.toString()] = v.toString();
+      });
+    }
+    final langs = <String>[];
+    if (j['languages'] is List) {
+      for (final l in j['languages'] as List) {
+        langs.add(l.toString());
+      }
+    }
+    return StreamSource(
+      url: rawUrl,
+      source: (j['source'] ?? j['name'] ?? 'Fast Mirror').toString(),
+      quality: (j['quality'] ?? 'Auto').toString(),
+      provider: (j['provider'] ?? 'Mirror').toString(),
+      latencyMs: j['latencyMs'] is num ? (j['latencyMs'] as num).toInt() : null,
+      description: j['description']?.toString(),
+      headers: hdrs,
+      languages: langs,
+      isDualAudio: j['isDualAudio'] == true,
+    );
+  }
+}
+
+class SubtitleTrack {
+  final String id;
+  final String url;
+  final String lang;
+  final String label;
+  final String? release;
+
+  const SubtitleTrack({
+    required this.id,
+    required this.url,
+    required this.lang,
+    required this.label,
+    this.release,
+  });
+}
+
+class MediaItem {
+  final String id;
+  final String imdbId;
+  final String title;
+  final String type; // movie | series | anime
+  final String posterUrl;
+  final String bannerUrl;
+  final String logoUrl;
+  final String? description;
+  final int? year;
+  final double? score;
+  final String? runtime;
+  final String? director;
+  final String? writer;
+  final String? languageCode;
+  final String? languageName;
+  final String? country;
+  final List<String> genres;
+  final List<CastMember> cast;
+  final List<EpisodeItem> episodes;
+
+  const MediaItem({
+    required this.id,
+    required this.imdbId,
+    required this.title,
+    this.type = 'movie',
+    this.posterUrl = '',
+    this.bannerUrl = '',
+    this.logoUrl = '',
+    this.description,
+    this.year,
+    this.score,
+    this.runtime,
+    this.director,
+    this.writer,
+    this.languageCode,
+    this.languageName,
+    this.country,
+    this.genres = const [],
+    this.cast = const [],
+    this.episodes = const [],
+  });
+
+  List<String> get posterCandidates {
+    final out = <String>[];
+    final clean = posterUrl.trim();
+    if (clean.isNotEmpty && !clean.startsWith('/api/poster?')) {
+      out.add(clean.replaceAll('/poster/small/', '/poster/medium/'));
+    }
+    if (RegExp(r'^tt\d{5,12}$').hasMatch(imdbId)) {
+      final m = 'https://images.metahub.space/poster/medium/$imdbId/img';
+      final r = 'https://api.ratingposterdb.com/t0-free-rpdb/imdb/poster-default/$imdbId.jpg';
+      if (!out.contains(m)) out.add(m);
+      if (!out.contains(r)) out.add(r);
+    }
+    return out;
+  }
+
+  MediaItem copyWith({
+    String? description,
+    String? director,
+    String? writer,
+    String? languageCode,
+    String? languageName,
+    String? country,
+    List<String>? genres,
+    List<CastMember>? cast,
+    List<EpisodeItem>? episodes,
+    double? score,
+    int? year,
+    String? runtime,
+    String? bannerUrl,
+    String? posterUrl,
+  }) =>
+      MediaItem(
+        id: id,
+        imdbId: imdbId,
+        title: title,
+        type: type,
+        posterUrl: posterUrl ?? this.posterUrl,
+        bannerUrl: bannerUrl ?? this.bannerUrl,
+        logoUrl: logoUrl,
+        description: description ?? this.description,
+        year: year ?? this.year,
+        score: score ?? this.score,
+        runtime: runtime ?? this.runtime,
+        director: director ?? this.director,
+        writer: writer ?? this.writer,
+        languageCode: languageCode ?? this.languageCode,
+        languageName: languageName ?? this.languageName,
+        country: country ?? this.country,
+        genres: genres ?? this.genres,
+        cast: cast ?? this.cast,
+        episodes: episodes ?? this.episodes,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'imdbId': imdbId,
+        'title': title,
+        'type': type,
+        'posterUrl': posterUrl,
+        'bannerUrl': bannerUrl,
+        'logoUrl': logoUrl,
+        'description': description,
+        'year': year,
+        'score': score,
+        'runtime': runtime,
+        'director': director,
+        'writer': writer,
+        'languageCode': languageCode,
+        'languageName': languageName,
+        'country': country,
+        'genres': genres,
+        'cast': cast.map((c) => c.toJson()).toList(),
+      };
+
+  factory MediaItem.fromJson(Map<String, dynamic> j) => MediaItem(
+        id: (j['id'] ?? '').toString(),
+        imdbId: (j['imdbId'] ?? '').toString(),
+        title: (j['title'] ?? 'Untitled').toString(),
+        type: (j['type'] ?? 'movie').toString(),
+        posterUrl: (j['posterUrl'] ?? '').toString(),
+        bannerUrl: (j['bannerUrl'] ?? '').toString(),
+        logoUrl: (j['logoUrl'] ?? '').toString(),
+        description: j['description']?.toString(),
+        year: j['year'] is num ? (j['year'] as num).toInt() : null,
+        score: j['score'] is num ? (j['score'] as num).toDouble() : null,
+        runtime: j['runtime']?.toString(),
+        director: j['director']?.toString(),
+        writer: j['writer']?.toString(),
+        languageCode: j['languageCode']?.toString(),
+        languageName: j['languageName']?.toString(),
+        country: j['country']?.toString(),
+        genres: j['genres'] is List ? (j['genres'] as List).map((e) => e.toString()).toList() : const [],
+        cast: j['cast'] is List
+            ? (j['cast'] as List).whereType<Map<String, dynamic>>().map(CastMember.fromJson).toList()
+            : const [],
+      );
+
+  factory MediaItem.fromStremioMeta(Map<String, dynamic> m, {String fallbackType = 'movie'}) {
+    final rawId = (m['imdb_id'] ?? m['id'] ?? '').toString().trim();
+    final imdb = rawId.startsWith('tt') ? rawId : '';
+    final type = (m['type'] ?? fallbackType).toString() == 'series' ? 'series' : fallbackType;
+    final title = (m['name'] ?? m['title'] ?? 'Untitled').toString().trim();
+    final rel = (m['releaseInfo'] ?? m['year'] ?? '').toString();
+    final ym = RegExp(r'\b(19|20)\d{2}\b').firstMatch(rel);
+    final rating = double.tryParse((m['imdbRating'] ?? '').toString());
+    final rawPoster = (m['poster'] ?? (imdb.isNotEmpty ? 'https://images.metahub.space/poster/medium/$imdb/img' : ''))
+        .toString()
+        .replaceAll('/poster/small/', '/poster/medium/');
+    final rawBanner = (m['background'] ?? (imdb.isNotEmpty ? 'https://images.metahub.space/background/medium/$imdb/img' : '')).toString();
+    final rawLogo = imdb.isNotEmpty ? 'https://images.metahub.space/logo/medium/$imdb/img' : '';
+    final genres = m['genres'] is List
+        ? (m['genres'] as List).map((e) => e.toString()).toList()
+        : (m['genre'] is List ? (m['genre'] as List).map((e) => e.toString()).toList() : <String>[]);
+    final cast = <CastMember>[];
+    if (m['cast'] is List) {
+      for (final c in m['cast'] as List) {
+        if (c is String && c.trim().isNotEmpty) {
+          cast.add(CastMember(name: c.trim()));
+        } else if (c is Map && c['name'] != null) {
+          cast.add(CastMember(name: c['name'].toString(), role: c['role']?.toString(), image: c['image']?.toString()));
+        }
+      }
+    }
+    String? director;
+    if (m['director'] is List && (m['director'] as List).isNotEmpty) {
+      director = (m['director'] as List).map((e) => e.toString()).join(', ');
+    } else if (m['director'] is String) {
+      director = m['director'] as String;
+    }
+    String? writer;
+    if (m['writer'] is List && (m['writer'] as List).isNotEmpty) {
+      writer = (m['writer'] as List).map((e) => e.toString()).join(', ');
+    }
+    final eps = <EpisodeItem>[];
+    if (type != 'movie' && m['videos'] is List) {
+      for (final v in m['videos'] as List) {
+        if (v is! Map) continue;
+        final s = (v['season'] is num ? (v['season'] as num).toInt() : 1);
+        final e = (v['episode'] is num ? (v['episode'] as num).toInt() : 1);
+        eps.add(EpisodeItem(
+          id: (v['id'] ?? '$rawId:$s:$e').toString(),
+          name: (v['title'] ?? v['name'] ?? 'Episode $e').toString(),
+          season: s,
+          episode: e,
+          description: v['overview']?.toString(),
+          posterUrl: v['thumbnail']?.toString(),
+        ));
+      }
+    }
+    return MediaItem(
+      id: rawId.isNotEmpty ? rawId : title,
+      imdbId: imdb,
+      title: title,
+      type: type,
+      posterUrl: rawPoster,
+      bannerUrl: rawBanner,
+      logoUrl: rawLogo,
+      description: m['description']?.toString(),
+      year: ym != null ? int.tryParse(ym.group(0)!) : null,
+      score: (rating != null && rating > 0) ? rating : null,
+      runtime: m['runtime']?.toString(),
+      director: director,
+      writer: writer,
+      country: m['country']?.toString(),
+      genres: genres,
+      cast: cast,
+      episodes: eps,
+    );
+  }
+}
+
+class HistoryEntry {
+  final MediaItem item;
+  final int positionSec;
+  final int durationSec;
+  final int updatedAt;
+
+  const HistoryEntry({
+    required this.item,
+    this.positionSec = 0,
+    this.durationSec = 0,
+    required this.updatedAt,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'item': item.toJson(),
+        'positionSec': positionSec,
+        'durationSec': durationSec,
+        'updatedAt': updatedAt,
+      };
+
+  factory HistoryEntry.fromJson(Map<String, dynamic> j) => HistoryEntry(
+        item: MediaItem.fromJson((j['item'] as Map<String, dynamic>)),
+        positionSec: (j['positionSec'] is num ? (j['positionSec'] as num).toInt() : 0),
+        durationSec: (j['durationSec'] is num ? (j['durationSec'] as num).toInt() : 0),
+        updatedAt: (j['updatedAt'] is num ? (j['updatedAt'] as num).toInt() : 0),
+      );
+}
+
+class RegionInfo {
+  final String countryCode;
+  final String countryName;
+  final String regionName;
+  final String suggestedLang;
+  final String suggestedAudio;
+
+  const RegionInfo({
+    required this.countryCode,
+    required this.countryName,
+    this.regionName = '',
+    this.suggestedLang = 'en',
+    this.suggestedAudio = 'English',
+  });
+}
+
+class FeedSection {
+  final String title;
+  final String? badge;
+  final List<MediaItem> items;
+
+  const FeedSection({required this.title, this.badge, required this.items});
+}
+
+class OttPlatform {
+  final String id;
+  final String label;
+  final int colorValue;
+  final List<String> tasteGenres;
+
+  const OttPlatform({
+    required this.id,
+    required this.label,
+    required this.colorValue,
+    required this.tasteGenres,
+  });
+}
+
+class CloudStreamRepo {
+  final String name;
+  final String shortcode;
+  final String url;
+  final String description;
+  final List<String> languages;
+
+  const CloudStreamRepo({
+    required this.name,
+    required this.shortcode,
+    required this.url,
+    required this.description,
+    required this.languages,
+  });
+}
+
+class AppSettings {
+  final String regionMode; // auto | manual
+  final String preferredRegion;
+  final String preferredStateLang;
+  final String detectedRegion;
+  final String detectedRegionName;
+  final String detectedState;
+  final String preferredAudioLang;
+  final String preferredSubLang;
+  final String qualityProfile; // tv_hq | auto | data_saver
+  final String serverUrl;
+  final List<String> customAddons;
+
+  const AppSettings({
+    this.regionMode = 'auto',
+    this.preferredRegion = '',
+    this.preferredStateLang = '',
+    this.detectedRegion = '',
+    this.detectedRegionName = '',
+    this.detectedState = '',
+    this.preferredAudioLang = 'Original',
+    this.preferredSubLang = 'en',
+    this.qualityProfile = 'auto',
+    this.serverUrl = 'https://cinehole.onrender.com',
+    this.customAddons = const [],
+  });
+
+  AppSettings copyWith({
+    String? regionMode,
+    String? preferredRegion,
+    String? preferredStateLang,
+    String? detectedRegion,
+    String? detectedRegionName,
+    String? detectedState,
+    String? preferredAudioLang,
+    String? preferredSubLang,
+    String? qualityProfile,
+    String? serverUrl,
+    List<String>? customAddons,
+  }) =>
+      AppSettings(
+        regionMode: regionMode ?? this.regionMode,
+        preferredRegion: preferredRegion ?? this.preferredRegion,
+        preferredStateLang: preferredStateLang ?? this.preferredStateLang,
+        detectedRegion: detectedRegion ?? this.detectedRegion,
+        detectedRegionName: detectedRegionName ?? this.detectedRegionName,
+        detectedState: detectedState ?? this.detectedState,
+        preferredAudioLang: preferredAudioLang ?? this.preferredAudioLang,
+        preferredSubLang: preferredSubLang ?? this.preferredSubLang,
+        qualityProfile: qualityProfile ?? this.qualityProfile,
+        serverUrl: serverUrl ?? this.serverUrl,
+        customAddons: customAddons ?? this.customAddons,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'regionMode': regionMode,
+        'preferredRegion': preferredRegion,
+        'preferredStateLang': preferredStateLang,
+        'detectedRegion': detectedRegion,
+        'detectedRegionName': detectedRegionName,
+        'detectedState': detectedState,
+        'preferredAudioLang': preferredAudioLang,
+        'preferredSubLang': preferredSubLang,
+        'qualityProfile': qualityProfile,
+        'serverUrl': serverUrl,
+        'customAddons': customAddons,
+      };
+
+  factory AppSettings.fromJson(Map<String, dynamic> j) => AppSettings(
+        regionMode: (j['regionMode'] ?? 'auto').toString(),
+        preferredRegion: (j['preferredRegion'] ?? '').toString(),
+        preferredStateLang: (j['preferredStateLang'] ?? '').toString(),
+        detectedRegion: (j['detectedRegion'] ?? '').toString(),
+        detectedRegionName: (j['detectedRegionName'] ?? '').toString(),
+        detectedState: (j['detectedState'] ?? '').toString(),
+        preferredAudioLang: (j['preferredAudioLang'] ?? 'Original').toString(),
+        preferredSubLang: (j['preferredSubLang'] ?? 'en').toString(),
+        qualityProfile: (j['qualityProfile'] ?? 'auto').toString(),
+        serverUrl: (j['serverUrl'] ?? 'https://cinehole.onrender.com').toString(),
+        customAddons: j['customAddons'] is List
+            ? (j['customAddons'] as List).map((e) => e.toString()).toList()
+            : const [],
+      );
+}

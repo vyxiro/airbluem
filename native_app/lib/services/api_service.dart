@@ -1,0 +1,578 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import '../models.dart';
+
+class AirBluemApi {
+  static const _cinemeta = 'https://v3-cinemeta.strem.io';
+  static const _trakt = 'https://2ecbbd610840-trakt.baby-beamup.club';
+  static const _sc = 'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club';
+  static const _rt = 'https://7a82163c306e-rottentomatoes.baby-beamup.club';
+  static const _india = 'https://indiastreams.rdata.in';
+  static const _mlHub = 'https://tcl65.pythonanywhere.com';
+  static const _inReg = 'https://indian-regional-catalog.vercel.app';
+  static const _kitsu = 'https://anime-kitsu.strem.fun';
+  static const _openSubs = 'https://opensubtitles-v3.strem.io';
+  static const _rosetta = 'https://rosettasubs.mwatney.com';
+  static const _subDb = 'https://api.thesubtitledb.org/integrations/stremio';
+
+  static const ottPlatforms = <OttPlatform>[
+    OttPlatform(id: 'all', label: 'All Apps', colorValue: 0xFFFF6B9D, tasteGenres: []),
+    OttPlatform(id: 'nfx', label: 'Netflix', colorValue: 0xFFE50914, tasteGenres: ['Thriller', 'Crime', 'Drama', 'Sci-Fi']),
+    OttPlatform(id: 'amp', label: 'Prime Video', colorValue: 0xFF00A8E1, tasteGenres: ['Action', 'Thriller', 'Comedy', 'Adventure']),
+    OttPlatform(id: 'dnp', label: 'Disney+', colorValue: 0xFF1F80E0, tasteGenres: ['Animation', 'Fantasy', 'Family', 'Adventure']),
+    OttPlatform(id: 'atp', label: 'Apple TV+', colorValue: 0xFFE5E7EB, tasteGenres: ['Sci-Fi', 'Drama', 'Mystery', 'Thriller']),
+    OttPlatform(id: 'hbm', label: 'Max', colorValue: 0xFF6366F1, tasteGenres: ['Drama', 'Crime', 'Fantasy', 'History']),
+    OttPlatform(id: 'hstzee', label: 'Hotstar+', colorValue: 0xFF8B5CF6, tasteGenres: ['Action', 'Drama', 'Comedy', 'Thriller']),
+    OttPlatform(id: 'mubi', label: 'MUBI', colorValue: 0xFFE2E8F0, tasteGenres: ['Drama', 'Biography', 'Mystery', 'Romance']),
+    OttPlatform(id: 'cru', label: 'Crunchyroll', colorValue: 0xFFF47521, tasteGenres: ['Animation', 'Action', 'Fantasy']),
+    OttPlatform(id: 'imdb', label: 'IMDb Top', colorValue: 0xFFF5C518, tasteGenres: ['Drama', 'Crime', 'Sci-Fi', 'Action']),
+    OttPlatform(id: 'rt', label: 'Fresh Hits', colorValue: 0xFFFA320A, tasteGenres: ['Drama', 'Comedy', 'Thriller', 'Sci-Fi']),
+    OttPlatform(id: 'anime', label: 'Anime', colorValue: 0xFFC084FC, tasteGenres: ['Animation', 'Fantasy', 'Adventure']),
+  ];
+
+  static const cs3Repos = <CloudStreamRepo>[
+    CloudStreamRepo(
+      name: 'Phisher Repo',
+      shortcode: 'phisherrepo',
+      url: 'https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/refs/heads/builds/repo.json',
+      description: '89+ Indian regional, South Indian & global plugins (Tamilblasters, Movierulz, UHDmovies).',
+      languages: ['Malayalam', 'Tamil', 'Telugu', 'Hindi', 'English'],
+    ),
+    CloudStreamRepo(
+      name: 'CNC Verse',
+      shortcode: 'cncverse',
+      url: 'https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/refs/heads/builds/CNC.json',
+      description: 'Einthusan, Tamilian, Moviezwap & SunGo.',
+      languages: ['Malayalam', 'Tamil', 'Telugu', 'Hindi'],
+    ),
+    CloudStreamRepo(
+      name: 'CloudStream MegaRepo',
+      shortcode: 'megarepo',
+      url: 'https://raw.githubusercontent.com/self-similarity/MegaRepo/builds/repo.json',
+      description: 'All-in-one CloudStream meta repo.',
+      languages: ['Multi'],
+    ),
+    CloudStreamRepo(
+      name: 'Raghav Repo',
+      shortcode: 'raghav766',
+      url: 'https://raw.githubusercontent.com/KSHITIJ8473/raghav/builds/repo.json',
+      description: 'Indian regional, Bollywood, Hollywood & anime.',
+      languages: ['Malayalam', 'Hindi', 'Tamil', 'English'],
+    ),
+    CloudStreamRepo(
+      name: 'Indflix Repo',
+      shortcode: 'indflix',
+      url: 'https://raw.githubusercontent.com/dipender98/Indflix/builds/repo.json',
+      description: 'Multi-audio Indian regional providers.',
+      languages: ['Malayalam', 'Tamil', 'Telugu', 'Hindi', 'Kannada'],
+    ),
+    CloudStreamRepo(
+      name: 'Hexated ML/TA',
+      shortcode: 'malayalam',
+      url: 'https://raw.githubusercontent.com/JoeTinnySpace/cloudstream-extensions-hexated/builds/repo.json',
+      description: 'Malayalam & Tamil prioritized Hexated fork.',
+      languages: ['Malayalam', 'Tamil', 'Telugu', 'Hindi'],
+    ),
+  ];
+
+  static const stateLabels = <String, String>{
+    'ml': 'Malayalam · Kerala',
+    'ta': 'Tamil · Tamil Nadu',
+    'te': 'Telugu · Telangana/AP',
+    'kn': 'Kannada · Karnataka',
+    'bn': 'Bengali · West Bengal',
+    'mr': 'Marathi · Maharashtra',
+    'gu': 'Gujarati · Gujarat',
+    'pa': 'Punjabi · Punjab',
+    'hi': 'Hindi · India',
+    'ja': 'Anime · Japan',
+    'ko': 'Korean · South Korea',
+  };
+
+  static Future<Map<String, dynamic>?> _getJson(String url, {int timeoutSec = 7}) async {
+    try {
+      final r = await http
+          .get(Uri.parse(url), headers: {'User-Agent': 'AirBluem/5.0'})
+          .timeout(Duration(seconds: timeoutSec));
+      if (r.statusCode < 200 || r.statusCode >= 300) return null;
+      final d = jsonDecode(utf8.decode(r.bodyBytes));
+      return d is Map<String, dynamic> ? d : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<List<MediaItem>> fetchCatalog(String url, {String fallbackType = 'movie', int limit = 24}) async {
+    final data = await _getJson(url, timeoutSec: 7);
+    final metas = data?['metas'];
+    if (metas is! List) return [];
+    final out = <MediaItem>[];
+    final seen = <String>{};
+    for (final m in metas) {
+      if (m is! Map<String, dynamic>) continue;
+      final item = MediaItem.fromStremioMeta(m, fallbackType: fallbackType);
+      if (item.title.isEmpty || seen.contains(item.id)) continue;
+      seen.add(item.id);
+      out.add(item);
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
+
+  static Future<RegionInfo> detectRegion() async {
+    // 1. Primary: ipwho.is (fast, includes Indian state!)
+    final j = await _getJson('https://ipwho.is/', timeoutSec: 4);
+    String cc = (j?['country_code'] ?? '').toString().toUpperCase();
+    String cn = (j?['country'] ?? '').toString();
+    String st = (j?['region'] ?? '').toString();
+
+    // 2. Fallback: geojs.io
+    if (cc.isEmpty) {
+      final g = await _getJson('https://get.geojs.io/v1/ip/geo.json', timeoutSec: 4);
+      cc = (g?['country_code'] ?? '').toString().toUpperCase();
+      cn = (g?['country'] ?? '').toString();
+      st = (g?['region'] ?? '').toString();
+    }
+
+    if (cc.isEmpty) {
+      return const RegionInfo(countryCode: 'GLOBAL', countryName: 'Global');
+    }
+
+    String lang = 'en';
+    String audio = 'English';
+    final low = st.toLowerCase();
+    if (cc == 'IN') {
+      if (low.contains('kerala') || low.contains('lakshadweep')) {
+        lang = 'ml'; audio = 'Malayalam';
+      } else if (low.contains('tamil nadu') || low.contains('puducherry')) {
+        lang = 'ta'; audio = 'Tamil';
+      } else if (low.contains('telangana') || low.contains('andhra')) {
+        lang = 'te'; audio = 'Telugu';
+      } else if (low.contains('karnataka')) {
+        lang = 'kn'; audio = 'Kannada';
+      } else if (low.contains('west bengal')) {
+        lang = 'bn'; audio = 'Bengali';
+      } else if (low.contains('maharashtra') || low.contains('goa')) {
+        lang = 'mr'; audio = 'Marathi';
+      } else if (low.contains('gujarat')) {
+        lang = 'gu'; audio = 'Gujarati';
+      } else if (low.contains('punjab')) {
+        lang = 'pa'; audio = 'Punjabi';
+      } else {
+        lang = 'hi'; audio = 'Hindi';
+      }
+    } else if (cc == 'JP') {
+      lang = 'ja'; audio = 'Japanese';
+    } else if (cc == 'KR') {
+      lang = 'ko'; audio = 'Korean';
+    }
+    return RegionInfo(
+      countryCode: cc,
+      countryName: cn.isNotEmpty ? cn : cc,
+      regionName: st,
+      suggestedLang: lang,
+      suggestedAudio: audio,
+    );
+  }
+
+  static Future<({List<MediaItem> dailyTop10, List<MediaItem> stateTrending, List<MediaItem> regionalTrending, List<FeedSection> homeShelves})>
+      fetchHomeDashboard({required String regionCode, required String stateLang}) async {
+    final results = await Future.wait([
+      fetchCatalog('$_trakt/catalog/trakt/trakt_trending_movies.json', fallbackType: 'movie'),
+      fetchCatalog('$_trakt/catalog/trakt/trakt_trending_series.json', fallbackType: 'series'),
+      fetchCatalog('$_cinemeta/catalog/movie/imdbRating.json', fallbackType: 'movie'),
+      fetchCatalog('$_cinemeta/catalog/series/imdbRating.json', fallbackType: 'series'),
+      fetchCatalog('$_india/catalog/movie/trendingmovies.json', fallbackType: 'movie'),
+      stateLang == 'ml'
+          ? fetchCatalog('$_mlHub/catalog/movie/ml_movies_latest.json', fallbackType: 'movie')
+          : ['ta', 'te', 'hi', 'kn', 'bn', 'mr', 'gu', 'pa'].contains(stateLang)
+              ? fetchCatalog('$_inReg/catalog/movie/$stateLang.json', fallbackType: 'movie')
+              : stateLang == 'ja'
+                  ? fetchCatalog('$_kitsu/catalog/anime/kitsu-anime-trending.json', fallbackType: 'anime')
+                  : Future.value(<MediaItem>[]),
+      fetchCatalog('$_kitsu/catalog/anime/kitsu-anime-trending.json', fallbackType: 'anime'),
+    ]);
+
+    final dailyMov = results[0];
+    final dailySer = results[1];
+    final imdbMov = results[2];
+    final imdbSer = results[3];
+    final indiaTrend = results[4];
+    final stateList = results[5];
+    final anime = results[6];
+
+    final top10 = <MediaItem>[];
+    final seen = <String>{};
+    for (var i = 0; i < 10; i++) {
+      for (final c in [if (i < dailyMov.length) dailyMov[i], if (i < dailySer.length) dailySer[i]]) {
+        if (seen.add(c.id)) top10.add(c);
+      }
+    }
+
+    final shelves = <FeedSection>[
+      if (indiaTrend.isNotEmpty) FeedSection(title: 'Trending in India', badge: 'IN', items: indiaTrend),
+      if (imdbMov.isNotEmpty) FeedSection(title: 'Popular Movies (IMDb)', badge: 'IMDb', items: imdbMov),
+      if (imdbSer.isNotEmpty) FeedSection(title: 'Popular Series (IMDb)', badge: 'IMDb', items: imdbSer),
+      if (anime.isNotEmpty) FeedSection(title: 'Trending Anime', badge: 'ANIME', items: anime),
+    ];
+
+    return (
+      dailyTop10: top10.take(10).toList(),
+      stateTrending: stateList,
+      regionalTrending: regionCode == 'IN' ? indiaTrend : <MediaItem>[],
+      homeShelves: shelves,
+    );
+  }
+
+  static Future<List<FeedSection>> fetchOttRecommendations(OttPlatform plat) async {
+    final tasks = <(String, String?, Future<List<MediaItem>>)>[];
+    if (plat.id == 'imdb') {
+      tasks.addAll([
+        ('IMDb · Daily Trending Movies', 'TODAY', fetchCatalog('$_trakt/catalog/trakt/trakt_trending_movies.json', fallbackType: 'movie')),
+        ('IMDb · Daily Trending Series', 'TODAY', fetchCatalog('$_trakt/catalog/trakt/trakt_trending_series.json', fallbackType: 'series')),
+        ('IMDb · Top Rated Movies', 'IMDb', fetchCatalog('$_cinemeta/catalog/movie/imdbRating.json', fallbackType: 'movie')),
+        ('IMDb · Top Rated Series', 'IMDb', fetchCatalog('$_cinemeta/catalog/series/imdbRating.json', fallbackType: 'series')),
+      ]);
+    } else if (plat.id == 'rt') {
+      tasks.addAll([
+        ('Fresh Hits · Certified Fresh Movies', 'FRESH', fetchCatalog('$_rt/catalog/movie/rtfresh_movie.json', fallbackType: 'movie')),
+        ('Fresh Hits · Certified Fresh Series', 'FRESH', fetchCatalog('$_rt/catalog/series/rtfresh_series.json', fallbackType: 'series')),
+      ]);
+    } else if (plat.id == 'hstzee') {
+      tasks.addAll([
+        ('Hotstar+ · Movies', 'Hotstar+', fetchCatalog('$_india/catalog/movie/hstzee.json', fallbackType: 'movie')),
+        ('Hotstar+ · Series & TV', 'Hotstar+', fetchCatalog('$_india/catalog/series/hstzeetv.json', fallbackType: 'series')),
+        ('Hotstar+ · Recommended Indian Hits', 'FOR YOU', fetchCatalog('$_india/catalog/movie/recmov.json', fallbackType: 'movie')),
+      ]);
+    } else if (plat.id == 'mubi') {
+      tasks.addAll([
+        ('MUBI · Curated Series', 'MUBI', fetchCatalog('$_india/catalog/series/atpmub.json', fallbackType: 'series')),
+        ('MUBI · Critics Drama', 'IMDb', fetchCatalog('$_cinemeta/catalog/movie/imdbRating/genre=Drama.json', fallbackType: 'movie')),
+      ]);
+    } else if (plat.id == 'cru' || plat.id == 'anime') {
+      tasks.addAll([
+        ('${plat.label} · Popular Anime', plat.label, fetchCatalog('$_kitsu/catalog/anime/kitsu-anime-popular.json', fallbackType: 'anime')),
+        ('${plat.label} · Trending Anime', 'TODAY', fetchCatalog('$_kitsu/catalog/anime/kitsu-anime-trending.json', fallbackType: 'anime')),
+      ]);
+    } else {
+      tasks.addAll([
+        ('${plat.label} · Movies', plat.label, fetchCatalog('$_sc/catalog/movie/${plat.id}.json', fallbackType: 'movie')),
+        ('${plat.label} · Series', plat.label, fetchCatalog('$_sc/catalog/series/${plat.id}.json', fallbackType: 'series')),
+      ]);
+    }
+
+    final resolved = await Future.wait(tasks.map((t) async {
+      final list = await t.$3;
+      return FeedSection(title: t.$1, badge: t.$2, items: list);
+    }));
+    final base = resolved.where((s) => s.items.isNotEmpty).toList();
+    if (base.isEmpty) return [];
+
+    // Build per-app IMDb Highest Rated & Fresh Releases & Taste-Matched Recommendations
+    final poolMap = <String, MediaItem>{};
+    for (final s in base) {
+      for (final it in s.items) {
+        poolMap.putIfAbsent(it.id, () => it);
+      }
+    }
+    final pool = poolMap.values.toList();
+    final highestRated = pool.where((x) => (x.score ?? 0) > 0).toList()
+      ..sort((a, b) => (b.score ?? 0).compareTo(a.score ?? 0));
+    final fresh = pool.where((x) => (x.year ?? 0) >= 2022).toList()
+      ..sort((a, b) => (b.year ?? 0).compareTo(a.year ?? 0));
+
+    final tasteSet = plat.tasteGenres.map((g) => g.toLowerCase()).toSet();
+    final recs = [...pool]..sort((a, b) {
+        double sc(MediaItem m) {
+          var v = (m.score ?? 6.8) * 4;
+          for (final g in m.genres) {
+            if (tasteSet.contains(g.toLowerCase())) v += 22;
+          }
+          if ((m.year ?? 0) >= 2024) v += 10;
+          return v;
+        }
+        return sc(b).compareTo(sc(a));
+      });
+
+    return [
+      ...base,
+      if (highestRated.length >= 4) FeedSection(title: '${plat.label} · Highest Rated (IMDb)', badge: 'IMDb', items: highestRated.take(18).toList()),
+      if (fresh.length >= 4) FeedSection(title: '${plat.label} · Fresh Releases', badge: 'NEW', items: fresh.take(18).toList()),
+      if (recs.length >= 4) FeedSection(title: '${plat.label} · Recommended For You', badge: 'FOR YOU', items: recs.take(18).toList()),
+    ];
+  }
+
+  static Future<List<MediaItem>> fetchLanguageFeed(String langId) async {
+    if (langId == 'ml') {
+      final res = await Future.wait([
+        fetchCatalog('$_mlHub/catalog/movie/ml_movies_latest.json', fallbackType: 'movie'),
+        fetchCatalog('$_inReg/catalog/movie/ml.json', fallbackType: 'movie'),
+      ]);
+      final seen = <String>{};
+      return [...res[0], ...res[1]].where((x) => seen.add(x.id)).toList();
+    }
+    if (['ta', 'te', 'hi', 'kn', 'bn', 'mr', 'gu', 'pa'].contains(langId)) {
+      return fetchCatalog('$_inReg/catalog/movie/$langId.json', fallbackType: 'movie');
+    }
+    if (langId == 'ja') {
+      return fetchCatalog('$_kitsu/catalog/anime/kitsu-anime-trending.json', fallbackType: 'anime');
+    }
+    return fetchCatalog('$_cinemeta/catalog/movie/top.json', fallbackType: 'movie');
+  }
+
+  static Future<List<MediaItem>> search(String query, {int? year}) async {
+    final q = query.trim();
+    if (q.isEmpty) return [];
+    final eq = Uri.encodeComponent(q);
+    final res = await Future.wait([
+      fetchCatalog('$_cinemeta/catalog/movie/top/search=$eq.json', fallbackType: 'movie'),
+      fetchCatalog('$_cinemeta/catalog/series/top/search=$eq.json', fallbackType: 'series'),
+      fetchCatalog('$_kitsu/catalog/anime/kitsu-anime-trending/search=$eq.json', fallbackType: 'anime'),
+    ]);
+    final out = <MediaItem>[];
+    final seen = <String>{};
+    for (final list in res) {
+      for (final it in list) {
+        if (year != null && it.year != null && it.year != year) continue;
+        if (seen.add(it.id)) out.add(it);
+      }
+    }
+    return out;
+  }
+
+  static Future<MediaItem> enrichItemDetails(MediaItem base) async {
+    MediaItem merged = base;
+    // 1. Cinemeta full meta if IMDb ID present
+    if (base.imdbId.startsWith('tt')) {
+      final stType = base.type == 'series' ? 'series' : 'movie';
+      final cm = await _getJson('$_cinemeta/meta/$stType/${base.imdbId}.json', timeoutSec: 5);
+      final meta = cm?['meta'];
+      if (meta is Map<String, dynamic>) {
+        final full = MediaItem.fromStremioMeta(meta, fallbackType: stType);
+        merged = base.copyWith(
+          description: (full.description?.isNotEmpty == true) ? full.description : base.description,
+          director: full.director ?? base.director,
+          writer: full.writer ?? base.writer,
+          country: full.country ?? base.country,
+          genres: full.genres.isNotEmpty ? full.genres : base.genres,
+          cast: full.cast.isNotEmpty ? full.cast : base.cast,
+          episodes: full.episodes.isNotEmpty ? full.episodes : base.episodes,
+          score: full.score ?? base.score,
+          year: full.year ?? base.year,
+          runtime: full.runtime ?? base.runtime,
+          bannerUrl: full.bannerUrl.isNotEmpty ? full.bannerUrl : base.bannerUrl,
+          posterUrl: full.posterUrl.isNotEmpty ? full.posterUrl : base.posterUrl,
+        );
+      }
+    }
+
+    // 2. Wikipedia plot synopsis + language + country + REAL actor portraits (zero API key!)
+    final slug = merged.year != null
+        ? '${merged.title.replaceAll(' ', '_')}_(${merged.year}_${merged.type == 'series' ? 'TV_series' : 'film'})'
+        : merged.title.replaceAll(' ', '_');
+    var wiki = await _getJson('https://en.wikipedia.org/api/rest_v1/page/summary/${Uri.encodeComponent(slug)}', timeoutSec: 4);
+    final extract0 = (wiki?['extract'] ?? '').toString();
+    if (extract0.isEmpty || wiki?['type'] == 'disambiguation') {
+      final hint = [merged.title, merged.year?.toString() ?? '', merged.director ?? '', 'film'].where((e) => e.isNotEmpty).join(' ');
+      final s = await _getJson('https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${Uri.encodeComponent(hint)}&srlimit=2&format=json', timeoutSec: 4);
+      final hits = s?['query']?['search'];
+      if (hits is List && hits.isNotEmpty) {
+        final t = (hits[0]['title'] ?? '').toString().replaceAll(' ', '_');
+        wiki = await _getJson('https://en.wikipedia.org/api/rest_v1/page/summary/${Uri.encodeComponent(t)}', timeoutSec: 4);
+      }
+    }
+    final extract = (wiki?['extract'] ?? '').toString();
+    final low = extract.toLowerCase();
+    String? langCode = merged.languageCode;
+    String? langName = merged.languageName;
+    const langPairs = [
+      ('malayalam', 'ml', 'Malayalam'),
+      ('tamil', 'ta', 'Tamil'),
+      ('telugu', 'te', 'Telugu'),
+      ('hindi', 'hi', 'Hindi'),
+      ('kannada', 'kn', 'Kannada'),
+      ('bengali', 'bn', 'Bengali'),
+      ('marathi', 'mr', 'Marathi'),
+      ('korean', 'ko', 'Korean'),
+      ('japanese', 'ja', 'Japanese'),
+    ];
+    for (final lp in langPairs) {
+      if (low.contains('${lp.$1}-language') || low.contains(' ${lp.$1} film')) {
+        langCode = lp.$2;
+        langName = lp.$3;
+        break;
+      }
+    }
+    final castToFetch = merged.cast.take(8).toList();
+    final castRes = await Future.wait(castToFetch.map((c) async {
+      if (c.image != null && c.image!.isNotEmpty) return c;
+      final cj = await _getJson(
+        'https://en.wikipedia.org/api/rest_v1/page/summary/${Uri.encodeComponent(c.name.replaceAll(' ', '_'))}',
+        timeoutSec: 3,
+      );
+      final thumb = cj?['thumbnail']?['source']?.toString();
+      return thumb != null && thumb.isNotEmpty ? c.copyWith(image: thumb) : c;
+    }));
+    final mergedCast = [...castRes, ...merged.cast.skip(8)];
+
+    final inferredGenres = <String>[...merged.genres];
+    if (inferredGenres.isEmpty && extract.isNotEmpty) {
+      for (final g in ['Crime', 'Thriller', 'Action', 'Drama', 'Comedy', 'Horror', 'Mystery', 'Romance', 'Sci-Fi', 'Fantasy']) {
+        if (low.contains(g.toLowerCase()) && !inferredGenres.contains(g)) inferredGenres.add(g);
+      }
+    }
+    final country = merged.country ?? (low.contains('indian') ? 'India' : (low.contains('american') ? 'United States' : null));
+
+    return merged.copyWith(
+      description: (merged.description?.trim().length ?? 0) > 20 ? merged.description : (extract.isNotEmpty ? extract : merged.description),
+      languageCode: langCode,
+      languageName: langName,
+      country: country,
+      genres: inferredGenres,
+      cast: mergedCast,
+    );
+  }
+
+  static Future<List<MediaItem>> fetchSimilar(MediaItem item) async {
+    final tasks = <Future<List<MediaItem>>>[];
+    if (item.languageCode == 'ml') {
+      tasks.add(fetchCatalog('$_mlHub/catalog/movie/ml_movies_latest.json', fallbackType: 'movie', limit: 20));
+      tasks.add(fetchCatalog('$_inReg/catalog/movie/ml.json', fallbackType: 'movie', limit: 20));
+    } else if (item.languageCode != null && ['ta', 'te', 'hi', 'kn', 'bn', 'mr', 'pa'].contains(item.languageCode)) {
+      tasks.add(fetchCatalog('$_inReg/catalog/movie/${item.languageCode}.json', fallbackType: 'movie', limit: 20));
+    } else if (item.languageCode == 'ja' || item.type == 'anime') {
+      tasks.add(fetchCatalog('$_kitsu/catalog/anime/kitsu-anime-popular.json', fallbackType: 'anime', limit: 20));
+    } else {
+      final stType = item.type == 'series' ? 'series' : 'movie';
+      final g = item.genres.isNotEmpty ? item.genres.first : 'Action';
+      tasks.add(fetchCatalog('$_cinemeta/catalog/$stType/imdbRating/genre=${Uri.encodeComponent(g)}.json', fallbackType: stType, limit: 20));
+      tasks.add(fetchCatalog('$_trakt/catalog/trakt/${stType == 'series' ? 'trakt_trending_series' : 'trakt_trending_movies'}.json', fallbackType: stType, limit: 20));
+    }
+    final res = await Future.wait(tasks);
+    final seen = <String>{item.id, item.imdbId};
+    final out = <MediaItem>[];
+    for (final list in res) {
+      for (final x in list) {
+        if (x.title.toLowerCase() == item.title.toLowerCase()) continue;
+        if (seen.add(x.id)) out.add(x);
+      }
+    }
+    return out.take(16).toList();
+  }
+
+  static Future<List<SubtitleTrack>> fetchSubtitles(MediaItem item, {EpisodeItem? episode, String preferredLang = 'en'}) async {
+    if (!item.imdbId.startsWith('tt')) return [];
+    final stType = item.type == 'series' ? 'series' : 'movie';
+    final subId = (episode != null && item.type == 'series')
+        ? '${item.imdbId}:${episode.season}:${episode.episode}'
+        : item.imdbId;
+
+    final sources = [
+      ('OpenSubtitles v3', '$_openSubs/subtitles/$stType/$subId.json'),
+      ('RosettaSubs', '$_rosetta/subtitles/$stType/$subId.json'),
+      ('TheSubtitleDB', '$_subDb/subtitles/$stType/$subId.json'),
+    ];
+    final out = <SubtitleTrack>[];
+    final seen = <String>{};
+    await Future.wait(sources.map((src) async {
+      final d = await _getJson(src.$2, timeoutSec: 5);
+      final list = d?['subtitles'];
+      if (list is! List) return;
+      for (final s in list) {
+        if (s is! Map) continue;
+        final url = (s['url'] ?? '').toString().trim();
+        if (url.isEmpty || !seen.add(url)) continue;
+        final lang = (s['lang'] ?? 'en').toString();
+        final rel = (s['movieReleaseName'] ?? s['subtitleFileName'] ?? s['label'] ?? '').toString();
+        final shortRel = rel.length > 26 ? '${rel.substring(0, 26)}…' : rel;
+        out.add(SubtitleTrack(
+          id: '${src.$1}_${out.length}',
+          url: url,
+          lang: lang,
+          label: shortRel.isNotEmpty ? '${lang.toUpperCase()} · $shortRel · ${src.$1}' : '${lang.toUpperCase()} · ${src.$1}',
+          release: rel,
+        ));
+      }
+    }));
+
+    final pref = preferredLang.toLowerCase();
+    int rank(SubtitleTrack s) {
+      final l = s.lang.toLowerCase();
+      if (l.startsWith(pref.substring(0, pref.length >= 2 ? 2 : 1))) return 0;
+      if (l.startsWith('en')) return 1;
+      return 2;
+    }
+
+    out.sort((a, b) => rank(a).compareTo(rank(b)));
+    return out.take(60).toList();
+  }
+
+  static Future<List<StreamSource>> fetchRealStreams({
+    required MediaItem item,
+    EpisodeItem? episode,
+    required String serverUrl,
+    required String qualityProfile,
+    List<String> customAddons = const [],
+  }) async {
+    final base = serverUrl.replaceAll(RegExp(r'/$'), '');
+    final out = <StreamSource>[];
+    final seen = <String>{};
+
+    // 1. Live AirBluem fast stream race (returns verified real HTTP/HLS/MP4 mirrors + latencyMs!)
+    final backendFuture = () async {
+      try {
+        final r = await http
+            .post(
+              Uri.parse('$base/api/streams/fast'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'title': item.title,
+                'imdbId': item.imdbId.isNotEmpty ? item.imdbId : null,
+                'type': item.type,
+                'season': episode?.season,
+                'episode': episode?.episode,
+                'qualityProfile': qualityProfile,
+              }),
+            )
+            .timeout(const Duration(seconds: 9));
+        if (r.statusCode == 200) {
+          final j = jsonDecode(r.body) as Map<String, dynamic>;
+          final list = j['streams'];
+          if (list is List) {
+            for (final s in list) {
+              if (s is Map<String, dynamic>) {
+                final parsed = StreamSource.fromJson(s, base);
+                if (parsed.url.isNotEmpty && seen.add(parsed.url)) {
+                  out.add(parsed);
+                }
+              }
+            }
+          }
+        }
+      } catch (_) {
+        // Standalone fallback continues below even if Render is sleeping/offline!
+      }
+    }();
+
+    // 2. Direct user-added Stremio stream addons (works 100% independently of Render!)
+    final customFutures = customAddons.map((manifestUrl) async {
+      if (!item.imdbId.startsWith('tt')) return;
+      final cleanBase = manifestUrl.replaceAll(RegExp(r'/manifest\.json.*$', caseSensitive: false), '');
+      final stType = item.type == 'series' ? 'series' : 'movie';
+      final id = (episode != null && item.type == 'series') ? '${item.imdbId}:${episode.season}:${episode.episode}' : item.imdbId;
+      final d = await _getJson('$cleanBase/stream/$stType/$id.json', timeoutSec: 7);
+      final list = d?['streams'];
+      if (list is! List) return;
+      for (final s in list) {
+        if (s is Map<String, dynamic> && s['url'] != null) {
+          final parsed = StreamSource.fromJson(s, base);
+          if (parsed.url.isNotEmpty && seen.add(parsed.url)) out.add(parsed);
+        }
+      }
+    });
+
+    await Future.wait([backendFuture, ...customFutures]);
+    return out;
+  }
+}

@@ -1,0 +1,291 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:media_kit/media_kit.dart';
+import 'services/store_service.dart';
+import 'screens/home_screen.dart';
+import 'screens/search_screen.dart';
+import 'screens/library_screen.dart';
+import 'screens/settings_screen.dart';
+import 'theme.dart';
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  MediaKit.ensureInitialized();
+  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: Brightness.light,
+    systemNavigationBarColor: AirBluemTheme.bg,
+    systemNavigationBarIconBrightness: Brightness.light,
+  ));
+  final store = StoreService();
+  await store.init();
+  runApp(AirBluemApp(store: store));
+}
+
+class AirBluemApp extends StatelessWidget {
+  final StoreService store;
+  const AirBluemApp({super.key, required this.store});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'AirBluem',
+      debugShowCheckedModeBanner: false,
+      theme: AirBluemTheme.darkTheme(),
+      home: _SplashGate(store: store),
+    );
+  }
+}
+
+class _SplashGate extends StatefulWidget {
+  final StoreService store;
+  const _SplashGate({required this.store});
+
+  @override
+  State<_SplashGate> createState() => _SplashGateState();
+}
+
+class _SplashGateState extends State<_SplashGate> with SingleTickerProviderStateMixin {
+  bool _showSplash = true;
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..forward();
+    Timer(const Duration(milliseconds: 1150), () {
+      if (mounted) setState(() => _showSplash = false);
+    });
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_showSplash) {
+      return Scaffold(
+        backgroundColor: AirBluemTheme.bg,
+        body: Center(
+          child: FadeTransition(
+            opacity: CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic),
+            child: ScaleTransition(
+              scale: Tween(begin: 0.9, end: 1.0).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic)),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 86,
+                    height: 86,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(26),
+                      gradient: AirBluemTheme.brandGradient,
+                      boxShadow: [
+                        BoxShadow(
+                          color: AirBluemTheme.primary.withOpacity(0.42),
+                          blurRadius: 34,
+                          spreadRadius: 2,
+                        ),
+                      ],
+                    ),
+                    child: const Icon(Icons.play_arrow_rounded, size: 52, color: Colors.white),
+                  ),
+                  const SizedBox(height: 18),
+                  RichText(
+                    text: const TextSpan(
+                      style: TextStyle(fontSize: 34, fontWeight: FontWeight.w900, letterSpacing: -0.8),
+                      children: [
+                        TextSpan(text: 'Air', style: TextStyle(color: Colors.white)),
+                        TextSpan(text: 'Bluem', style: TextStyle(color: AirBluemTheme.primary)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'CINEMA BEYOND · NATIVE 4K HDR',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 2.2,
+                      color: AirBluemTheme.textSubtle,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return MainShell(store: widget.store);
+  }
+}
+
+class MainShell extends StatefulWidget {
+  final StoreService store;
+  const MainShell({super.key, required this.store});
+
+  @override
+  State<MainShell> createState() => _MainShellState();
+}
+
+class _MainShellState extends State<MainShell> {
+  int _tab = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final isWide = MediaQuery.of(context).size.width >= 760;
+    final pages = [
+      HomeScreen(store: widget.store, onOpenSearch: () => setState(() => _tab = 1)),
+      SearchScreen(store: widget.store),
+      LibraryScreen(store: widget.store),
+      SettingsScreen(store: widget.store),
+    ];
+
+    const navItems = [
+      (Icons.home_rounded, 'Home'),
+      (Icons.search_rounded, 'Search'),
+      (Icons.video_library_rounded, 'Library'),
+      (Icons.settings_rounded, 'Settings'),
+    ];
+
+    if (isWide) {
+      return Scaffold(
+        backgroundColor: AirBluemTheme.bg,
+        body: Row(
+          children: [
+            Container(
+              width: 82,
+              decoration: const BoxDecoration(
+                color: Color(0xD907070C),
+                border: Border(right: BorderSide(color: AirBluemTheme.border)),
+              ),
+              child: SafeArea(
+                child: Column(
+                  children: [
+                    const SizedBox(height: 18),
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(13),
+                        gradient: AirBluemTheme.brandGradient,
+                      ),
+                      child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 26),
+                    ),
+                    const Spacer(),
+                    for (var i = 0; i < navItems.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(16),
+                          onTap: () => setState(() => _tab = i),
+                          child: Container(
+                            width: 66,
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(16),
+                              gradient: _tab == i ? AirBluemTheme.brandGradient : null,
+                            ),
+                            child: Column(
+                              children: [
+                                Icon(
+                                  navItems[i].$1,
+                                  size: 22,
+                                  color: _tab == i ? Colors.white : AirBluemTheme.textMuted,
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  navItems[i].$2,
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: _tab == i ? Colors.white : AirBluemTheme.textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    const Spacer(),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(child: IndexedStack(index: _tab, children: pages)),
+          ],
+        ),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: AirBluemTheme.bg,
+      body: Stack(
+        children: [
+          IndexedStack(index: _tab, children: pages),
+          Positioned(
+            left: 16,
+            right: 16,
+            bottom: 14,
+            child: SafeArea(
+              top: false,
+              child: Container(
+                height: 60,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xE008080E),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: AirBluemTheme.borderStrong),
+                  boxShadow: [
+                    BoxShadow(color: Colors.black.withOpacity(0.75), blurRadius: 24, offset: const Offset(0, 10)),
+                  ],
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    for (var i = 0; i < navItems.length; i++)
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () => setState(() => _tab = i),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 7),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(999),
+                              gradient: _tab == i ? AirBluemTheme.brandGradient : null,
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  navItems[i].$1,
+                                  size: 20,
+                                  color: _tab == i ? Colors.white : AirBluemTheme.textMuted,
+                                ),
+                                Text(
+                                  navItems[i].$2,
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: _tab == i ? Colors.white : AirBluemTheme.textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

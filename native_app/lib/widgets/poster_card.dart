@@ -1,0 +1,330 @@
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
+import '../models.dart';
+import '../theme.dart';
+
+class ResilientPoster extends StatefulWidget {
+  final MediaItem item;
+  final BoxFit fit;
+  const ResilientPoster({super.key, required this.item, this.fit = BoxFit.cover});
+
+  @override
+  State<ResilientPoster> createState() => _ResilientPosterState();
+}
+
+class _ResilientPosterState extends State<ResilientPoster> {
+  int _idx = 0;
+
+  @override
+  void didUpdateWidget(covariant ResilientPoster oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.item.id != widget.item.id) _idx = 0;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cands = widget.item.posterCandidates;
+    if (cands.isEmpty || _idx >= cands.length) {
+      return Container(
+        decoration: const BoxDecoration(gradient: AirBluemTheme.cardGradient),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.all(10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.movie_rounded, color: AirBluemTheme.textMuted, size: 26),
+            const SizedBox(height: 6),
+            Text(
+              widget.item.title,
+              maxLines: 3,
+              textAlign: TextAlign.center,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AirBluemTheme.textMuted),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return CachedNetworkImage(
+      imageUrl: cands[_idx],
+      fit: widget.fit,
+      fadeInDuration: const Duration(milliseconds: 220),
+      placeholder: (_, __) => Container(color: AirBluemTheme.surface),
+      errorWidget: (_, __, ___) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _idx < cands.length) setState(() => _idx++);
+        });
+        return Container(color: AirBluemTheme.surface);
+      },
+    );
+  }
+}
+
+class PosterCard extends StatelessWidget {
+  final MediaItem item;
+  final VoidCallback onTap;
+  final double width;
+  final VoidCallback? onQuickPlay;
+
+  const PosterCard({
+    super.key,
+    required this.item,
+    required this.onTap,
+    this.width = 128,
+    this.onQuickPlay,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: width,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(13),
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AspectRatio(
+              aspectRatio: 2 / 3,
+              child: Container(
+                decoration: AirBluemTheme.glassCard(radius: 13),
+                clipBehavior: Clip.antiAlias,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ResilientPoster(item: item),
+                    if (item.score != null && item.score! > 0)
+                      Positioned(
+                        left: 6,
+                        top: 6,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withOpacity(0.75),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: AirBluemTheme.amber.withOpacity(0.55)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.star_rounded, size: 11, color: AirBluemTheme.amber),
+                              const SizedBox(width: 2),
+                              Text(
+                                item.score!.toStringAsFixed(1),
+                                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Colors.white),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (onQuickPlay != null)
+                      Positioned(
+                        right: 6,
+                        bottom: 6,
+                        child: GestureDetector(
+                          onTap: onQuickPlay,
+                          child: Container(
+                            width: 30,
+                            height: 30,
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: AirBluemTheme.brandGradient,
+                            ),
+                            child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 18),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              item.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AirBluemTheme.textMuted),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class TopTenShelf extends StatelessWidget {
+  final String title;
+  final List<MediaItem> items;
+  final ValueChanged<MediaItem> onSelect;
+
+  const TopTenShelf({super.key, required this.title, required this.items, required this.onSelect});
+
+  @override
+  Widget build(BuildContext context) {
+    final top = items.take(10).toList();
+    if (top.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: [
+              Text(title, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: Colors.white)),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AirBluemTheme.primary,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Text('HOT', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: Colors.white)),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 194,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: top.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 14),
+            itemBuilder: (context, idx) {
+              final item = top[idx];
+              return GestureDetector(
+                onTap: () => onSelect(item),
+                child: SizedBox(
+                  width: 168,
+                  child: Stack(
+                    alignment: Alignment.bottomLeft,
+                    children: [
+                      Positioned(
+                        left: 0,
+                        bottom: -14,
+                        child: Stack(
+                          children: [
+                            Text(
+                              '${idx + 1}',
+                              style: TextStyle(
+                                fontSize: 118,
+                                fontWeight: FontWeight.w900,
+                                height: 0.9,
+                                foreground: Paint()
+                                  ..style = PaintingStyle.stroke
+                                  ..strokeWidth = 3.5
+                                  ..color = Colors.white.withOpacity(0.76),
+                              ),
+                            ),
+                            Text(
+                              '${idx + 1}',
+                              style: const TextStyle(
+                                fontSize: 118,
+                                fontWeight: FontWeight.w900,
+                                height: 0.9,
+                                color: Colors.black,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Positioned(
+                        right: 0,
+                        top: 2,
+                        bottom: 4,
+                        width: 122,
+                        child: Container(
+                          decoration: AirBluemTheme.glassCard(radius: 13, borderColor: AirBluemTheme.borderStrong),
+                          clipBehavior: Clip.antiAlias,
+                          child: ResilientPoster(item: item),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 22),
+      ],
+    );
+  }
+}
+
+class MediaShelf extends StatelessWidget {
+  final String title;
+  final String? badge;
+  final List<MediaItem> items;
+  final ValueChanged<MediaItem> onSelect;
+  final ValueChanged<MediaItem>? onQuickPlay;
+
+  const MediaShelf({
+    super.key,
+    required this.title,
+    this.badge,
+    required this.items,
+    required this.onSelect,
+    this.onQuickPlay,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: [
+              Flexible(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white),
+                ),
+              ),
+              if (badge != null && badge!.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: AirBluemTheme.surface2,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: AirBluemTheme.borderStrong),
+                  ),
+                  child: Text(
+                    badge!,
+                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AirBluemTheme.textMuted),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 222,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: items.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            itemBuilder: (_, i) => PosterCard(
+              item: items[i],
+              onTap: () => onSelect(items[i]),
+              onQuickPlay: onQuickPlay != null ? () => onQuickPlay!(items[i]) : null,
+            ),
+          ),
+        ),
+        const SizedBox(height: 20),
+      ],
+    );
+  }
+}
