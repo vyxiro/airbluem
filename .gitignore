@@ -4,3 +4,6 @@ data
 .DS_Store
 *.log
 skystream
+native_app/.dart_tool
+native_app/.flutter-plugins-dependencies
+native_app/build
