@@ -1075,11 +1075,12 @@ export function interleaveEcosystemTasks(tasks = []) {
   const stremioTasks = tasks.filter((t) => t.key.startsWith('stremio:')).sort((a, b) => b.priority - a.priority);
   const ordered = [];
   let si = 0, ni = 0, ai = 0;
-  // Balanced 1:1:1 round-robin so SkyStream, Nuvio & Stremio compete fairly in Wave 1!
+  // Balanced round-robin: SkyStream & Nuvio lead every pair, Stremio joins every 5th slot
+  // so slow torrent/addon HTTP endpoints never starve fast direct SkyStream/Nuvio extractors!
   while (si < skyTasks.length || ni < nuvioTasks.length || ai < stremioTasks.length) {
     if (si < skyTasks.length) ordered.push(skyTasks[si++]);
     if (ni < nuvioTasks.length) ordered.push(nuvioTasks[ni++]);
-    if (ai < stremioTasks.length) ordered.push(stremioTasks[ai++]);
+    if (ai < stremioTasks.length && ordered.length >= 2) ordered.push(stremioTasks[ai++]);
   }
   return ordered;
 }
@@ -1109,7 +1110,7 @@ export async function runSmartHomeShelves() {
       const ext = (state.extensions || []).find((e) => e.packageName === pkg && e.enabled !== false);
       if (!ext) return;
       try {
-        const home = await invokeSkyPlugin(ext, 'getHome', [], null, { timeoutMs: 5500 });
+        const home = await invokeSkyPlugin(ext, 'getHome', [], null, { timeoutMs: 8000 });
         let items = [];
         if (home && typeof home === 'object') {
           for (const v of Object.values(home)) {
@@ -1353,6 +1354,8 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
           verified: false,
           latencyMs: 2800,
           speedLabel: 'Mirror',
+          ecosystem: detectStreamEcosystem(s.providerKey || ''),
+          tier: tierMap.get(s.providerKey) || 'main',
         });
       }
     }
@@ -1403,7 +1406,7 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
 
   const runBounded = async (list, capMs) => {
     const deadline = Date.now() + capMs;
-    const workerCount = Math.min(LOW_MEM_MODE ? 6 : 10, list.length);
+    const workerCount = Math.min(LOW_MEM_MODE ? 8 : 12, list.length);
     let idx = 0;
     const workers = Array.from({ length: workerCount }, async () => {
       while (idx < list.length && Date.now() < deadline) {
@@ -1422,8 +1425,8 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
     }
   };
 
-  // Fast Wave 1 (Main Tier: 1 SkyStream : 1 Nuvio : 1 Stremio) emits fastest verified mirror first!
-  await runBounded(wave1, LOW_MEM_MODE ? 4200 : 3800);
+  // Fast Wave 1 (Main Tier: SkyStream + Nuvio + Stremio) emits fastest verified mirror first!
+  await runBounded(wave1, LOW_MEM_MODE ? 5200 : 4200);
 
   // Smart Cascade Wave 2: run whenever < 5 mirrors OR < 2 distinct ecosystems responded OR deep cascade requested
   const distinctEcosystems = new Set(accumulated.map((s) => s.ecosystem || detectStreamEcosystem(s.providerKey || '')));
