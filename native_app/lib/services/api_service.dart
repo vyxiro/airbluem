@@ -508,72 +508,261 @@ class AirBluemApi {
     return out.take(60).toList();
   }
 
+  static final Map<String, ({int atMs, List<StreamSource> streams})> _streamCache = {};
+  static const _streamCacheTtlMs = 5 * 60 * 1000;
+
+  static String _streamCacheKey(MediaItem item, EpisodeItem? episode, String qualityProfile) =>
+      '${item.id}|${item.imdbId}|${episode?.season ?? 0}|${episode?.episode ?? 0}|$qualityProfile';
+
+  static void prewarmStreams({
+    required MediaItem item,
+    EpisodeItem? episode,
+    required String serverUrl,
+  }) {
+    final base = serverUrl.replaceAll(RegExp(r'/$'), '');
+    unawaited(
+      http
+          .post(
+            Uri.parse('$base/api/streams/prewarm'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'title': item.title,
+              'imdbId': item.imdbId.isNotEmpty ? item.imdbId : null,
+              'year': item.year,
+              'type': item.type,
+              'season': episode?.season,
+              'episode': episode?.episode,
+            }),
+          )
+          .timeout(const Duration(seconds: 4))
+          .catchError((_) => http.Response('', 204)),
+    );
+  }
+
+  /// Progressive SSE server discovery (emits verified mirrors live as each arrives, ~0.7s first hit).
+  /// Automatically falls back to POST /api/streams/fast (18s timeout + 1 retry) if SSE disconnects.
+  static Stream<List<StreamSource>> streamRealServers({
+    required MediaItem item,
+    EpisodeItem? episode,
+    required String serverUrl,
+    required String qualityProfile,
+    List<String> customAddons = const [],
+    bool forceRefresh = false,
+  }) {
+    final controller = StreamController<List<StreamSource>>();
+    final base = serverUrl.replaceAll(RegExp(r'/$'), '');
+    final cKey = _streamCacheKey(item, episode, qualityProfile);
+
+    () async {
+      final merged = <StreamSource>[];
+      final seen = <String>{};
+
+      void addAllAndEmit(Iterable<StreamSource> incoming) {
+        var changed = false;
+        for (final s in incoming) {
+          final k = s.url.isNotEmpty ? s.url : s.proxyUrl;
+          if (k.isEmpty || !seen.add(k)) continue;
+          merged.add(s);
+          changed = true;
+        }
+        if (changed && !controller.isClosed) {
+          controller.add(List<StreamSource>.unmodifiable(merged));
+        }
+      }
+
+      if (!forceRefresh) {
+        final cached = _streamCache[cKey];
+        if (cached != null && DateTime.now().millisecondsSinceEpoch - cached.atMs < _streamCacheTtlMs && cached.streams.isNotEmpty) {
+          addAllAndEmit(cached.streams);
+        }
+      }
+
+      // 1. User-configured Stremio stream addons run concurrently in parallel (100% independent of Render)
+      final customFuture = Future.wait(customAddons.map((manifestUrl) async {
+        if (!item.imdbId.startsWith('tt')) return;
+        final cleanBase = manifestUrl.replaceAll(RegExp(r'/manifest\.json.*$', caseSensitive: false), '');
+        final stType = item.type == 'series' ? 'series' : 'movie';
+        final id = (episode != null && item.type == 'series') ? '${item.imdbId}:${episode.season}:${episode.episode}' : item.imdbId;
+        final d = await _getJson('$cleanBase/stream/$stType/$id.json', timeoutSec: 8);
+        final list = d?['streams'];
+        if (list is! List) return;
+        final found = <StreamSource>[];
+        for (final s in list) {
+          if (s is Map<String, dynamic> && s['url'] != null) {
+            final parsed = StreamSource.fromJson(s, base);
+            if (parsed.url.isNotEmpty || parsed.proxyUrl.isNotEmpty) found.add(parsed);
+          }
+        }
+        if (found.isNotEmpty) addAllAndEmit(found);
+      }));
+
+      // 2. Live SSE stream race (emits mirrors in real time — never loses results to a 9s timeout!)
+      var sseGotStreams = false;
+      var sseCompleted = false;
+      try {
+        final qp = <String, String>{
+          'title': item.title,
+          if (item.imdbId.isNotEmpty) 'imdbId': item.imdbId,
+          if (item.year != null) 'year': item.year.toString(),
+          'type': item.type,
+          if (episode != null) 'season': episode.season.toString(),
+          if (episode != null) 'episode': episode.episode.toString(),
+          if (item.languageName != null && item.languageName!.isNotEmpty) 'language': item.languageName!,
+          'qualityProfile': qualityProfile,
+        };
+        final uri = Uri.parse('$base/api/streams/live').replace(queryParameters: qp);
+        final req = http.Request('GET', uri);
+        req.headers['Accept'] = 'text/event-stream';
+        req.headers['Cache-Control'] = 'no-cache';
+        req.headers['User-Agent'] =
+            'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 AirBluem/5.2';
+
+        final client = http.Client();
+        try {
+          final streamed = await client.send(req).timeout(const Duration(seconds: 12));
+          if (streamed.statusCode == 200) {
+            String currentEvent = '';
+            final dataBuf = StringBuffer();
+
+            void flushEvent() {
+              if (dataBuf.isEmpty) return;
+              final raw = dataBuf.toString();
+              dataBuf.clear();
+              if (currentEvent == 'streams' || currentEvent.isEmpty) {
+                try {
+                  final j = jsonDecode(raw) as Map<String, dynamic>;
+                  final list = j['streams'];
+                  if (list is List && list.isNotEmpty) {
+                    final batch = list
+                        .whereType<Map<String, dynamic>>()
+                        .map((s) => StreamSource.fromJson(s, base))
+                        .where((s) => s.url.isNotEmpty || s.proxyUrl.isNotEmpty)
+                        .toList();
+                    if (batch.isNotEmpty) {
+                      sseGotStreams = true;
+                      // Replace order with latest ranked batch while preserving custom addon entries
+                      final next = <StreamSource>[];
+                      final batchSeen = <String>{};
+                      for (final b in batch) {
+                        final k = b.url.isNotEmpty ? b.url : b.proxyUrl;
+                        if (batchSeen.add(k)) next.add(b);
+                      }
+                      for (final prev in merged) {
+                        final k = prev.url.isNotEmpty ? prev.url : prev.proxyUrl;
+                        if (batchSeen.add(k)) next.add(prev);
+                      }
+                      merged
+                        ..clear()
+                        ..addAll(next);
+                      seen
+                        ..clear()
+                        ..addAll(batchSeen);
+                      if (!controller.isClosed) controller.add(List<StreamSource>.unmodifiable(merged));
+                    }
+                  }
+                } catch (_) {}
+              } else if (currentEvent == 'done') {
+                sseCompleted = true;
+              }
+            }
+
+            await for (final line in streamed.stream
+                .transform(utf8.decoder)
+                .transform(const LineSplitter())
+                .timeout(const Duration(seconds: 18))) {
+              if (controller.isClosed) break;
+              if (line.startsWith('event:')) {
+                currentEvent = line.substring(6).trim();
+              } else if (line.startsWith('data:')) {
+                dataBuf.write(line.substring(5).trim());
+              } else if (line.isEmpty) {
+                flushEvent();
+                if (sseCompleted) break;
+              }
+            }
+            flushEvent();
+          }
+        } finally {
+          client.close();
+        }
+      } catch (_) {
+        // Fall through to POST fallback below
+      }
+
+      // 3. Fallback: POST /api/streams/fast (18s timeout + 1 cold-start retry) if SSE failed or returned 0
+      if (!sseGotStreams && !controller.isClosed) {
+        for (var attempt = 0; attempt < 2; attempt++) {
+          try {
+            final r = await http
+                .post(
+                  Uri.parse('$base/api/streams/fast'),
+                  headers: {'Content-Type': 'application/json'},
+                  body: jsonEncode({
+                    'title': item.title,
+                    'imdbId': item.imdbId.isNotEmpty ? item.imdbId : null,
+                    'year': item.year,
+                    'type': item.type,
+                    'season': episode?.season,
+                    'episode': episode?.episode,
+                    'language': item.languageName,
+                    'qualityProfile': qualityProfile,
+                  }),
+                )
+                .timeout(const Duration(seconds: 18));
+            if (r.statusCode == 200) {
+              final j = jsonDecode(r.body) as Map<String, dynamic>;
+              final list = j['streams'];
+              if (list is List) {
+                final found = list
+                    .whereType<Map<String, dynamic>>()
+                    .map((s) => StreamSource.fromJson(s, base))
+                    .where((s) => s.url.isNotEmpty || s.proxyUrl.isNotEmpty)
+                    .toList();
+                if (found.isNotEmpty) {
+                  addAllAndEmit(found);
+                  break;
+                }
+              }
+            }
+          } catch (_) {
+            if (attempt == 0) await Future.delayed(const Duration(milliseconds: 500));
+          }
+        }
+      }
+
+      await customFuture;
+      if (merged.isNotEmpty) {
+        _streamCache[cKey] = (atMs: DateTime.now().millisecondsSinceEpoch, streams: List<StreamSource>.from(merged));
+      }
+      if (!controller.isClosed) {
+        controller.add(List<StreamSource>.unmodifiable(merged));
+        await controller.close();
+      }
+    }();
+
+    return controller.stream;
+  }
+
   static Future<List<StreamSource>> fetchRealStreams({
     required MediaItem item,
     EpisodeItem? episode,
     required String serverUrl,
     required String qualityProfile,
     List<String> customAddons = const [],
+    bool forceRefresh = false,
   }) async {
-    final base = serverUrl.replaceAll(RegExp(r'/$'), '');
-    final out = <StreamSource>[];
-    final seen = <String>{};
-
-    // 1. Live AirBluem fast stream race (returns verified real HTTP/HLS/MP4 mirrors + latencyMs!)
-    final backendFuture = () async {
-      try {
-        final r = await http
-            .post(
-              Uri.parse('$base/api/streams/fast'),
-              headers: {'Content-Type': 'application/json'},
-              body: jsonEncode({
-                'title': item.title,
-                'imdbId': item.imdbId.isNotEmpty ? item.imdbId : null,
-                'type': item.type,
-                'season': episode?.season,
-                'episode': episode?.episode,
-                'qualityProfile': qualityProfile,
-              }),
-            )
-            .timeout(const Duration(seconds: 9));
-        if (r.statusCode == 200) {
-          final j = jsonDecode(r.body) as Map<String, dynamic>;
-          final list = j['streams'];
-          if (list is List) {
-            for (final s in list) {
-              if (s is Map<String, dynamic>) {
-                final parsed = StreamSource.fromJson(s, base);
-                if (parsed.url.isNotEmpty && seen.add(parsed.url)) {
-                  out.add(parsed);
-                }
-              }
-            }
-          }
-        }
-      } catch (_) {
-        // Standalone fallback continues below even if Render is sleeping/offline!
-      }
-    }();
-
-    // 2. Direct user-added Stremio stream addons (works 100% independently of Render!)
-    final customFutures = customAddons.map((manifestUrl) async {
-      if (!item.imdbId.startsWith('tt')) return;
-      final cleanBase = manifestUrl.replaceAll(RegExp(r'/manifest\.json.*$', caseSensitive: false), '');
-      final stType = item.type == 'series' ? 'series' : 'movie';
-      final id = (episode != null && item.type == 'series') ? '${item.imdbId}:${episode.season}:${episode.episode}' : item.imdbId;
-      final d = await _getJson('$cleanBase/stream/$stType/$id.json', timeoutSec: 7);
-      final list = d?['streams'];
-      if (list is! List) return;
-      for (final s in list) {
-        if (s is Map<String, dynamic> && s['url'] != null) {
-          final parsed = StreamSource.fromJson(s, base);
-          if (parsed.url.isNotEmpty && seen.add(parsed.url)) out.add(parsed);
-        }
-      }
-    });
-
-    await Future.wait([backendFuture, ...customFutures]);
-    return out;
+    var latest = <StreamSource>[];
+    await for (final batch in streamRealServers(
+      item: item,
+      episode: episode,
+      serverUrl: serverUrl,
+      qualityProfile: qualityProfile,
+      customAddons: customAddons,
+      forceRefresh: forceRefresh,
+    )) {
+      latest = batch;
+    }
+    return latest;
   }
 
   static Future<List<SkipSegment>> fetchSkipSegments(String imdbId, int season, int episode) async {

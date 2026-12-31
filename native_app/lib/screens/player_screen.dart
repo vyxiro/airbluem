@@ -35,12 +35,18 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
   late final Player _player;
   late final VideoController _controller;
 
+  late List<StreamSource> _streams;
   int _streamIdx = 0;
+  bool _usingProxy = false;
+  final Set<String> _triedTargets = {};
+
   bool _hudVisible = true;
+  bool _controlsExpanded = false;
   bool _locked = false;
   bool _buffering = true;
   bool _playing = true;
   bool _showStats = false;
+  bool _retryingFresh = false;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
   Duration _buffer = Duration.zero;
@@ -49,6 +55,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
   double _subDelaySec = 0.0;
   String _osd = '';
   Timer? _osdTimer;
+  Timer? _stallTimer;
   List<RemoteSubtitle> _onlineSubs = [];
   List<SkipSegment> _skipSegments = [];
   String? _activeOnlineSubUrl;
@@ -56,15 +63,20 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
   Timer? _hideTimer;
   Timer? _saveTimer;
   final List<StreamSubscription<dynamic>> _subs = [];
+  String? _forcedOrientation; // null | 'portrait' | 'landscape'
+
+  String? get _episodeKey =>
+      widget.episode != null ? '${widget.item.id}:s${widget.episode!.season}:e${widget.episode!.episode}' : null;
 
   @override
   void initState() {
     super.initState();
-    _streamIdx = widget.initialStreamIdx.clamp(0, widget.streams.isEmpty ? 0 : widget.streams.length - 1);
+    _streams = List<StreamSource>.from(widget.streams);
+    _streamIdx = widget.initialStreamIdx.clamp(0, _streams.isEmpty ? 0 : _streams.length - 1);
     _speed = widget.store.settings.defaultPlaybackSpeed;
     WakelockPlus.enable();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+    _applyDefaultOrientation();
 
     _player = Player(
       configuration: const PlayerConfiguration(bufferSize: 64 * 1024 * 1024, libass: true),
@@ -78,19 +90,28 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
       if (mounted) setState(() => _playing = p);
     }));
     _subs.add(_player.stream.buffering.listen((b) {
-      if (mounted) setState(() => _buffering = b);
+      if (!mounted) return;
+      setState(() => _buffering = b);
+      if (!b && _duration.inSeconds > 0) _stallTimer?.cancel();
     }));
     _subs.add(_player.stream.position.listen((pos) {
-      if (mounted) setState(() => _position = pos);
+      if (mounted) {
+        if (pos.inMilliseconds > 500) _stallTimer?.cancel();
+        setState(() => _position = pos);
+      }
     }));
     _subs.add(_player.stream.duration.listen((dur) {
-      if (mounted) setState(() => _duration = dur);
+      if (mounted) {
+        if (dur.inSeconds > 0) _stallTimer?.cancel();
+        setState(() => _duration = dur);
+      }
     }));
     _subs.add(_player.stream.buffer.listen((buf) {
       if (mounted) setState(() => _buffer = buf);
     }));
     _subs.add(_player.stream.error.listen((err) {
-      if (mounted && err.isNotEmpty) setState(() => _errorMsg = err);
+      if (!mounted || err.isEmpty) return;
+      _handleOpenFailure(err);
     }));
 
     _applyMpvPreferences();
@@ -100,9 +121,46 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
     _scheduleHideHud();
     _saveTimer = Timer.periodic(const Duration(seconds: 10), (_) {
       if (_duration.inSeconds > 15 && _position.inSeconds > 3) {
-        widget.store.saveProgress(widget.item, _position.inSeconds, _duration.inSeconds);
+        widget.store.saveProgress(
+          widget.item,
+          _position.inSeconds,
+          _duration.inSeconds,
+          episodeKey: _episodeKey,
+        );
       }
     });
+  }
+
+  void _applyDefaultOrientation() {
+    final pref = widget.store.settings.defaultOrientation;
+    if (pref == 'portrait') {
+      _forcedOrientation = 'portrait';
+      SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    } else if (pref == 'landscape') {
+      _forcedOrientation = 'landscape';
+      SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+    } else {
+      _forcedOrientation = null;
+      SystemChrome.setPreferredOrientations([
+        DeviceOrientation.portraitUp,
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+    }
+  }
+
+  void _toggleOrientation(BuildContext context) {
+    HapticFeedback.selectionClick();
+    final isLandscape = MediaQuery.of(context).orientation == Orientation.landscape;
+    if (isLandscape) {
+      setState(() => _forcedOrientation = 'portrait');
+      SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+      _showOsd('Portrait Mode');
+    } else {
+      setState(() => _forcedOrientation = 'landscape');
+      SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+      _showOsd('Landscape Mode');
+    }
   }
 
   Future<void> _applyMpvPreferences() async {
@@ -125,31 +183,119 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
 
   void _showOsd(String text) {
     _osdTimer?.cancel();
+    if (!mounted) return;
     setState(() => _osd = text);
-    _osdTimer = Timer(const Duration(milliseconds: 1100), () {
+    _osdTimer = Timer(const Duration(milliseconds: 1400), () {
       if (mounted) setState(() => _osd = '');
     });
   }
 
-  void _openStream(int idx, {int resumeSec = 0}) {
-    if (widget.streams.isEmpty) {
-      setState(() => _errorMsg = 'No verified streams available.');
+  void _armStallFailover() {
+    _stallTimer?.cancel();
+    _stallTimer = Timer(const Duration(seconds: 10), () {
+      if (!mounted) return;
+      if (_duration == Duration.zero && _buffering && _errorMsg == null) {
+        _handleOpenFailure('timeout');
+      }
+    });
+  }
+
+  void _openStream(int idx, {String? explicitTarget, int resumeSec = 0}) {
+    if (_streams.isEmpty) {
+      setState(() {
+        _buffering = false;
+        _errorMsg = 'No verified mirrors available for this title right now.';
+      });
       return;
     }
-    final src = widget.streams[idx];
+    final safeIdx = idx.clamp(0, _streams.length - 1);
+    final src = _streams[safeIdx];
+    final candidates = src.playbackCandidates();
+    final target = explicitTarget ?? (candidates.isNotEmpty ? candidates.first : src.url);
+    final isProxy = target.contains('/api/proxy');
+
+    _triedTargets.add(target);
     setState(() {
-      _streamIdx = idx;
+      _streamIdx = safeIdx;
+      _usingProxy = isProxy;
       _errorMsg = null;
       _buffering = true;
     });
+
+    // Only attach raw upstream headers on direct CDN calls (proxy injects exact headers server-side)
     _player.open(
       Media(
-        src.url,
-        httpHeaders: src.headers,
+        target,
+        httpHeaders: isProxy ? const {} : src.headers,
         start: resumeSec > 5 ? Duration(seconds: resumeSec) : null,
       ),
     );
     if (_speed != 1.0) _player.setRate(_speed);
+    _armStallFailover();
+  }
+
+  void _handleOpenFailure(String reason) {
+    _stallTimer?.cancel();
+    if (_streams.isEmpty) return;
+
+    // 1. Try alternate route (Direct <-> Proxy) on the current mirror first
+    final cur = _streams[_streamIdx];
+    for (final alt in cur.playbackCandidates()) {
+      if (!_triedTargets.contains(alt)) {
+        final nextProxy = alt.contains('/api/proxy');
+        _showOsd(nextProxy ? 'Retrying via secure proxy…' : 'Retrying direct route…');
+        _openStream(_streamIdx, explicitTarget: alt, resumeSec: _position.inSeconds);
+        return;
+      }
+    }
+
+    // 2. Silently auto-failover to the next untried mirror/candidate
+    for (var i = 0; i < _streams.length; i++) {
+      for (final candidate in _streams[i].playbackCandidates()) {
+        if (!_triedTargets.contains(candidate)) {
+          _showOsd('Switching to ${_streams[i].quality} mirror…');
+          _openStream(i, explicitTarget: candidate, resumeSec: _position.inSeconds);
+          return;
+        }
+      }
+    }
+
+    // 3. All mirrors exhausted — show a clean human-readable message (NEVER leak raw token URLs)
+    setState(() {
+      _buffering = false;
+      _errorMsg =
+          'All ${_streams.length} mirrors failed to respond right now. Check your connection or tap Retry Fresh Scan.';
+    });
+  }
+
+  Future<void> _retryFreshScan() async {
+    setState(() {
+      _retryingFresh = true;
+      _errorMsg = null;
+      _buffering = true;
+    });
+    final fresh = await AirBluemApi.fetchRealStreams(
+      item: widget.item,
+      episode: widget.episode,
+      serverUrl: widget.store.settings.serverUrl,
+      qualityProfile: widget.store.settings.qualityProfile,
+      customAddons: widget.store.settings.customAddons,
+      forceRefresh: true,
+    );
+    if (!mounted) return;
+    _triedTargets.clear();
+    setState(() {
+      _retryingFresh = false;
+      if (fresh.isNotEmpty) _streams = fresh;
+    });
+    if (fresh.isNotEmpty) {
+      _openStream(0, resumeSec: _position.inSeconds);
+    } else {
+      setState(() {
+        _buffering = false;
+        _errorMsg = 'No responsive mirror found yet. Please try again in a moment.';
+      });
+    }
   }
 
   Future<void> _loadOnlineSubtitles() async {
@@ -174,7 +320,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
   void _scheduleHideHud() {
     _hideTimer?.cancel();
     _hideTimer = Timer(const Duration(seconds: 4), () {
-      if (mounted && _playing && !_locked) setState(() => _hudVisible = false);
+      if (mounted && _playing && !_locked && !_controlsExpanded) setState(() => _hudVisible = false);
     });
   }
 
@@ -206,8 +352,8 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) => DraggableScrollableSheet(
-          initialChildSize: 0.72,
-          minChildSize: 0.4,
+          initialChildSize: 0.68,
+          minChildSize: 0.38,
           maxChildSize: 0.92,
           expand: false,
           builder: (_, scrollCtrl) => ListView(
@@ -323,22 +469,40 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
         shrinkWrap: true,
         padding: const EdgeInsets.all(18),
         children: [
-          const Text('MIRRORS & QUALITY', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AirBluemTheme.textMuted, letterSpacing: 1)),
-          const SizedBox(height: 10),
-          for (var i = 0; i < widget.streams.length; i++)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('MIRRORS & QUALITY', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AirBluemTheme.textMuted, letterSpacing: 1)),
+              TextButton.icon(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _retryFreshScan();
+                },
+                icon: const Icon(Icons.refresh_rounded, size: 15, color: AirBluemTheme.primary),
+                label: const Text('Fresh Scan', style: TextStyle(fontSize: 12, color: AirBluemTheme.primary)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          for (var i = 0; i < _streams.length; i++)
             ListTile(
               leading: Icon(
                 i == _streamIdx ? Icons.check_circle_rounded : Icons.high_quality_rounded,
                 color: i == _streamIdx ? AirBluemTheme.primary : AirBluemTheme.textMuted,
               ),
-              title: Text('${widget.streams[i].quality} · ${widget.streams[i].provider}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+              title: Text('${_streams[i].quality} · ${_streams[i].provider}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
               subtitle: Text(
-                [if (widget.streams[i].latencyMs != null) '${widget.streams[i].latencyMs}ms', if (widget.streams[i].languages.isNotEmpty) widget.streams[i].languages.join('/')].join(' · '),
+                [
+                  if (_streams[i].latencyMs != null) '${_streams[i].latencyMs}ms',
+                  if (_streams[i].languages.isNotEmpty) _streams[i].languages.join('/'),
+                  if (_streams[i].prefersProxy) 'Proxy Shield',
+                ].join(' · '),
                 style: const TextStyle(color: AirBluemTheme.textSubtle, fontSize: 12),
               ),
               onTap: () {
                 final cur = _position.inSeconds;
                 Navigator.pop(ctx);
+                _triedTargets.clear();
                 _openStream(i, resumeSec: cur);
               },
             ),
@@ -354,14 +518,28 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
     return h > 0 ? '$h:$m:$s' : '$m:$s';
   }
 
+  String _displayTitle() {
+    if (widget.episode != null) {
+      final ep = widget.episode!;
+      return '${widget.item.title} · S${ep.season} E${ep.episode}${ep.name.isNotEmpty ? ' · ${ep.name}' : ''}';
+    }
+    return widget.item.title;
+  }
+
   @override
   void dispose() {
     if (_duration.inSeconds > 15 && _position.inSeconds > 3) {
-      widget.store.saveProgress(widget.item, _position.inSeconds, _duration.inSeconds);
+      widget.store.saveProgress(
+        widget.item,
+        _position.inSeconds,
+        _duration.inSeconds,
+        episodeKey: _episodeKey,
+      );
     }
     _hideTimer?.cancel();
     _saveTimer?.cancel();
     _osdTimer?.cancel();
+    _stallTimer?.cancel();
     for (final s in _subs) {
       s.cancel();
     }
@@ -372,239 +550,420 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
     super.dispose();
   }
 
+  Widget _buildGlassPillControls(BuildContext context, StreamSource? curSrc, double posMs, double maxMs) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (_controlsExpanded)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _pillAction(Icons.subtitles_rounded, 'Audio & Subs', _showAudioSubsSheet),
+                  const SizedBox(width: 8),
+                  _pillAction(Icons.high_quality_rounded, curSrc?.quality ?? 'Mirrors', _showQualitySheet),
+                  const SizedBox(width: 8),
+                  _pillAction(Icons.speed_rounded, '${_speed}x', () {
+                    const speeds = [0.75, 1.0, 1.25, 1.5, 2.0];
+                    final next = speeds[(speeds.indexOf(_speed) + 1) % speeds.length];
+                    setState(() => _speed = next);
+                    _player.setRate(next);
+                    _showOsd('Speed ${next}x');
+                  }),
+                  const SizedBox(width: 8),
+                  _pillAction(Icons.info_outline_rounded, _showStats ? 'Hide Info' : 'Info', () => setState(() => _showStats = !_showStats)),
+                ],
+              ),
+            ),
+          ),
+        // Crisp minimal seek bar (matching reference screenshot)
+        SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            trackHeight: 4,
+            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+            overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+            activeTrackColor: Colors.white,
+            inactiveTrackColor: Colors.white24,
+            thumbColor: AirBluemTheme.primary,
+          ),
+          child: Slider(
+            value: posMs,
+            max: maxMs,
+            onChanged: (v) {
+              _player.seek(Duration(milliseconds: v.toInt()));
+              _scheduleHideHud();
+            },
+          ),
+        ),
+        const SizedBox(height: 4),
+        // Sleek floating bottom glass pill dock
+        Row(
+          children: [
+            // Left: Play/Pause circle + Timestamp
+            GestureDetector(
+              onTap: () {
+                HapticFeedback.lightImpact();
+                _player.playOrPause();
+                _scheduleHideHud();
+              },
+              child: Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.black.withValues(alpha: 0.72),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+                ),
+                child: Icon(_playing ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 26),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Text(
+              '${_fmt(_position)} / ${_fmt(_duration)}',
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white, fontFeatures: [FontFeature.tabularFigures()]),
+            ),
+            const Spacer(),
+            // Right glass pill: Expand (<), Lock, Rotate (Portrait <-> Landscape), Aspect/Fit
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.72),
+                borderRadius: BorderRadius.circular(99),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'More controls',
+                    onPressed: () {
+                      setState(() => _controlsExpanded = !_controlsExpanded);
+                      _scheduleHideHud();
+                    },
+                    icon: Icon(_controlsExpanded ? Icons.chevron_right_rounded : Icons.chevron_left_rounded, color: Colors.white, size: 22),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: _locked ? 'Unlock' : 'Lock',
+                    onPressed: () => setState(() => _locked = !_locked),
+                    icon: Icon(_locked ? Icons.lock_rounded : Icons.lock_open_rounded, color: Colors.white, size: 20),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Rotate Portrait / Landscape',
+                    onPressed: () => _toggleOrientation(context),
+                    icon: Icon(
+                      _forcedOrientation == null ? Icons.screen_rotation_rounded : Icons.screen_lock_rotation_rounded,
+                      color: AirBluemTheme.primary,
+                      size: 20,
+                    ),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Aspect Ratio',
+                    onPressed: () {
+                      const fits = [BoxFit.contain, BoxFit.cover, BoxFit.fill];
+                      final next = fits[(fits.indexOf(_fit) + 1) % fits.length];
+                      setState(() => _fit = next);
+                      _showOsd('Aspect: ${next.name.toUpperCase()}');
+                    },
+                    icon: const Icon(Icons.picture_in_picture_alt_rounded, color: Colors.white, size: 20),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _pillAction(IconData icon, String label, VoidCallback onTap) => GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.78),
+            borderRadius: BorderRadius.circular(99),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 15, color: AirBluemTheme.primary),
+              const SizedBox(width: 6),
+              Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white)),
+            ],
+          ),
+        ),
+      );
+
+  Widget _buildErrorCard() => Center(
+        child: Container(
+          padding: const EdgeInsets.all(22),
+          margin: const EdgeInsets.all(24),
+          decoration: AirBluemTheme.glassCard(radius: 18, borderColor: AirBluemTheme.danger),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.wifi_off_rounded, color: AirBluemTheme.danger, size: 32),
+              const SizedBox(height: 10),
+              const Text('Stream Unavailable', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white)),
+              const SizedBox(height: 6),
+              Text(_errorMsg ?? '', maxLines: 3, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5, color: AirBluemTheme.textMuted)),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                children: [
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(backgroundColor: AirBluemTheme.primary),
+                    onPressed: _retryingFresh ? null : _retryFreshScan,
+                    icon: _retryingFresh
+                        ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        : const Icon(Icons.refresh_rounded, color: Colors.white, size: 18),
+                    label: const Text('Retry Fresh Scan', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                  ),
+                  if (_streams.length > 1)
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(side: const BorderSide(color: AirBluemTheme.borderStrong)),
+                      onPressed: _showQualitySheet,
+                      child: const Text('Choose Mirror', style: TextStyle(color: Colors.white)),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
-    final curSrc = widget.streams.isNotEmpty ? widget.streams[_streamIdx] : null;
+    final curSrc = _streams.isNotEmpty ? _streams[_streamIdx] : null;
     final maxMs = _duration.inMilliseconds > 0 ? _duration.inMilliseconds.toDouble() : 1.0;
     final posMs = _position.inMilliseconds.clamp(0, _duration.inMilliseconds > 0 ? _duration.inMilliseconds : 0).toDouble();
     final curSec = _position.inMilliseconds / 1000.0;
     final activeSkip = _skipSegments.where((s) => curSec >= s.startSec && curSec < s.endSec - 1).toList();
     final bufAhead = (_buffer - _position).inSeconds.clamp(0, 999);
+    final isPortrait = MediaQuery.of(context).orientation == Orientation.portrait;
 
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: GestureDetector(
-        onTap: () => _locked ? _wakeHud() : (_hudVisible ? setState(() => _hudVisible = false) : _wakeHud()),
-        onDoubleTapDown: (d) {
-          if (_locked) return;
-          final w = MediaQuery.of(context).size.width;
-          if (d.localPosition.dx < w * 0.4) {
-            HapticFeedback.lightImpact();
-            _player.seek(_position - const Duration(seconds: 10));
-            _showOsd('-10s');
-          } else if (d.localPosition.dx > w * 0.6) {
-            HapticFeedback.lightImpact();
-            _player.seek(_position + const Duration(seconds: 10));
-            _showOsd('+10s');
-          }
-        },
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Video(controller: _controller, fit: _fit, controls: NoVideoControls),
-            if (_buffering && _errorMsg == null) const Center(child: CircularProgressIndicator(color: AirBluemTheme.primary)),
-            if (_osd.isNotEmpty)
-              Center(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.8),
-                    borderRadius: BorderRadius.circular(99),
-                    border: Border.all(color: AirBluemTheme.borderStrong),
-                  ),
-                  child: Text(_osd, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
+    final videoSubtitle = curSrc != null
+        ? '${curSrc.provider} · ${curSrc.quality}${_usingProxy ? ' · Shield' : ''}${curSrc.latencyMs != null ? ' · ${curSrc.latencyMs}ms' : ''}'
+        : 'libmpv 4K HDR';
+
+    final videoLayer = GestureDetector(
+      onTap: () => _locked ? _wakeHud() : (_hudVisible ? setState(() => _hudVisible = false) : _wakeHud()),
+      onDoubleTapDown: (d) {
+        if (_locked) return;
+        final w = MediaQuery.of(context).size.width;
+        if (d.localPosition.dx < w * 0.4) {
+          HapticFeedback.lightImpact();
+          _player.seek(_position - const Duration(seconds: 10));
+          _showOsd('-10s');
+        } else if (d.localPosition.dx > w * 0.6) {
+          HapticFeedback.lightImpact();
+          _player.seek(_position + const Duration(seconds: 10));
+          _showOsd('+10s');
+        }
+      },
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Video(controller: _controller, fit: _fit, controls: NoVideoControls),
+          if (_buffering && _errorMsg == null) const Center(child: CircularProgressIndicator(color: AirBluemTheme.primary)),
+          if (_osd.isNotEmpty)
+            Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.82),
+                  borderRadius: BorderRadius.circular(99),
+                  border: Border.all(color: AirBluemTheme.borderStrong),
                 ),
+                child: Text(_osd, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14)),
               ),
-            if (activeSkip.isNotEmpty && !_locked)
-              Positioned(
-                right: 22,
-                bottom: _hudVisible ? 110 : 28,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: Colors.black,
-                    shape: const StadiumBorder(),
-                  ),
-                  onPressed: () {
-                    HapticFeedback.mediumImpact();
-                    _player.seek(Duration(seconds: activeSkip.first.endSec.ceil()));
-                  },
-                  icon: const Icon(Icons.skip_next_rounded),
-                  label: Text('Skip ${activeSkip.first.label}', style: const TextStyle(fontWeight: FontWeight.w800)),
-                ),
-              ),
-            if (_showStats)
-              Positioned(
-                top: 64,
-                right: 18,
-                child: Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: AirBluemTheme.glassCard(radius: 12),
-                  child: DefaultTextStyle(
-                    style: const TextStyle(fontSize: 11.5, color: Colors.white),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Stream Info (libmpv)', style: TextStyle(fontWeight: FontWeight.w800, color: AirBluemTheme.primary)),
-                        Text('Quality: ${curSrc?.quality ?? 'Auto'}'),
-                        Text('Buffer: +${bufAhead}s'),
-                        Text('Speed: ${_speed}x'),
-                        Text('Sub Sync: ${_subDelaySec >= 0 ? '+' : ''}${_subDelaySec.toStringAsFixed(1)}s'),
-                        Text('Crisp Mode: ${widget.store.settings.crispEnhancer ? 'ON' : 'OFF'}'),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            if (_errorMsg != null)
-              Center(
-                child: Container(
-                  padding: const EdgeInsets.all(20),
-                  margin: const EdgeInsets.all(24),
-                  decoration: AirBluemTheme.glassCard(radius: 18, borderColor: AirBluemTheme.danger),
+            ),
+          if (_showStats)
+            Positioned(
+              top: isPortrait ? 12 : 68,
+              right: 16,
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                decoration: AirBluemTheme.glassCard(radius: 12),
+                child: DefaultTextStyle(
+                  style: const TextStyle(fontSize: 11.5, color: Colors.white),
                   child: Column(
-                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Playback Error', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white)),
-                      const SizedBox(height: 6),
-                      Text(_errorMsg!, maxLines: 3, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5, color: AirBluemTheme.textMuted)),
-                      const SizedBox(height: 14),
-                      if (_streamIdx + 1 < widget.streams.length)
-                        ElevatedButton(
-                          style: ElevatedButton.styleFrom(backgroundColor: AirBluemTheme.primary),
-                          onPressed: () => _openStream(_streamIdx + 1, resumeSec: _position.inSeconds),
-                          child: const Text('Try Next Real Mirror', style: TextStyle(color: Colors.white)),
-                        ),
+                      const Text('Stream Info (libmpv)', style: TextStyle(fontWeight: FontWeight.w800, color: AirBluemTheme.primary)),
+                      Text('Quality: ${curSrc?.quality ?? 'Auto'}'),
+                      Text('Route: ${_usingProxy ? 'Proxy Shield' : 'Direct CDN'}'),
+                      Text('Mirrors: ${_streamIdx + 1}/${_streams.length}'),
+                      Text('Buffer: +${bufAhead}s'),
+                      Text('Speed: ${_speed}x'),
+                      Text('Sub Sync: ${_subDelaySec >= 0 ? '+' : ''}${_subDelaySec.toStringAsFixed(1)}s'),
+                      Text('Crisp Mode: ${widget.store.settings.crispEnhancer ? 'ON' : 'OFF'}'),
                     ],
                   ),
                 ),
               ),
-            if (_hudVisible)
-              Container(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Colors.black.withValues(alpha: 0.78), Colors.transparent, Colors.transparent, Colors.black.withValues(alpha: 0.85)],
-                  ),
+            ),
+          if (activeSkip.isNotEmpty && !_locked)
+            Positioned(
+              right: 20,
+              bottom: isPortrait ? 14 : (_hudVisible ? 108 : 24),
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black, shape: const StadiumBorder()),
+                onPressed: () {
+                  HapticFeedback.mediumImpact();
+                  _player.seek(Duration(seconds: activeSkip.first.endSec.ceil()));
+                },
+                icon: const Icon(Icons.skip_next_rounded),
+                label: Text('Skip ${activeSkip.first.label}', style: const TextStyle(fontWeight: FontWeight.w800)),
+              ),
+            ),
+          if (_errorMsg != null) _buildErrorCard(),
+          if (!isPortrait && _hudVisible)
+            Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Colors.black.withValues(alpha: 0.78), Colors.transparent, Colors.transparent, Colors.black.withValues(alpha: 0.85)],
                 ),
-                child: SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
+              ),
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.arrow_back_rounded, color: Colors.white)),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(videoSubtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: AirBluemTheme.textMuted)),
+                                Text(_displayTitle(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white)),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (!_locked)
                         Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.arrow_back_rounded, color: Colors.white)),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(widget.item.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white)),
-                                  Text('libmpv 4K HDR · ${curSrc?.quality ?? 'Auto'}${curSrc?.latencyMs != null ? ' · ${curSrc!.latencyMs}ms' : ''}', style: const TextStyle(fontSize: 11.5, color: AirBluemTheme.textMuted)),
-                                ],
+                            IconButton(
+                              iconSize: 34,
+                              color: Colors.white,
+                              onPressed: () {
+                                HapticFeedback.lightImpact();
+                                _player.seek(_position - const Duration(seconds: 10));
+                                _showOsd('-10s');
+                              },
+                              icon: const Icon(Icons.replay_10_rounded),
+                            ),
+                            const SizedBox(width: 28),
+                            GestureDetector(
+                              onTap: () {
+                                HapticFeedback.lightImpact();
+                                _player.playOrPause();
+                              },
+                              child: Container(
+                                width: 62,
+                                height: 62,
+                                decoration: const BoxDecoration(shape: BoxShape.circle, gradient: AirBluemTheme.brandGradient),
+                                child: Icon(_playing ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 36, color: Colors.white),
                               ),
                             ),
+                            const SizedBox(width: 28),
                             IconButton(
-                              onPressed: () => setState(() => _showStats = !_showStats),
-                              icon: const Icon(Icons.info_outline_rounded, color: Colors.white),
-                            ),
-                            IconButton(
-                              onPressed: () => setState(() => _locked = !_locked),
-                              icon: Icon(_locked ? Icons.lock_rounded : Icons.lock_open_rounded, color: Colors.white),
+                              iconSize: 34,
+                              color: Colors.white,
+                              onPressed: () {
+                                HapticFeedback.lightImpact();
+                                _player.seek(_position + const Duration(seconds: 10));
+                                _showOsd('+10s');
+                              },
+                              icon: const Icon(Icons.forward_10_rounded),
                             ),
                           ],
                         ),
-                        if (!_locked)
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              IconButton(
-                                iconSize: 36,
-                                color: Colors.white,
-                                onPressed: () {
-                                  HapticFeedback.lightImpact();
-                                  _player.seek(_position - const Duration(seconds: 10));
-                                  _showOsd('-10s');
-                                },
-                                icon: const Icon(Icons.replay_10_rounded),
-                              ),
-                              const SizedBox(width: 28),
-                              GestureDetector(
-                                onTap: () {
-                                  HapticFeedback.lightImpact();
-                                  _player.playOrPause();
-                                },
-                                child: Container(
-                                  width: 64,
-                                  height: 64,
-                                  decoration: const BoxDecoration(shape: BoxShape.circle, gradient: AirBluemTheme.brandGradient),
-                                  child: Icon(_playing ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 38, color: Colors.white),
-                                ),
-                              ),
-                              const SizedBox(width: 28),
-                              IconButton(
-                                iconSize: 36,
-                                color: Colors.white,
-                                onPressed: () {
-                                  HapticFeedback.lightImpact();
-                                  _player.seek(_position + const Duration(seconds: 10));
-                                  _showOsd('+10s');
-                                },
-                                icon: const Icon(Icons.forward_10_rounded),
-                              ),
-                            ],
-                          ),
-                        if (!_locked)
-                          Column(
-                            children: [
-                              Row(
-                                children: [
-                                  Text(_fmt(_position), style: const TextStyle(fontSize: 12, color: Colors.white, fontWeight: FontWeight.w600)),
-                                  Expanded(
-                                    child: Slider(
-                                      value: posMs,
-                                      max: maxMs,
-                                      activeColor: AirBluemTheme.primary,
-                                      inactiveColor: Colors.white24,
-                                      onChanged: (v) => _player.seek(Duration(milliseconds: v.toInt())),
-                                    ),
-                                  ),
-                                  Text(_fmt(_duration), style: const TextStyle(fontSize: 12, color: Colors.white, fontWeight: FontWeight.w600)),
-                                ],
-                              ),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                                children: [
-                                  TextButton.icon(onPressed: _showAudioSubsSheet, icon: const Icon(Icons.subtitles_rounded, size: 18, color: Colors.white), label: const Text('Audio & Subs', style: TextStyle(color: Colors.white, fontSize: 12))),
-                                  TextButton.icon(onPressed: _showQualitySheet, icon: const Icon(Icons.high_quality_rounded, size: 18, color: Colors.white), label: Text(curSrc?.quality ?? 'Quality', style: const TextStyle(color: Colors.white, fontSize: 12))),
-                                  TextButton.icon(
-                                    onPressed: () {
-                                      const fits = [BoxFit.contain, BoxFit.cover, BoxFit.fill];
-                                      setState(() => _fit = fits[(fits.indexOf(_fit) + 1) % fits.length]);
-                                    },
-                                    icon: const Icon(Icons.aspect_ratio_rounded, size: 18, color: Colors.white),
-                                    label: Text(_fit.name.toUpperCase(), style: const TextStyle(color: Colors.white, fontSize: 12)),
-                                  ),
-                                  TextButton(
-                                    onPressed: () {
-                                      const speeds = [0.75, 1.0, 1.25, 1.5, 2.0];
-                                      final next = speeds[(speeds.indexOf(_speed) + 1) % speeds.length];
-                                      setState(() => _speed = next);
-                                      _player.setRate(next);
-                                    },
-                                    child: Text('${_speed}x', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                      ],
-                    ),
+                      if (!_locked) _buildGlassPillControls(context, curSrc, posMs, maxMs),
+                    ],
                   ),
                 ),
               ),
+            ),
+        ],
+      ),
+    );
+
+    if (!isPortrait) {
+      return Scaffold(backgroundColor: Colors.black, body: videoLayer);
+    }
+
+    // Portrait Playback Mode: crisp centered 16:9 cinema + minimal top header + glass pill dock + quick controls!
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: SafeArea(
+        child: Column(
+          children: [
+            // Top bar (matching reference screenshot)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Row(
+                children: [
+                  IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.arrow_back_rounded, color: Colors.white)),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(videoSubtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: AirBluemTheme.textMuted)),
+                        Text(_displayTitle(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Colors.white)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Spacer(flex: 2),
+            AspectRatio(aspectRatio: 16 / 9, child: videoLayer),
+            const Spacer(flex: 1),
+            if (!_locked)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    _pillAction(Icons.high_quality_rounded, '${curSrc?.quality ?? 'Auto'} (${_streams.length})', _showQualitySheet),
+                    _pillAction(Icons.subtitles_rounded, 'Audio & Subs', _showAudioSubsSheet),
+                    _pillAction(Icons.screen_rotation_rounded, 'Full Landscape', () => _toggleOrientation(context)),
+                  ],
+                ),
+              ),
+            const Spacer(flex: 1),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+              child: _locked
+                  ? Align(
+                      alignment: Alignment.centerRight,
+                      child: IconButton(
+                        onPressed: () => setState(() => _locked = false),
+                        icon: const Icon(Icons.lock_rounded, color: AirBluemTheme.primary),
+                      ),
+                    )
+                  : _buildGlassPillControls(context, curSrc, posMs, maxMs),
+            ),
           ],
         ),
       ),

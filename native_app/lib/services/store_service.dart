@@ -61,8 +61,13 @@ class StoreService extends ChangeNotifier {
     await prefs.setString(_kBookmarks, jsonEncode(bookmarks.map((e) => e.toJson()).toList()));
   }
 
-  Future<void> saveProgress(MediaItem item, int positionSec, int durationSec) async {
-    history.removeWhere((h) => h.item.id == item.id);
+  Future<void> saveProgress(MediaItem item, int positionSec, int durationSec, {String? episodeKey}) async {
+    final targetKey = episodeKey ?? item.id;
+    history.removeWhere((h) => (h.episodeKey ?? h.item.id) == targetKey);
+    // Keep one top Continue Watching entry per series by replacing older episodes for same show ID
+    if (episodeKey != null) {
+      history.removeWhere((h) => h.item.id == item.id && h.episodeKey != targetKey);
+    }
     history.insert(
       0,
       HistoryEntry(
@@ -70,6 +75,7 @@ class StoreService extends ChangeNotifier {
         positionSec: positionSec,
         durationSec: durationSec,
         updatedAt: DateTime.now().millisecondsSinceEpoch,
+        episodeKey: episodeKey,
       ),
     );
     if (history.length > 40) history = history.sublist(0, 40);
@@ -85,8 +91,11 @@ class StoreService extends ChangeNotifier {
     await prefs.setString(_kHistory, jsonEncode(history.map((e) => e.toJson()).toList()));
   }
 
-  HistoryEntry? getHistory(String id) {
+  HistoryEntry? getHistory(String id, {String? episodeKey}) {
     try {
+      if (episodeKey != null) {
+        return history.firstWhere((h) => h.episodeKey == episodeKey);
+      }
       return history.firstWhere((h) => h.item.id == id);
     } catch (_) {
       return null;

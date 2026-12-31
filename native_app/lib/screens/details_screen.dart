@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -20,9 +21,13 @@ class DetailsScreen extends StatefulWidget {
 
 class _DetailsScreenState extends State<DetailsScreen> {
   late MediaItem _item;
+  final ScrollController _scrollCtrl = ScrollController();
+  double _topBarOpacity = 0.0;
+  StreamSubscription<List<StreamSource>>? _streamSub;
   bool _loadingMeta = true;
   bool _loadingServers = true;
   bool _showServers = false;
+  String? _loadingEpisodeId;
   String _audioFilter = 'all';
   List<StreamSource> _streams = [];
   List<MediaItem> _similar = [];
@@ -33,7 +38,24 @@ class _DetailsScreenState extends State<DetailsScreen> {
   void initState() {
     super.initState();
     _item = widget.item;
+    _scrollCtrl.addListener(_onScroll);
+    AirBluemApi.prewarmStreams(item: _item, serverUrl: widget.store.settings.serverUrl);
     _hydrate();
+  }
+
+  void _onScroll() {
+    final next = ((_scrollCtrl.offset - 80) / 140).clamp(0.0, 1.0);
+    if ((next - _topBarOpacity).abs() > 0.04 && mounted) {
+      setState(() => _topBarOpacity = next);
+    }
+  }
+
+  @override
+  void dispose() {
+    _streamSub?.cancel();
+    _scrollCtrl.removeListener(_onScroll);
+    _scrollCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _hydrate() async {
@@ -48,7 +70,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
       _loadingMeta = false;
     });
     _fetchSimilar(enriched);
-    _fetchStreams(episode: _selectedEpisode);
+    _startStreamRace(episode: _selectedEpisode);
   }
 
   Future<void> _fetchSimilar(MediaItem target) async {
@@ -56,20 +78,59 @@ class _DetailsScreenState extends State<DetailsScreen> {
     if (mounted) setState(() => _similar = list);
   }
 
-  Future<void> _fetchStreams({EpisodeItem? episode}) async {
-    setState(() => _loadingServers = true);
-    final list = await AirBluemApi.fetchRealStreams(
+  Future<void> _startStreamRace({EpisodeItem? episode, bool forceRefresh = false, bool playOnFirst = false}) async {
+    await _streamSub?.cancel();
+    if (!mounted) return;
+    setState(() {
+      _loadingServers = true;
+      if (playOnFirst) _loadingEpisodeId = episode?.id;
+      if (episode != null || forceRefresh) _streams = [];
+    });
+
+    var launched = false;
+    final completer = Completer<void>();
+
+    _streamSub = AirBluemApi.streamRealServers(
       item: _item,
       episode: episode,
       serverUrl: widget.store.settings.serverUrl,
       qualityProfile: widget.store.settings.qualityProfile,
       customAddons: widget.store.settings.customAddons,
+      forceRefresh: forceRefresh,
+    ).listen(
+      (list) {
+        if (!mounted) return;
+        setState(() => _streams = list);
+        if (playOnFirst && !launched && list.isNotEmpty) {
+          launched = true;
+          setState(() => _loadingEpisodeId = null);
+          _play(streamIdx: 0, episodeOverride: episode);
+        }
+      },
+      onDone: () {
+        if (!mounted) return;
+        setState(() {
+          _loadingServers = false;
+          if (_loadingEpisodeId == episode?.id) _loadingEpisodeId = null;
+        });
+        if (playOnFirst && !launched && _streams.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('No verified mirror responded for this episode yet — tap Retry.')),
+          );
+        }
+        if (!completer.isCompleted) completer.complete();
+      },
+      onError: (_) {
+        if (!mounted) return;
+        setState(() {
+          _loadingServers = false;
+          if (_loadingEpisodeId == episode?.id) _loadingEpisodeId = null;
+        });
+        if (!completer.isCompleted) completer.complete();
+      },
     );
-    if (!mounted) return;
-    setState(() {
-      _streams = list;
-      _loadingServers = false;
-    });
+
+    if (playOnFirst) await completer.future;
   }
 
   List<String> _availableLanguages() {
@@ -88,7 +149,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
     return _streams.where((s) => _audioFilter == 'Dual Audio' ? s.isDualAudio : (s.languages.contains(_audioFilter) || s.isDualAudio)).toList();
   }
 
-  void _play({int streamIdx = 0}) {
+  void _play({int streamIdx = 0, EpisodeItem? episodeOverride}) {
     final list = _filteredStreams();
     if (list.isEmpty) {
       setState(() => _showServers = true);
@@ -98,14 +159,16 @@ class _DetailsScreenState extends State<DetailsScreen> {
       return;
     }
     HapticFeedback.lightImpact();
-    final hist = widget.store.getHistory(_item.id);
+    final ep = episodeOverride ?? _selectedEpisode;
+    final epKey = ep != null ? '${_item.id}:s${ep.season}:e${ep.episode}' : null;
+    final hist = widget.store.getHistory(_item.id, episodeKey: epKey);
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => NativePlayerScreen(
           item: _item,
           streams: list,
           initialStreamIdx: streamIdx.clamp(0, list.length - 1),
-          episode: _selectedEpisode,
+          episode: ep,
           store: widget.store,
           startSec: hist?.positionSec ?? 0,
         ),
@@ -124,63 +187,39 @@ class _DetailsScreenState extends State<DetailsScreen> {
 
     return Scaffold(
       backgroundColor: AirBluemTheme.bg,
-      body: CustomScrollView(
-        physics: const BouncingScrollPhysics(),
-        slivers: [
-          SliverToBoxAdapter(
-            child: SizedBox(
-              height: 360,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (_item.bannerUrl.isNotEmpty)
-                    CachedNetworkImage(
-                      imageUrl: _item.bannerUrl,
-                      fit: BoxFit.cover,
-                      errorWidget: (_, __, ___) => ResilientPoster(item: _item),
-                    )
-                  else
-                    ResilientPoster(item: _item),
-                  Container(
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Color(0x99000000), Color(0x33000000), Color(0xFF000000)],
-                      ),
-                    ),
-                  ),
-                  SafeArea(
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            IconButton(
-                              onPressed: () => Navigator.pop(context),
-                              icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-                            ),
-                            IconButton(
-                              onPressed: () async {
-                                await widget.store.toggleBookmark(_item);
-                                setState(() {});
-                              },
-                              icon: Icon(
-                                saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
-                                color: saved ? AirBluemTheme.primary : Colors.white,
-                              ),
-                            ),
-                          ],
+      body: Stack(
+        children: [
+          CustomScrollView(
+            controller: _scrollCtrl,
+            physics: const BouncingScrollPhysics(),
+            slivers: [
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: 360,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (_item.bannerUrl.isNotEmpty)
+                        CachedNetworkImage(
+                          imageUrl: _item.bannerUrl,
+                          fit: BoxFit.cover,
+                          errorWidget: (_, __, ___) => ResilientPoster(item: _item),
+                        )
+                      else
+                        ResilientPoster(item: _item),
+                      Container(
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0x99000000), Color(0x33000000), Color(0xFF000000)],
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-                  Positioned(
-                    left: 16,
-                    right: 16,
-                    bottom: 12,
+                      Positioned(
+                        left: 16,
+                        right: 16,
+                        bottom: 12,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -282,7 +321,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                     const SizedBox(height: 14),
                     if (filtered.isEmpty && !_loadingServers)
                       OutlinedButton.icon(
-                        onPressed: () => _fetchStreams(episode: _selectedEpisode),
+                        onPressed: () => _startStreamRace(episode: _selectedEpisode, forceRefresh: true),
                         icon: const Icon(Icons.refresh_rounded),
                         label: const Text('Retry Real Server Scan'),
                       ),
@@ -297,6 +336,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                               if (filtered[i].latencyMs != null) '${filtered[i].latencyMs}ms',
                               if (filtered[i].isDualAudio) 'Dual Audio',
                               if (filtered[i].languages.isNotEmpty) filtered[i].languages.join('/'),
+                              if (filtered[i].prefersProxy) 'Proxy Shield',
                             ].join(' · '),
                             style: const TextStyle(color: AirBluemTheme.success, fontSize: 11.5),
                           ),
@@ -410,11 +450,12 @@ class _DetailsScreenState extends State<DetailsScreen> {
                         contentPadding: const EdgeInsets.symmetric(horizontal: 6),
                         title: Text('E${ep.episode} · ${ep.name}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13.5)),
                         subtitle: ep.description != null ? Text(ep.description!, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: AirBluemTheme.textSubtle)) : null,
-                        trailing: const Icon(Icons.play_arrow_rounded, color: AirBluemTheme.primary),
-                        onTap: () async {
+                        trailing: _loadingEpisodeId == ep.id
+                            ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: AirBluemTheme.primary))
+                            : const Icon(Icons.play_arrow_rounded, color: AirBluemTheme.primary),
+                        onTap: () {
                           setState(() => _selectedEpisode = ep);
-                          await _fetchStreams(episode: ep);
-                          if (mounted) _play();
+                          _startStreamRace(episode: ep, forceRefresh: false, playOnFirst: true);
                         },
                       ),
                   ],
@@ -453,6 +494,74 @@ class _DetailsScreenState extends State<DetailsScreen> {
               ),
             ),
           const SliverToBoxAdapter(child: SizedBox(height: 60)),
+        ],
+      ),
+          // Pinned translucent top bar so scrolled trailers & episodes never bleed behind the iPhone clock / Dynamic Island
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: Container(
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: _topBarOpacity * 0.92),
+                border: _topBarOpacity > 0.75
+                    ? const Border(bottom: BorderSide(color: AirBluemTheme.border))
+                    : null,
+              ),
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.45 * (1 - _topBarOpacity * 0.6)),
+                          shape: BoxShape.circle,
+                        ),
+                        child: IconButton(
+                          onPressed: () => Navigator.pop(context),
+                          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+                        ),
+                      ),
+                      if (_topBarOpacity > 0.7)
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            child: Text(
+                              _item.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Colors.white),
+                            ),
+                          ),
+                        )
+                      else
+                        const Spacer(),
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.45 * (1 - _topBarOpacity * 0.6)),
+                          shape: BoxShape.circle,
+                        ),
+                        child: IconButton(
+                          onPressed: () async {
+                            await widget.store.toggleBookmark(_item);
+                            setState(() {});
+                          },
+                          icon: Icon(
+                            saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                            color: saved ? AirBluemTheme.primary : Colors.white,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );

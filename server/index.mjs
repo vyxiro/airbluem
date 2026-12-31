@@ -1064,13 +1064,14 @@ app.get('/api/streams/live', requireHumanOnPublicCloud, async (req, res) => {
   try {
     const uid = ensureUserProfileId(req, res);
     const profile = await loadUserProfile(uid);
-    const { title = '', imdbId = '', tmdbId = '', type = 'movie', season, episode, description = '', qualityProfile = 'auto' } = req.query;
+    const { title = '', imdbId = '', tmdbId = '', type = 'movie', year, season, episode, description = '', qualityProfile = 'auto' } = req.query;
     await runFastStreamsEngine(
       {
         title: String(title),
         imdbId: String(imdbId),
         tmdbId: String(tmdbId),
         type: String(type),
+        year: year ? Number(year) : undefined,
         season: season ? Number(season) : undefined,
         episode: episode ? Number(episode) : undefined,
         description: String(description),

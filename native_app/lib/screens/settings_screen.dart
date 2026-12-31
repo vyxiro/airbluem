@@ -40,18 +40,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 110),
             physics: const BouncingScrollPhysics(),
             children: [
-              _section('1. Playback Quality (libmpv 4K HDR)'),
-              _card(Wrap(
-                spacing: 8,
+              _section('1. Playback Quality & Orientation (libmpv 4K HDR)'),
+              _card(Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final q in [('tv_hq', 'TV 4K HDR'), ('auto', 'Auto (Fast)'), ('data_saver', 'Lite TV')])
-                    ChoiceChip(
-                      label: Text(q.$2),
-                      selected: s.qualityProfile == q.$1,
-                      selectedColor: AirBluemTheme.primary,
-                      backgroundColor: AirBluemTheme.surface2,
-                      onSelected: (_) => widget.store.updateSettings(s.copyWith(qualityProfile: q.$1)),
-                    ),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final q in [('tv_hq', 'TV 4K HDR'), ('auto', 'Auto (Fast)'), ('data_saver', 'Lite TV')])
+                        ChoiceChip(
+                          label: Text(q.$2),
+                          selected: s.qualityProfile == q.$1,
+                          selectedColor: AirBluemTheme.primary,
+                          backgroundColor: AirBluemTheme.surface2,
+                          onSelected: (_) => widget.store.updateSettings(s.copyWith(qualityProfile: q.$1)),
+                        ),
+                    ],
+                  ),
+                  const Divider(color: AirBluemTheme.border, height: 22),
+                  const Text('Default Player Orientation', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final o in [('auto', 'Auto'), ('portrait', 'Portrait'), ('landscape', 'Landscape')])
+                        ChoiceChip(
+                          label: Text(o.$2),
+                          selected: s.defaultOrientation == o.$1,
+                          selectedColor: AirBluemTheme.secondary,
+                          backgroundColor: AirBluemTheme.surface2,
+                          onSelected: (_) => widget.store.updateSettings(s.copyWith(defaultOrientation: o.$1)),
+                        ),
+                    ],
+                  ),
                 ],
               )),
 

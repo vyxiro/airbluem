@@ -417,64 +417,82 @@ export function detectClarityLabel(txt = '') {
 }
 
 export function rankStreamsList(streams, qualityProfile = 'auto') {
-  return [...streams]
+  const scored = [...streams]
     .map((s) => {
       const honestQ = detectRealUrlQuality(s.rawUrl || s.url, s.quality, s.source);
       return honestQ && honestQ !== s.quality ? { ...s, quality: honestQ } : s;
     })
+    .map((s) => {
+      const isJunkArchive = /public\s*domain|archive\.org/i.test(`${s.provider || ''} ${s.source || ''} ${s.rawUrl || s.url}`);
+      const isTinyRes = /\b(240|320|360)p\b/i.test(`${s.quality || ''} ${s.source || ''}`);
+      return { ...s, _junkPenalty: isJunkArchive ? 520 : isTinyRes ? 260 : 0 };
+    })
     .sort((a, b) => {
-    const av = a.verified ? 1 : 0;
-    const bv = b.verified ? 1 : 0;
-    if (av !== bv) return bv - av;
+      const av = a.verified ? 1 : 0;
+      const bv = b.verified ? 1 : 0;
+      if (av !== bv) return bv - av;
 
-    const aSpeed = a.latencyMs ?? 3000;
-    const bSpeed = b.latencyMs ?? 3000;
-    const aQual = parseQualityScore(a.quality, a.source, a.rawUrl || a.url);
-    const bQual = parseQualityScore(b.quality, b.source, b.rawUrl || b.url);
+      const aSpeed = a.latencyMs ?? 3000;
+      const bSpeed = b.latencyMs ?? 3000;
+      const aQual = parseQualityScore(a.quality, a.source, a.rawUrl || a.url);
+      const bQual = parseQualityScore(b.quality, b.source, b.rawUrl || b.url);
 
-    const aRaw = `${a.rawUrl || a.url} ${a.source || ''} ${a.quality || ''} ${a.description || ''}`;
-    const bRaw = `${b.rawUrl || b.url} ${b.source || ''} ${b.quality || ''} ${b.description || ''}`;
-    const aClarity = parseClarityBonus(aRaw);
-    const bClarity = parseClarityBonus(bRaw);
+      const aRaw = `${a.rawUrl || a.url} ${a.source || ''} ${a.quality || ''} ${a.description || ''}`;
+      const bRaw = `${b.rawUrl || b.url} ${b.source || ''} ${b.quality || ''} ${b.description || ''}`;
+      const aClarity = parseClarityBonus(aRaw);
+      const bClarity = parseClarityBonus(bRaw);
 
-    if (qualityProfile === 'tv_hq') {
-      // TV High-Quality mode: strongly prefer 4K / 1080p clean WEB-DL/BluRay mirrors
-      const tvFormatBonus = (txt, isHls) => {
-        let bonus = isHls || /\.m3u8(\?|$)/i.test(txt) ? 70 : /\.mp4(\?|$)/i.test(txt) ? 55 : /\.(mkv|avi)(\?|$)/i.test(txt) ? 10 : 0;
-        if (/\/h265\/|[._-]h265|hevc|x265|10bit/i.test(txt)) bonus -= 40;
+      if (qualityProfile === 'tv_hq') {
+        const tvFormatBonus = (txt, isHls) => {
+          let bonus = isHls || /\.m3u8(\?|$)/i.test(txt) ? 70 : /\.mp4(\?|$)/i.test(txt) ? 55 : /\.(mkv|avi)(\?|$)/i.test(txt) ? 10 : 0;
+          if (/\/h265\/|[._-]h265|hevc|x265|10bit/i.test(txt)) bonus -= 40;
+          return bonus;
+        };
+        const aScore = aQual * 2.4 + aClarity - aSpeed * 0.04 + tvFormatBonus(aRaw, a.isHls) - a._junkPenalty;
+        const bScore = bQual * 2.4 + bClarity - bSpeed * 0.04 + tvFormatBonus(bRaw, b.isHls) - b._junkPenalty;
+        return bScore - aScore;
+      }
+
+      if (qualityProfile === 'data_saver') {
+        const saverQual = (q) => (q === 220 ? 360 : q === 140 ? 295 : q === 310 ? 210 : q === 400 ? 60 : q === 40 ? 20 : 200);
+        const saverBonus = (txt, isHls) => {
+          let bonus = isHls || /\.m3u8(\?|$)/i.test(txt) ? 140 : /\.mp4(\?|$)/i.test(txt) ? 70 : /\.(mkv|avi)(\?|$)/i.test(txt) ? -320 : 0;
+          if (/\/h265\/|[._-]h265|hevc|x265|10bit/i.test(txt)) bonus -= 500;
+          return bonus;
+        };
+        const aScore = saverQual(aQual) + aClarity * 1.15 - aSpeed * 0.22 + saverBonus(aRaw, a.isHls) - a._junkPenalty;
+        const bScore = saverQual(bQual) + bClarity * 1.15 - bSpeed * 0.22 + saverBonus(bRaw, b.isHls) - b._junkPenalty;
+        return bScore - aScore;
+      }
+
+      const autoQual = (q) => (q === 310 ? 390 : q === 400 ? 315 : q === 220 ? 235 : q === 140 ? 120 : q === 40 ? 30 : 180);
+      const formatBonus = (txt, isHls) => {
+        let bonus = isHls || /\.m3u8(\?|$)/i.test(txt) ? 110 : /\.mp4(\?|$)/i.test(txt) ? 45 : /\.(mkv|avi)(\?|$)/i.test(txt) ? -180 : 0;
+        if (/\/h265\/|[._-]h265|hevc|x265|10bit/i.test(txt)) bonus -= 420;
         return bonus;
       };
-      const aScore = aQual * 2.4 + aClarity - aSpeed * 0.04 + tvFormatBonus(aRaw, a.isHls);
-      const bScore = bQual * 2.4 + bClarity - bSpeed * 0.04 + tvFormatBonus(bRaw, b.isHls);
+      const aScore = autoQual(aQual) + aClarity - aSpeed * 0.14 + formatBonus(aRaw, a.isHls) - a._junkPenalty;
+      const bScore = autoQual(bQual) + bClarity - bSpeed * 0.14 + formatBonus(bRaw, b.isHls) - b._junkPenalty;
       return bScore - aScore;
-    }
+    });
 
-    if (qualityProfile === 'data_saver') {
-      // Low-end TV / Data Saver mode: maximize clarity at 480p-720p H.264!
-      // Crisp Movy 720p (3.6 Mbps) > clean 480p WEB-DL > 1080p H.264 >> blurry Castle 127KB / 360p / CAM
-      const saverQual = (q) => (q === 220 ? 360 : q === 140 ? 295 : q === 310 ? 210 : q === 400 ? 60 : q === 40 ? 20 : 200);
-      const saverBonus = (txt, isHls) => {
-        let bonus = isHls || /\.m3u8(\?|$)/i.test(txt) ? 140 : /\.mp4(\?|$)/i.test(txt) ? 70 : /\.(mkv|avi)(\?|$)/i.test(txt) ? -320 : 0;
-        if (/\/h265\/|[._-]h265|hevc|x265|10bit/i.test(txt)) bonus -= 500;
-        return bonus;
-      };
-      const aScore = saverQual(aQual) + aClarity * 1.15 - aSpeed * 0.22 + saverBonus(aRaw, a.isHls);
-      const bScore = saverQual(bQual) + bClarity * 1.15 - bSpeed * 0.22 + saverBonus(bRaw, b.isHls);
-      return bScore - aScore;
+  // Interleave diversity: keep top 3 per provider in the primary slots so one dead CDN never hogs all 6 mirrors
+  const primary = [];
+  const overflow = [];
+  const provCount = new Map();
+  for (const s of scored) {
+    const clean = { ...s };
+    delete clean._junkPenalty;
+    const pk = clean.providerKey || clean.provider || 'unknown';
+    const c = provCount.get(pk) || 0;
+    if (c < 3 && s._junkPenalty === 0) {
+      primary.push(clean);
+      provCount.set(pk, c + 1);
+    } else {
+      overflow.push(clean);
     }
-
-    // Default Auto mode (Website + Phone + TV): sweet-spot crisp TRUE 1080p (~6.8 Mbps) ranks #1!
-    // Avoids heavy 12.4MB/6s 4K proxy stalls AND avoids blurry 127KB Castle streams!
-    const autoQual = (q) => (q === 310 ? 390 : q === 400 ? 315 : q === 220 ? 235 : q === 140 ? 120 : q === 40 ? 30 : 180);
-    const formatBonus = (txt, isHls) => {
-      let bonus = isHls || /\.m3u8(\?|$)/i.test(txt) ? 110 : /\.mp4(\?|$)/i.test(txt) ? 45 : /\.(mkv|avi)(\?|$)/i.test(txt) ? -180 : 0;
-      if (/\/h265\/|[._-]h265|hevc|x265|10bit/i.test(txt)) bonus -= 420;
-      return bonus;
-    };
-    const aScore = autoQual(aQual) + aClarity - aSpeed * 0.14 + formatBonus(aRaw, a.isHls);
-    const bScore = autoQual(bQual) + bClarity - bSpeed * 0.14 + formatBonus(bRaw, b.isHls);
-    return bScore - aScore;
-  });
+  }
+  return [...primary, ...overflow];
 }
 
 async function probeSingleStream(stream) {
@@ -607,12 +625,12 @@ export async function probeStreamsBatch(streams, concurrency = 10) {
   return rankStreamsList(results.filter(Boolean));
 }
 
-export async function ensureMediaIds({ title, imdbId, tmdbId, type }) {
+export async function ensureMediaIds({ title, imdbId, tmdbId, type, year }) {
   const out = {
     title: String(title || '').trim(),
     imdbId: imdbId ? String(imdbId) : '',
     tmdbId: tmdbId ? String(tmdbId) : '',
-    year: undefined,
+    year: year && Number(year) >= 1900 ? Number(year) : undefined,
     type: type === 'series' || type === 'tv' ? 'series' : type === 'anime' ? 'anime' : 'movie',
   };
   if (out.tmdbId && out.imdbId) return out;
@@ -635,9 +653,9 @@ export async function ensureMediaIds({ title, imdbId, tmdbId, type }) {
       }
       if (meta?.moviedb_id) out.tmdbId = String(meta.moviedb_id);
       if (!out.title && meta?.name) out.title = meta.name;
-      if (meta?.year) out.year = parseInt(String(meta.year).slice(0, 4), 10);
+      if (!out.year && meta?.year) out.year = parseInt(String(meta.year).slice(0, 4), 10);
     } else if (!out.imdbId && out.title) {
-      const cacheKey = `cm_search:${cType}:${out.title.toLowerCase()}`;
+      const cacheKey = `cm_search:${cType}:${out.title.toLowerCase()}:${out.year || ''}`;
       let first = genericHttpCache.get(cacheKey);
       if (!first) {
         const res = await undiciFetch(
@@ -646,7 +664,12 @@ export async function ensureMediaIds({ title, imdbId, tmdbId, type }) {
         );
         if (res.ok) {
           const j = await res.json();
-          first = (j.metas || [])[0];
+          const metas = Array.isArray(j.metas) ? j.metas : [];
+          if (out.year) {
+            first = metas.find((m) => String(m?.releaseInfo || m?.year || '').startsWith(String(out.year))) || metas[0];
+          } else {
+            first = metas[0];
+          }
           if (first) genericHttpCache.set(cacheKey, first);
         }
       }
@@ -1083,9 +1106,9 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
     if (ai < stremioTasks.length) orderedTasks.push(stremioTasks[ai++]);
   }
 
-  const wave1 = orderedTasks.slice(0, LOW_MEM_MODE ? 14 : 20);
-  const wave2 = orderedTasks.slice(LOW_MEM_MODE ? 14 : 20, LOW_MEM_MODE ? 28 : 36);
-  const wave3 = orderedTasks.slice(LOW_MEM_MODE ? 28 : 36, LOW_MEM_MODE ? 42 : 48);
+  const wave1 = orderedTasks.slice(0, LOW_MEM_MODE ? 16 : 22);
+  const wave2 = orderedTasks.slice(LOW_MEM_MODE ? 16 : 22, LOW_MEM_MODE ? 32 : 38);
+  const wave3 = orderedTasks.slice(LOW_MEM_MODE ? 32 : 38, LOW_MEM_MODE ? 46 : 50);
 
   const seenUrls = new Set();
   const rawFallbackCandidates = [];
@@ -1167,16 +1190,17 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
   };
 
   // Fast Wave 1 emits each verified real mirror the instant it responds!
-  await runBounded(wave1, LOW_MEM_MODE ? 3600 : 3400);
+  await runBounded(wave1, LOW_MEM_MODE ? 4200 : 3800);
 
-  // Only run Wave 2 briefly if Wave 1 found fewer than 3 verified fast mirrors
-  if (accumulated.length < 3 && wave2.length > 0) {
-    await runBounded(wave2, LOW_MEM_MODE ? 2800 : 2600);
+  // Run Wave 2 whenever fewer than 4 mirrors OR fewer than 2 distinct providers responded (prevents single-CDN failure!)
+  const distinctProviders = new Set(accumulated.map((s) => s.providerKey || s.provider));
+  if ((accumulated.length < 4 || distinctProviders.size < 2) && wave2.length > 0) {
+    await runBounded(wave2, LOW_MEM_MODE ? 3200 : 2800);
   }
 
   // Deep Wave 3 fallback ONLY if still 0 real streams found
   if (accumulated.length === 0 && wave3.length > 0) {
-    await runBounded(wave3, 3000);
+    await runBounded(wave3, 3400);
   }
 
   // Rescue unverified valid video/HLS candidates if probes timed out on strict CDNs

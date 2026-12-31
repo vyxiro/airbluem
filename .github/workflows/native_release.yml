@@ -85,12 +85,40 @@ jobs:
               )
           p.write_text(xml)
           PY
-          # Copy AirBluem icon into bitmap mipmap densities
-          if [ -f ../public/logo.png ]; then
-            for d in android/app/src/main/res/mipmap-mdpi android/app/src/main/res/mipmap-hdpi android/app/src/main/res/mipmap-xhdpi android/app/src/main/res/mipmap-xxhdpi android/app/src/main/res/mipmap-xxxhdpi; do
-              [ -d "$d" ] && cp ../public/logo.png "$d/ic_launcher.png"
-            done
-          fi
+          # Install AirBluem Sakura Prism launcher icon across ALL Android densities (replace Flutter default!)
+          python3 - <<'PY'
+          import pathlib, shutil, subprocess
+          src = pathlib.Path("assets/icon_1024.png")
+          if not src.exists():
+              src = pathlib.Path("../public/logo.png")
+          if src.exists():
+              # Remove any adaptive Flutter vector icon override so our crisp bitmap renders everywhere
+              anydpi = pathlib.Path("android/app/src/main/res/mipmap-anydpi-v26")
+              if anydpi.exists():
+                  shutil.rmtree(anydpi)
+              sizes = {
+                  "mipmap-mdpi": 48,
+                  "mipmap-hdpi": 72,
+                  "mipmap-xhdpi": 96,
+                  "mipmap-xxhdpi": 144,
+                  "mipmap-xxxhdpi": 192,
+              }
+              try:
+                  from PIL import Image
+                  img = Image.open(src).convert("RGB")
+                  for folder, px in sizes.items():
+                      d = pathlib.Path("android/app/src/main/res") / folder
+                      d.mkdir(parents=True, exist_ok=True)
+                      img.resize((px, px), Image.LANCZOS).save(d / "ic_launcher.png", "PNG")
+                      img.resize((px, px), Image.LANCZOS).save(d / "ic_launcher_round.png", "PNG")
+                  print("Generated all Android mipmap icons via Pillow")
+              except Exception:
+                  for folder in sizes:
+                      d = pathlib.Path("android/app/src/main/res") / folder
+                      d.mkdir(parents=True, exist_ok=True)
+                      shutil.copy2(src, d / "ic_launcher.png")
+                  print("Copied Android mipmap icons directly")
+          PY
           # Ensure minSdkVersion >= 21 for media_kit / libmpv
           python3 - <<'PY'
           import pathlib, re
@@ -153,9 +181,40 @@ jobs:
           /usr/libexec/PlistBuddy -c "Delete :UIBackgroundModes" "$PLIST" || true
           /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes:0 string audio" "$PLIST"
-          if [ -f ../public/logo.png ]; then
-            ICON_SET="ios/Runner/Assets.xcassets/AppIcon.appiconset"
-            [ -f "$ICON_SET/Icon-App-1024x1024@1x.png" ] && sips -z 1024 1024 ../public/logo.png --out "$ICON_SET/Icon-App-1024x1024@1x.png" || true
+          # Replace EVERY single iOS AppIcon size (20..1024) from Contents.json so the Flutter icon NEVER appears!
+          python3 - <<'PY'
+          import json, pathlib, subprocess
+          src = pathlib.Path("assets/icon_1024.png")
+          if not src.exists():
+              src = pathlib.Path("../public/logo.png")
+          icon_dir = pathlib.Path("ios/Runner/Assets.xcassets/AppIcon.appiconset")
+          contents = icon_dir / "Contents.json"
+          if src.exists() and contents.exists():
+              data = json.loads(contents.read_text())
+              seen = set()
+              for img in data.get("images", []):
+                  fn = img.get("filename")
+                  sz = img.get("size", "")
+                  sc = img.get("scale", "1x")
+                  if not fn or not sz or fn in seen:
+                      continue
+                  seen.add(fn)
+                  w = float(sz.split("x")[0])
+                  mult = float(sc.replace("x", ""))
+                  px = int(round(w * mult))
+                  out = icon_dir / fn
+                  subprocess.run(
+                      ["sips", "-s", "format", "png", "-z", str(px), str(px), str(src), "--out", str(out)],
+                      check=True,
+                  )
+              print(f"Generated ALL {len(seen)} iOS AppIcon PNGs from {src}")
+          else:
+              raise SystemExit(f"Missing icon source ({src}) or {contents}")
+          PY
+          # Verify no default Flutter white flash on iOS LaunchScreen
+          LS="ios/Runner/Base.lproj/LaunchScreen.storyboard"
+          if [ -f "$LS" ]; then
+            sed -i '' 's/red="1" green="1" blue="1"/red="0" green="0" blue="0"/g' "$LS" || true
           fi
           flutter pub get
           flutter build ios --release --no-codesign

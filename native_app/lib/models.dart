@@ -61,6 +61,7 @@ class EpisodeItem {
 
 class StreamSource {
   final String url;
+  final String proxyUrl;
   final String source;
   final String quality;
   final String provider;
@@ -69,9 +70,11 @@ class StreamSource {
   final Map<String, String> headers;
   final List<String> languages;
   final bool isDualAudio;
+  final bool verified;
 
   const StreamSource({
     required this.url,
+    this.proxyUrl = '',
     required this.source,
     this.quality = 'Auto',
     this.provider = 'Direct',
@@ -80,11 +83,61 @@ class StreamSource {
     this.headers = const {},
     this.languages = const [],
     this.isDualAudio = false,
+    this.verified = true,
   });
 
+  /// True when the CDN typically rejects bare client requests (needs Referer/Origin headers or ISP bypass).
+  bool get prefersProxy {
+    if (proxyUrl.isEmpty) return false;
+    final lowerKeys = headers.keys.map((k) => k.toLowerCase()).toSet();
+    if (lowerKeys.contains('referer') || lowerKeys.contains('origin') || lowerKeys.contains('cookie')) {
+      return true;
+    }
+    return RegExp(r'\.(top|sx|xyz|cyou|cfd|shop)(/|$)', caseSensitive: false).hasMatch(url);
+  }
+
+  /// Ordered unique URLs to attempt (tries best route first, automatically falls back to alternate route).
+  List<String> playbackCandidates() {
+    final out = <String>[];
+    void add(String candidate) {
+      if (candidate.isNotEmpty && !out.contains(candidate)) out.add(candidate);
+    }
+
+    if (prefersProxy) {
+      add(proxyUrl);
+      add(url);
+    } else {
+      add(url);
+      add(proxyUrl);
+    }
+    return out;
+  }
+
+  /// Human-readable label without leaking raw signed URLs.
+  String get cleanLabel => '$quality · $provider${latencyMs != null ? ' · ${latencyMs}ms' : ''}';
+
   factory StreamSource.fromJson(Map<String, dynamic> j, String serverBase) {
-    var rawUrl = (j['rawUrl'] ?? j['url'] ?? '').toString();
-    if (rawUrl.startsWith('/')) rawUrl = '$serverBase$rawUrl';
+    final base = serverBase.replaceAll(RegExp(r'/$'), '');
+    final jUrl = (j['url'] ?? '').toString().trim();
+    final jRaw = (j['rawUrl'] ?? '').toString().trim();
+
+    String resolvedProxy = '';
+    if (jUrl.startsWith('/api/')) {
+      resolvedProxy = '$base$jUrl';
+    } else if (jUrl.startsWith('$base/api/')) {
+      resolvedProxy = jUrl;
+    }
+
+    String resolvedDirect = '';
+    if (jRaw.startsWith('http://') || jRaw.startsWith('https://')) {
+      resolvedDirect = jRaw;
+    } else if (jUrl.startsWith('http://') || jUrl.startsWith('https://')) {
+      resolvedDirect = jUrl;
+    } else if (jUrl.startsWith('/')) {
+      resolvedDirect = '$base$jUrl';
+    }
+
+    final primaryUrl = resolvedDirect.isNotEmpty ? resolvedDirect : resolvedProxy;
     final rawHeaders = j['headers'];
     final hdrs = <String, String>{};
     if (rawHeaders is Map) {
@@ -99,7 +152,8 @@ class StreamSource {
       }
     }
     return StreamSource(
-      url: rawUrl,
+      url: primaryUrl,
+      proxyUrl: resolvedProxy,
       source: (j['source'] ?? j['name'] ?? 'Fast Mirror').toString(),
       quality: (j['quality'] ?? 'Auto').toString(),
       provider: (j['provider'] ?? 'Mirror').toString(),
@@ -108,6 +162,7 @@ class StreamSource {
       headers: hdrs,
       languages: langs,
       isDualAudio: j['isDualAudio'] == true,
+      verified: j['verified'] != false,
     );
   }
 }
@@ -365,12 +420,14 @@ class HistoryEntry {
   final int positionSec;
   final int durationSec;
   final int updatedAt;
+  final String? episodeKey;
 
   const HistoryEntry({
     required this.item,
     this.positionSec = 0,
     this.durationSec = 0,
     required this.updatedAt,
+    this.episodeKey,
   });
 
   Map<String, dynamic> toJson() => {
@@ -378,6 +435,7 @@ class HistoryEntry {
         'positionSec': positionSec,
         'durationSec': durationSec,
         'updatedAt': updatedAt,
+        if (episodeKey != null) 'episodeKey': episodeKey,
       };
 
   factory HistoryEntry.fromJson(Map<String, dynamic> j) => HistoryEntry(
@@ -385,6 +443,7 @@ class HistoryEntry {
         positionSec: (j['positionSec'] is num ? (j['positionSec'] as num).toInt() : 0),
         durationSec: (j['durationSec'] is num ? (j['durationSec'] as num).toInt() : 0),
         updatedAt: (j['updatedAt'] is num ? (j['updatedAt'] as num).toInt() : 0),
+        episodeKey: j['episodeKey']?.toString(),
       );
 }
 
@@ -456,6 +515,7 @@ class AppSettings {
   final bool crispEnhancer;
   final String titlePosition; // below | hidden
   final bool autoPlayNext;
+  final String defaultOrientation; // auto | portrait | landscape
   final double defaultPlaybackSpeed;
   final double subFontSize;
   final String subColor;
@@ -485,6 +545,7 @@ class AppSettings {
     this.crispEnhancer = true,
     this.titlePosition = 'below',
     this.autoPlayNext = true,
+    this.defaultOrientation = 'auto',
     this.defaultPlaybackSpeed = 1.0,
     this.subFontSize = 20.0,
     this.subColor = '#FFFFFF',
@@ -515,6 +576,7 @@ class AppSettings {
     bool? crispEnhancer,
     String? titlePosition,
     bool? autoPlayNext,
+    String? defaultOrientation,
     double? defaultPlaybackSpeed,
     double? subFontSize,
     String? subColor,
@@ -544,6 +606,7 @@ class AppSettings {
         crispEnhancer: crispEnhancer ?? this.crispEnhancer,
         titlePosition: titlePosition ?? this.titlePosition,
         autoPlayNext: autoPlayNext ?? this.autoPlayNext,
+        defaultOrientation: defaultOrientation ?? this.defaultOrientation,
         defaultPlaybackSpeed: defaultPlaybackSpeed ?? this.defaultPlaybackSpeed,
         subFontSize: subFontSize ?? this.subFontSize,
         subColor: subColor ?? this.subColor,
@@ -574,6 +637,7 @@ class AppSettings {
         'crispEnhancer': crispEnhancer,
         'titlePosition': titlePosition,
         'autoPlayNext': autoPlayNext,
+        'defaultOrientation': defaultOrientation,
         'defaultPlaybackSpeed': defaultPlaybackSpeed,
         'subFontSize': subFontSize,
         'subColor': subColor,
@@ -604,6 +668,7 @@ class AppSettings {
         crispEnhancer: j['crispEnhancer'] != false,
         titlePosition: (j['titlePosition'] ?? 'below').toString(),
         autoPlayNext: j['autoPlayNext'] != false,
+        defaultOrientation: (j['defaultOrientation'] ?? 'auto').toString(),
         defaultPlaybackSpeed: j['defaultPlaybackSpeed'] is num ? (j['defaultPlaybackSpeed'] as num).toDouble() : 1.0,
         subFontSize: j['subFontSize'] is num ? (j['subFontSize'] as num).toDouble() : 20.0,
         subColor: (j['subColor'] ?? '#FFFFFF').toString(),
