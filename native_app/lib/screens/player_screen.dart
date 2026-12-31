@@ -62,11 +62,125 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
   String? _errorMsg;
   Timer? _hideTimer;
   Timer? _saveTimer;
+  Timer? _nextEpTimer;
+  int _nextEpCountdown = 0;
+  bool _loadingNextEp = false;
+  final FocusNode _focusNode = FocusNode();
   final List<StreamSubscription<dynamic>> _subs = [];
   String? _forcedOrientation; // null | 'portrait' | 'landscape'
 
   String? get _episodeKey =>
       widget.episode != null ? '${widget.item.id}:s${widget.episode!.season}:e${widget.episode!.episode}' : null;
+
+  EpisodeItem? _findNextEpisode() {
+    final ep = widget.episode;
+    if (ep == null || widget.item.episodes.isEmpty) return null;
+    final sorted = List<EpisodeItem>.from(widget.item.episodes)
+      ..sort((a, b) => a.season != b.season ? a.season.compareTo(b.season) : a.episode.compareTo(b.episode));
+    final idx = sorted.indexWhere((e) => e.season == ep.season && e.episode == ep.episode);
+    if (idx < 0 || idx + 1 >= sorted.length) return null;
+    return sorted[idx + 1];
+  }
+
+  void _startNextEpisodeCountdown() {
+    if (!widget.store.settings.autoPlayNext || _nextEpTimer != null) return;
+    if (_findNextEpisode() == null) return;
+    setState(() => _nextEpCountdown = 5);
+    _nextEpTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      if (_nextEpCountdown <= 1) {
+        t.cancel();
+        _nextEpTimer = null;
+        _playNextEpisode();
+      } else {
+        setState(() => _nextEpCountdown--);
+      }
+    });
+  }
+
+  void _cancelNextEpisodeCountdown() {
+    _nextEpTimer?.cancel();
+    _nextEpTimer = null;
+    if (mounted) setState(() => _nextEpCountdown = 0);
+  }
+
+  Future<void> _playNextEpisode() async {
+    final nextEp = _findNextEpisode();
+    if (nextEp == null || _loadingNextEp) return;
+    _cancelNextEpisodeCountdown();
+    setState(() => _loadingNextEp = true);
+    _showOsd('Loading S${nextEp.season} E${nextEp.episode}…');
+    final list = await AirBluemApi.fetchRealStreams(
+      item: widget.item,
+      episode: nextEp,
+      serverUrl: widget.store.settings.serverUrl,
+      qualityProfile: widget.store.settings.qualityProfile,
+      customAddons: widget.store.settings.customAddons,
+      debridProvider: widget.store.settings.debridProvider,
+      debridApiKey: widget.store.settings.debridApiKey,
+    );
+    if (!mounted) return;
+    setState(() => _loadingNextEp = false);
+    if (list.isEmpty) {
+      _showOsd('No mirror found for E${nextEp.episode}');
+      return;
+    }
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (_) => NativePlayerScreen(
+          item: widget.item,
+          streams: list,
+          episode: nextEp,
+          store: widget.store,
+          startSec: 0,
+        ),
+      ),
+    );
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode _, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.space ||
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.select ||
+        key == LogicalKeyboardKey.mediaPlayPause) {
+      if (!_hudVisible) {
+        _wakeHud();
+      } else {
+        HapticFeedback.lightImpact();
+        _player.playOrPause();
+        _scheduleHideHud();
+      }
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowLeft && !_locked) {
+      HapticFeedback.lightImpact();
+      _player.seek(_position - const Duration(seconds: 10));
+      _showOsd('-10s');
+      _wakeHud();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowRight && !_locked) {
+      HapticFeedback.lightImpact();
+      _player.seek(_position + const Duration(seconds: 10));
+      _showOsd('+10s');
+      _wakeHud();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown) {
+      _wakeHud();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack) {
+      Navigator.pop(context);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
 
   @override
   void initState() {
@@ -112,6 +226,9 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
     _subs.add(_player.stream.error.listen((err) {
       if (!mounted || err.isEmpty) return;
       _handleOpenFailure(err);
+    }));
+    _subs.add(_player.stream.completed.listen((done) {
+      if (mounted && done) _startNextEpisodeCountdown();
     }));
 
     _applyMpvPreferences();
@@ -280,6 +397,8 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
       serverUrl: widget.store.settings.serverUrl,
       qualityProfile: widget.store.settings.qualityProfile,
       customAddons: widget.store.settings.customAddons,
+      debridProvider: widget.store.settings.debridProvider,
+      debridApiKey: widget.store.settings.debridApiKey,
       forceRefresh: true,
     );
     if (!mounted) return;
@@ -540,6 +659,8 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
     _saveTimer?.cancel();
     _osdTimer?.cancel();
     _stallTimer?.cancel();
+    _nextEpTimer?.cancel();
+    _focusNode.dispose();
     for (final s in _subs) {
       s.cancel();
     }
@@ -574,6 +695,10 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
                   }),
                   const SizedBox(width: 8),
                   _pillAction(Icons.info_outline_rounded, _showStats ? 'Hide Info' : 'Info', () => setState(() => _showStats = !_showStats)),
+                  if (_findNextEpisode() != null) ...[
+                    const SizedBox(width: 8),
+                    _pillAction(Icons.skip_next_rounded, _loadingNextEp ? 'Loading…' : 'Next Ep', _playNextEpisode),
+                  ],
                 ],
               ),
             ),
@@ -826,6 +951,39 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
                 label: Text('Skip ${activeSkip.first.label}', style: const TextStyle(fontWeight: FontWeight.w800)),
               ),
             ),
+          if (_nextEpCountdown > 0 && _findNextEpisode() != null)
+            Positioned(
+              right: 20,
+              bottom: isPortrait ? 14 : 112,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: AirBluemTheme.glassCard(radius: 16, borderColor: AirBluemTheme.primary),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('UP NEXT IN ${_nextEpCountdown}s', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AirBluemTheme.primary)),
+                        Text('E${_findNextEpisode()!.episode} · ${_findNextEpisode()!.name}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Colors.white)),
+                      ],
+                    ),
+                    const SizedBox(width: 10),
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(backgroundColor: AirBluemTheme.primary, minimumSize: const Size(0, 32), padding: const EdgeInsets.symmetric(horizontal: 12)),
+                      onPressed: _playNextEpisode,
+                      child: const Text('Play', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _cancelNextEpisodeCountdown,
+                      icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 18),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           if (_errorMsg != null) _buildErrorCard(),
           if (!isPortrait && _hudVisible)
             Container(
@@ -907,11 +1065,20 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
     );
 
     if (!isPortrait) {
-      return Scaffold(backgroundColor: Colors.black, body: videoLayer);
+      return Focus(
+        focusNode: _focusNode,
+        autofocus: true,
+        onKeyEvent: _handleKeyEvent,
+        child: Scaffold(backgroundColor: Colors.black, body: videoLayer),
+      );
     }
 
     // Portrait Playback Mode: crisp centered 16:9 cinema + minimal top header + glass pill dock + quick controls!
-    return Scaffold(
+    return Focus(
+      focusNode: _focusNode,
+      autofocus: true,
+      onKeyEvent: _handleKeyEvent,
+      child: Scaffold(
       backgroundColor: Colors.black,
       body: SafeArea(
         child: Column(
@@ -966,6 +1133,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
             ),
           ],
         ),
+      ),
       ),
     );
   }

@@ -17,13 +17,26 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   final _addonCtrl = TextEditingController();
   final _debridCtrl = TextEditingController();
+  final _dohUrlCtrl = TextEditingController();
+  final _serverUrlCtrl = TextEditingController();
   String _dohStatus = '';
   bool _testingDoh = false;
+  bool _detectingRegion = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _debridCtrl.text = widget.store.settings.debridApiKey;
+    _dohUrlCtrl.text = widget.store.settings.dohCustomUrl;
+    _serverUrlCtrl.text = widget.store.settings.serverUrl;
+  }
 
   @override
   void dispose() {
     _addonCtrl.dispose();
     _debridCtrl.dispose();
+    _dohUrlCtrl.dispose();
+    _serverUrlCtrl.dispose();
     super.dispose();
   }
 
@@ -73,6 +86,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                     ],
                   ),
+                  const Divider(color: AirBluemTheme.border, height: 22),
+                  const Text('Default Playback Speed', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      for (final spd in [0.75, 1.0, 1.25, 1.5, 2.0])
+                        ChoiceChip(
+                          label: Text('${spd}x', style: const TextStyle(fontSize: 11.5)),
+                          selected: (s.defaultPlaybackSpeed - spd).abs() < 0.01,
+                          selectedColor: AirBluemTheme.primary,
+                          backgroundColor: AirBluemTheme.surface2,
+                          onSelected: (_) => widget.store.updateSettings(s.copyWith(defaultPlaybackSpeed: spd)),
+                        ),
+                    ],
+                  ),
                 ],
               )),
 
@@ -97,6 +126,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ],
                   ),
                   const Divider(color: AirBluemTheme.border, height: 22),
+                  DropdownButtonFormField<String>(
+                    initialValue: const ['en', 'ml', 'ta', 'te', 'hi', 'kn', 'ja', 'ko'].contains(s.preferredSubLang) ? s.preferredSubLang : 'en',
+                    dropdownColor: AirBluemTheme.surface,
+                    decoration: const InputDecoration(labelText: 'Preferred Subtitle Language', isDense: true, border: OutlineInputBorder()),
+                    items: const [
+                      DropdownMenuItem(value: 'en', child: Text('English')),
+                      DropdownMenuItem(value: 'ml', child: Text('Malayalam')),
+                      DropdownMenuItem(value: 'ta', child: Text('Tamil')),
+                      DropdownMenuItem(value: 'te', child: Text('Telugu')),
+                      DropdownMenuItem(value: 'hi', child: Text('Hindi')),
+                      DropdownMenuItem(value: 'kn', child: Text('Kannada')),
+                      DropdownMenuItem(value: 'ja', child: Text('Japanese')),
+                      DropdownMenuItem(value: 'ko', child: Text('Korean')),
+                    ],
+                    onChanged: (v) => widget.store.updateSettings(s.copyWith(preferredSubLang: v ?? 'en')),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text('Subtitle Color', style: TextStyle(fontSize: 12.5, color: AirBluemTheme.textMuted)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final col in [('#FFFFFF', 'White'), ('#FDE047', 'Yellow'), ('#7DD3FC', 'Cyan')])
+                        ChoiceChip(
+                          label: Text(col.$2, style: const TextStyle(fontSize: 11.5)),
+                          selected: s.subColor.toUpperCase() == col.$1,
+                          selectedColor: AirBluemTheme.secondary,
+                          backgroundColor: AirBluemTheme.surface2,
+                          onSelected: (_) => widget.store.updateSettings(s.copyWith(subColor: col.$1)),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
                   Text('Subtitle Size (${s.subFontSize.round()}px)', style: const TextStyle(fontSize: 12.5, color: AirBluemTheme.textMuted)),
                   Slider(
                     min: 14,
@@ -135,7 +197,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     value: s.regionMode == 'auto',
                     onChanged: (v) => widget.store.updateSettings(s.copyWith(regionMode: v ? 'auto' : 'manual')),
                   ),
-                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      onPressed: _detectingRegion
+                          ? null
+                          : () async {
+                              setState(() => _detectingRegion = true);
+                              final info = await AirBluemApi.detectRegion();
+                              await widget.store.updateSettings(s.copyWith(
+                                detectedRegion: info.countryCode,
+                                detectedRegionName: info.countryName,
+                                detectedState: info.regionName,
+                              ));
+                              if (mounted) setState(() => _detectingRegion = false);
+                            },
+                      icon: _detectingRegion
+                          ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: AirBluemTheme.primary))
+                          : const Icon(Icons.my_location_rounded, size: 16),
+                      label: Text(_detectingRegion ? 'Detecting…' : 'Detect Region Now'),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   DropdownButtonFormField<String>(
                     initialValue: const ['', 'ml', 'ta', 'te', 'hi', 'kn', 'bn', 'mr', 'ja'].contains(s.preferredStateLang) ? s.preferredStateLang : '',
                     dropdownColor: AirBluemTheme.surface,
@@ -211,6 +294,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       padding: const EdgeInsets.only(top: 6),
                       child: Text(_dohStatus, style: const TextStyle(fontSize: 12, color: AirBluemTheme.textMuted)),
                     ),
+                  if (s.dohProvider == 'custom') ...[
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _dohUrlCtrl,
+                      style: const TextStyle(color: Colors.white, fontSize: 12.5),
+                      decoration: const InputDecoration(hintText: 'https://dns.example.com/dns-query', isDense: true, border: OutlineInputBorder()),
+                      onChanged: (v) => widget.store.updateSettings(s.copyWith(dohCustomUrl: v.trim())),
+                    ),
+                  ],
                 ],
               )),
 
@@ -270,13 +362,63 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   if (s.debridProvider != 'none') ...[
                     const SizedBox(height: 8),
-                    TextField(
-                      controller: _debridCtrl,
-                      style: const TextStyle(color: Colors.white, fontSize: 13),
-                      decoration: const InputDecoration(hintText: 'Debrid API Key', border: OutlineInputBorder(), isDense: true),
-                      onSubmitted: (v) => widget.store.updateSettings(s.copyWith(debridApiKey: v.trim())),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _debridCtrl,
+                            obscureText: true,
+                            style: const TextStyle(color: Colors.white, fontSize: 13),
+                            decoration: const InputDecoration(hintText: 'Debrid API Key', border: OutlineInputBorder(), isDense: true),
+                            onSubmitted: (v) => widget.store.updateSettings(s.copyWith(debridApiKey: v.trim())),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        ElevatedButton(
+                          style: ElevatedButton.styleFrom(backgroundColor: AirBluemTheme.primary),
+                          onPressed: () {
+                            widget.store.updateSettings(s.copyWith(debridApiKey: _debridCtrl.text.trim()));
+                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Debrid key saved')));
+                          },
+                          child: const Text('Save', style: TextStyle(color: Colors.white)),
+                        ),
+                      ],
                     ),
                   ],
+                  const Divider(color: AirBluemTheme.border, height: 22),
+                  const Text('Backend Server URL', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white)),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _serverUrlCtrl,
+                          style: const TextStyle(color: Colors.white, fontSize: 12.5),
+                          decoration: const InputDecoration(hintText: 'https://cinehole.onrender.com', border: OutlineInputBorder(), isDense: true),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      TextButton(
+                        onPressed: () {
+                          final v = _serverUrlCtrl.text.trim();
+                          if (v.startsWith('http')) {
+                            widget.store.updateSettings(s.copyWith(serverUrl: v));
+                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Server URL saved')));
+                          }
+                        },
+                        child: const Text('Save'),
+                      ),
+                      IconButton(
+                        tooltip: 'Reset Default',
+                        onPressed: () {
+                          const def = 'https://cinehole.onrender.com';
+                          _serverUrlCtrl.text = def;
+                          widget.store.updateSettings(s.copyWith(serverUrl: def));
+                        },
+                        icon: const Icon(Icons.restore_rounded, size: 18, color: AirBluemTheme.textMuted),
+                      ),
+                    ],
+                  ),
                   const Divider(color: AirBluemTheme.border, height: 22),
                   const Text('CloudStream (.cs3) Repositories', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white)),
                   for (final r in AirBluemApi.cs3Repos)
@@ -327,7 +469,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               )),
 
-              _section('About AirBluem Native v5.1'),
+              _section('About AirBluem Native v5.2'),
               _card(Column(
                 children: [
                   ListTile(

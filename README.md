@@ -8,7 +8,7 @@
       <img src="https://img.shields.io/badge/Live%20Web%20App-Open%20AirBluem-ff6b9d?style=for-the-badge" alt="Open Live Web App" />
     </a>
     <a href="https://github.com/vyxiro/airbluem/releases/latest">
-      <img src="https://img.shields.io/badge/Release-v4.0.0-4ca8ff?style=for-the-badge" alt="Release v4.0.0" />
+      <img src="https://img.shields.io/badge/Release-v5.2.0-4ca8ff?style=for-the-badge" alt="Release v5.2.0" />
     </a>
     <img src="https://img.shields.io/badge/Android%20%26%20TV-APK-10b981?style=for-the-badge" alt="Android & TV APK" />
     <img src="https://img.shields.io/badge/iOS-Unsigned%20IPA-c084fc?style=for-the-badge" alt="iOS Unsigned IPA" />
@@ -35,12 +35,15 @@
 ## Downloads
 
 - **Live Web App:** **[https://cinehole.onrender.com/home](https://cinehole.onrender.com/home)**
-- Automated builds are published via [GitHub Actions](.github/workflows/release.yml) on every `v*` tag push. Full sideloading instructions live in **[RELEASES.md](RELEASES.md)**.
+- Automated **Native Flutter + `libmpv` 4K HDR** builds are published via [GitHub Actions](.github/workflows/native_release.yml) on every `v5*` tag push (Lite Capacitor fallback on `v4*`). Full sideloading instructions live in **[RELEASES.md](RELEASES.md)**.
 
 | Device | Recommended Release File | Notes |
 | --- | --- | --- |
-| **Android Phone, Tablet & TV** | `airbluem-android-tv-vX.apk` | **100% Our AirBluem App** — Leanback TV + D-pad + native Capacitor 7 plugins |
-| **iPhone / iPad (Unsigned Sideload)** | `airbluem-ios-unsigned-vX.ipa` | **100% Our AirBluem App** — native Capacitor 7 plugins *(AltStore / SideStore / TrollStore / Sideloadly)* |
+| **Android Phones & 4K TVs (`arm64-v8a`)** | `airbluem-native-android-arm64-v5.2.0.apk` | Native Flutter + bundled `libmpv`/FFmpeg 4K HDR (~31 MB) |
+| **Low-End Android TVs (`armeabi-v7a`)** | `airbluem-native-tv-armv7-v5.2.0.apk` | Lean 32-bit Native Flutter + `libmpv` (~28 MB) |
+| **Android Universal (All Devices)** | `airbluem-native-android-universal-v5.2.0.apk` | Multi-ABI Native Flutter + `libmpv` (~93 MB) |
+| **iPhone & iPad (Unsigned IPA)** | `airbluem-native-ios-unsigned-v5.2.0.ipa` | Native Flutter + bundled `libmpv`/FFmpeg (`~14.4 MB` zipped / `~39 MB` unpacked) *(AltStore / SideStore / TrollStore / Sideloadly)* |
+| **Lite Capacitor Fallback (`v4.1.0`)** | `airbluem-android-tv-v4.1.0.apk` / `airbluem-ios-unsigned-v4.1.0.ipa` | Lightweight WebView wrapper ([v4.1.0 release](https://github.com/vyxiro/airbluem/releases/tag/v4.1.0)) |
 | **Web Browser / PWA** | [cinehole.onrender.com/home](https://cinehole.onrender.com/home) | Zero install — instant access |
 
 ---

@@ -27,6 +27,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
   bool _loadingMeta = true;
   bool _loadingServers = true;
   bool _showServers = false;
+  bool _showAllEpisodes = false;
   String? _loadingEpisodeId;
   String _audioFilter = 'all';
   List<StreamSource> _streams = [];
@@ -96,6 +97,8 @@ class _DetailsScreenState extends State<DetailsScreen> {
       serverUrl: widget.store.settings.serverUrl,
       qualityProfile: widget.store.settings.qualityProfile,
       customAddons: widget.store.settings.customAddons,
+      debridProvider: widget.store.settings.debridProvider,
+      debridApiKey: widget.store.settings.debridApiKey,
       forceRefresh: forceRefresh,
     ).listen(
       (list) {
@@ -445,7 +448,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                       ],
                     ),
                     const SizedBox(height: 8),
-                    for (final ep in seasonEps.take(30))
+                    for (final ep in (_showAllEpisodes ? seasonEps : seasonEps.take(30)))
                       ListTile(
                         contentPadding: const EdgeInsets.symmetric(horizontal: 6),
                         title: Text('E${ep.episode} · ${ep.name}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13.5)),
@@ -457,6 +460,21 @@ class _DetailsScreenState extends State<DetailsScreen> {
                           setState(() => _selectedEpisode = ep);
                           _startStreamRace(episode: ep, forceRefresh: false, playOnFirst: true);
                         },
+                      ),
+                    if (seasonEps.length > 30)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            side: const BorderSide(color: AirBluemTheme.borderStrong),
+                            shape: const StadiumBorder(),
+                          ),
+                          onPressed: () => setState(() => _showAllEpisodes = !_showAllEpisodes),
+                          child: Text(
+                            _showAllEpisodes ? 'Show fewer episodes' : 'Show all ${seasonEps.length} episodes',
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                          ),
+                        ),
                       ),
                   ],
                   if (_item.director != null || _item.writer != null || _item.imdbId.isNotEmpty) ...[

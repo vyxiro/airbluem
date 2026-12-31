@@ -547,11 +547,14 @@ class AirBluemApi {
     required String serverUrl,
     required String qualityProfile,
     List<String> customAddons = const [],
+    String debridProvider = 'none',
+    String debridApiKey = '',
     bool forceRefresh = false,
   }) {
     final controller = StreamController<List<StreamSource>>();
     final base = serverUrl.replaceAll(RegExp(r'/$'), '');
-    final cKey = _streamCacheKey(item, episode, qualityProfile);
+    final hasDebrid = debridProvider != 'none' && debridApiKey.trim().isNotEmpty;
+    final cKey = '${_streamCacheKey(item, episode, qualityProfile)}${hasDebrid ? '|$debridProvider' : ''}';
 
     () async {
       final merged = <StreamSource>[];
@@ -599,97 +602,99 @@ class AirBluemApi {
       // 2. Live SSE stream race (emits mirrors in real time — never loses results to a 9s timeout!)
       var sseGotStreams = false;
       var sseCompleted = false;
-      try {
-        final qp = <String, String>{
-          'title': item.title,
-          if (item.imdbId.isNotEmpty) 'imdbId': item.imdbId,
-          if (item.year != null) 'year': item.year.toString(),
-          'type': item.type,
-          if (episode != null) 'season': episode.season.toString(),
-          if (episode != null) 'episode': episode.episode.toString(),
-          if (item.languageName != null && item.languageName!.isNotEmpty) 'language': item.languageName!,
-          'qualityProfile': qualityProfile,
-        };
-        final uri = Uri.parse('$base/api/streams/live').replace(queryParameters: qp);
-        final req = http.Request('GET', uri);
-        req.headers['Accept'] = 'text/event-stream';
-        req.headers['Cache-Control'] = 'no-cache';
-        req.headers['User-Agent'] =
-            'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 AirBluem/5.2';
-
-        final client = http.Client();
+      // When user configures a Debrid key, POST carries it cleanly in body (never in URL query logs!)
+      if (!hasDebrid) {
         try {
-          final streamed = await client.send(req).timeout(const Duration(seconds: 12));
-          if (streamed.statusCode == 200) {
-            String currentEvent = '';
-            final dataBuf = StringBuffer();
+          final qp = <String, String>{
+            'title': item.title,
+            if (item.imdbId.isNotEmpty) 'imdbId': item.imdbId,
+            if (item.year != null) 'year': item.year.toString(),
+            'type': item.type,
+            if (episode != null) 'season': episode.season.toString(),
+            if (episode != null) 'episode': episode.episode.toString(),
+            if (item.languageName != null && item.languageName!.isNotEmpty) 'language': item.languageName!,
+            'qualityProfile': qualityProfile,
+          };
+          final uri = Uri.parse('$base/api/streams/live').replace(queryParameters: qp);
+          final req = http.Request('GET', uri);
+          req.headers['Accept'] = 'text/event-stream';
+          req.headers['Cache-Control'] = 'no-cache';
+          req.headers['User-Agent'] =
+              'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 AirBluem/5.2';
 
-            void flushEvent() {
-              if (dataBuf.isEmpty) return;
-              final raw = dataBuf.toString();
-              dataBuf.clear();
-              if (currentEvent == 'streams' || currentEvent.isEmpty) {
-                try {
-                  final j = jsonDecode(raw) as Map<String, dynamic>;
-                  final list = j['streams'];
-                  if (list is List && list.isNotEmpty) {
-                    final batch = list
-                        .whereType<Map<String, dynamic>>()
-                        .map((s) => StreamSource.fromJson(s, base))
-                        .where((s) => s.url.isNotEmpty || s.proxyUrl.isNotEmpty)
-                        .toList();
-                    if (batch.isNotEmpty) {
-                      sseGotStreams = true;
-                      // Replace order with latest ranked batch while preserving custom addon entries
-                      final next = <StreamSource>[];
-                      final batchSeen = <String>{};
-                      for (final b in batch) {
-                        final k = b.url.isNotEmpty ? b.url : b.proxyUrl;
-                        if (batchSeen.add(k)) next.add(b);
+          final client = http.Client();
+          try {
+            final streamed = await client.send(req).timeout(const Duration(seconds: 12));
+            if (streamed.statusCode == 200) {
+              String currentEvent = '';
+              final dataBuf = StringBuffer();
+
+              void flushEvent() {
+                if (dataBuf.isEmpty) return;
+                final raw = dataBuf.toString();
+                dataBuf.clear();
+                if (currentEvent == 'streams' || currentEvent.isEmpty) {
+                  try {
+                    final j = jsonDecode(raw) as Map<String, dynamic>;
+                    final list = j['streams'];
+                    if (list is List && list.isNotEmpty) {
+                      final batch = list
+                          .whereType<Map<String, dynamic>>()
+                          .map((s) => StreamSource.fromJson(s, base))
+                          .where((s) => s.url.isNotEmpty || s.proxyUrl.isNotEmpty)
+                          .toList();
+                      if (batch.isNotEmpty) {
+                        sseGotStreams = true;
+                        final next = <StreamSource>[];
+                        final batchSeen = <String>{};
+                        for (final b in batch) {
+                          final k = b.url.isNotEmpty ? b.url : b.proxyUrl;
+                          if (batchSeen.add(k)) next.add(b);
+                        }
+                        for (final prev in merged) {
+                          final k = prev.url.isNotEmpty ? prev.url : prev.proxyUrl;
+                          if (batchSeen.add(k)) next.add(prev);
+                        }
+                        merged
+                          ..clear()
+                          ..addAll(next);
+                        seen
+                          ..clear()
+                          ..addAll(batchSeen);
+                        if (!controller.isClosed) controller.add(List<StreamSource>.unmodifiable(merged));
                       }
-                      for (final prev in merged) {
-                        final k = prev.url.isNotEmpty ? prev.url : prev.proxyUrl;
-                        if (batchSeen.add(k)) next.add(prev);
-                      }
-                      merged
-                        ..clear()
-                        ..addAll(next);
-                      seen
-                        ..clear()
-                        ..addAll(batchSeen);
-                      if (!controller.isClosed) controller.add(List<StreamSource>.unmodifiable(merged));
                     }
-                  }
-                } catch (_) {}
-              } else if (currentEvent == 'done') {
-                sseCompleted = true;
+                  } catch (_) {}
+                } else if (currentEvent == 'done') {
+                  sseCompleted = true;
+                }
               }
-            }
 
-            await for (final line in streamed.stream
-                .transform(utf8.decoder)
-                .transform(const LineSplitter())
-                .timeout(const Duration(seconds: 18))) {
-              if (controller.isClosed) break;
-              if (line.startsWith('event:')) {
-                currentEvent = line.substring(6).trim();
-              } else if (line.startsWith('data:')) {
-                dataBuf.write(line.substring(5).trim());
-              } else if (line.isEmpty) {
-                flushEvent();
-                if (sseCompleted) break;
+              await for (final line in streamed.stream
+                  .transform(utf8.decoder)
+                  .transform(const LineSplitter())
+                  .timeout(const Duration(seconds: 18))) {
+                if (controller.isClosed) break;
+                if (line.startsWith('event:')) {
+                  currentEvent = line.substring(6).trim();
+                } else if (line.startsWith('data:')) {
+                  dataBuf.write(line.substring(5).trim());
+                } else if (line.isEmpty) {
+                  flushEvent();
+                  if (sseCompleted) break;
+                }
               }
+              flushEvent();
             }
-            flushEvent();
+          } finally {
+            client.close();
           }
-        } finally {
-          client.close();
+        } catch (_) {
+          // Fall through to POST fallback below
         }
-      } catch (_) {
-        // Fall through to POST fallback below
       }
 
-      // 3. Fallback: POST /api/streams/fast (18s timeout + 1 cold-start retry) if SSE failed or returned 0
+      // 3. Fallback (or primary when Debrid key is configured): POST /api/streams/fast (18s timeout + 1 retry)
       if (!sseGotStreams && !controller.isClosed) {
         for (var attempt = 0; attempt < 2; attempt++) {
           try {
@@ -706,6 +711,8 @@ class AirBluemApi {
                     'episode': episode?.episode,
                     'language': item.languageName,
                     'qualityProfile': qualityProfile,
+                    if (hasDebrid) 'debridProvider': debridProvider,
+                    if (hasDebrid) 'debridApiKey': debridApiKey.trim(),
                   }),
                 )
                 .timeout(const Duration(seconds: 18));
@@ -749,6 +756,8 @@ class AirBluemApi {
     required String serverUrl,
     required String qualityProfile,
     List<String> customAddons = const [],
+    String debridProvider = 'none',
+    String debridApiKey = '',
     bool forceRefresh = false,
   }) async {
     var latest = <StreamSource>[];
@@ -758,6 +767,8 @@ class AirBluemApi {
       serverUrl: serverUrl,
       qualityProfile: qualityProfile,
       customAddons: customAddons,
+      debridProvider: debridProvider,
+      debridApiKey: debridApiKey,
       forceRefresh: forceRefresh,
     )) {
       latest = batch;

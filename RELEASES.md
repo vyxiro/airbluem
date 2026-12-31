@@ -1,27 +1,30 @@
-# AirBluem Native v5.1.0 — 100% Web Feature Parity + Bundled `libmpv` / FFmpeg 4K HDR
+# AirBluem Native v5.2.0 — Portrait/Landscape Player, Auto-Failover, Live SSE Servers & Sakura Prism Icon
 
 **🌐 Live Web App:** **[https://cinehole.onrender.com/home](https://cinehole.onrender.com/home)**
 
-Every build in **v5.1.0** is **100% OUR native AirBluem Sakura Glass `#000000` OLED+LCD app** — **zero third-party SkyStream clone UI** — verified **`No issues found!`** by `flutter analyze` (`3.44.2`), with **bundled `libmpv` + FFmpeg (`media_kit`)** for on-device **4K HDR, MKV, AC3, EAC3, DTS, HEVC/H.265, multi-audio switching, and live subtitle delay sync**.
+Every build in **v5.2.0** is **100% OUR native AirBluem Sakura Glass `#000000` OLED+LCD app** — **zero third-party SkyStream clone UI** — with **bundled `libmpv` + FFmpeg (`media_kit`)** for on-device **4K HDR, MKV, AC3, EAC3, DTS, HEVC/H.265, AV1 (`dav1d`), multi-audio switching, styled `libass` subtitles, and live subtitle delay sync**.
 
 ## Downloads
 
-| Device | File | Notes |
-| --- | --- | --- |
-| **Android Phones & 4K TVs (`arm64-v8a`)** | `airbluem-native-android-arm64-v5.1.0.apk` | Native Flutter + bundled `libmpv`/FFmpeg (~50–65 MB) |
-| **Low-End Android TVs & Fire Sticks (`armeabi-v7a`)** | `airbluem-native-tv-armv7-v5.1.0.apk` | Native Flutter + bundled `libmpv`/FFmpeg (~45–60 MB) |
-| **Android Universal (All Devices)** | `airbluem-native-android-universal-v5.1.0.apk` | Works on every phone, tablet & TV (~95–120 MB) |
-| **iPhone & iPad (Unsigned IPA)** | `airbluem-native-ios-unsigned-v5.1.0.ipa` | Native Flutter + bundled `libmpv`/FFmpeg *(AltStore / SideStore / TrollStore / Sideloadly)* (~50–75 MB) |
+| Device | File | Typical Size | Notes |
+| --- | --- | ---: | --- |
+| **Android Phones & 4K TVs (`arm64-v8a`)** | `airbluem-native-android-arm64-v5.2.0.apk` | ~31.5 MB | Native Flutter + bundled `libmpv`/FFmpeg |
+| **Low-End Android TVs & Fire Sticks (`armeabi-v7a`)** | `airbluem-native-tv-armv7-v5.2.0.apk` | ~28.4 MB | Lean 32-bit Native Flutter + `libmpv` |
+| **Android Universal (All Devices)** | `airbluem-native-android-universal-v5.2.0.apk` | ~92.9 MB | Multi-ABI Native Flutter + `libmpv` |
+| **iPhone & iPad (Unsigned IPA)** | `airbluem-native-ios-unsigned-v5.2.0.ipa` | ~14.4 MB zipped / ~39 MB unpacked | All 23 native frameworks included *(AltStore / SideStore / TrollStore / Sideloadly)* |
 
-## What's New in Native v5.1.0 (Full Parity with Web)
+## What's New in Native v5.2.0
 
-- **Animated Sakura Splash & Falling Petals** + Play Prism icon + Disclaimer modal.
-- **5-Tab Navigation:** `Home · Search · Discover · Library · Settings` (adaptive TV sidebar rail + mobile floating glass pill dock).
-- **Discover / Explore Tab:** Cinema, Malayalam & South Indian, and **AniList Anime** modes with Genre & Year filters + `View All` grids.
-- **12 Branded OTT App Logos:** `All Apps`, `Netflix`, `Prime Video`, `Disney+`, `Apple TV+`, `Max`, `Hotstar+`, `MUBI`, `Crunchyroll`, `IMDb Top`, `Fresh Hits`, `Anime` — each opens its own **`Top 10 Today`**, **Highest Rated (IMDb)**, **Fresh Releases**, and **Recommended For You**.
-- **8-Slide Auto-Rotating Hero Carousel** with dots, Bookmark, and Play Now.
-- **Continue Watching Split Cards** with progress bar, minutes left, single `×` remove & `Clear All`.
-- **Search Top Match Fast-Play Hero** + Language & Year filter chips + 1-tap play + direct `.m3u8`/`.mp4`/`.mkv` URL player.
-- **Details Trailers & Clips** + Audio language filter pills + real Wikipedia synopsis & cast portraits + instant real servers (`quality` + `ms` latency, zero fakes) + language-matched **`More Like This`**.
-- **Native `libmpv` 4K HDR Player Upgrades:** **IntroDB Skip Intro / Recap / Outro**, double-tap `±10s`, **Crisp Picture Mode** (`contrast`/`saturation`/`gamma`), **custom subtitle size/background opacity**, **live `sub-delay` sync**, **Stream Info overlay**, and haptics.
-- **All 6 Settings Groups:** Quality Profile, Audio & Subtitles, Region & State Priority (Auto IP + Manual), Encrypted DoH DNS + Live Test, Display & Privacy, and Debrid Boost + 6 CloudStream `.cs3` repos + Custom Stremio Addons.
+- **Complete AirBluem Sakura Play Prism Icon Everywhere** — replaced the Flutter default home-screen icon across all 15 iOS `AppIcon.appiconset` sizes, all 5 Android `mipmap-*` densities (including round/adaptive override removal), and all Web/PWA/Capacitor `public/` PNGs.
+- **Portrait & Landscape Playback + Glass Pill Dock** — seamless upright Portrait and full Landscape cinema with a one-tap **Rotate** button, minimal floating pill controls (Play/Pause, time, expandable `<` menu, Lock, Rotate, Aspect/Fit), and **Default Player Orientation** setting (`Auto · Portrait · Landscape`).
+- **Dual Direct ⇄ Proxy Shield & Silent Auto-Failover** — preserves both direct CDN and header-injected `/api/proxy` URLs (fixing `moon.goldenkite.top` & `.top`/`.sx` CDNs), adds a `10s` open-stall watchdog, and silently switches mirrors without raw signed URL errors.
+- **Zero-Wait Live SSE Server Streaming & Provider Diversity** — streams verified mirrors live via `GET /api/streams/live` (`0 → 1 → 4 → 7` in `<1.2s`) with an `18s` budget, 5-min cache, fire-and-forget prewarm, multi-provider diversity caps, and `240p/320p` archive fallback demotion.
+- **Auto-Play Next Episode & TV D-Pad Remote Controls** — `5s` `Up Next` countdown pill on episode completion, `Next Ep` quick button, and full D-pad/keyboard shortcuts (`Enter/Space`, `Left/Right ±10s`, `Up/Down`, `Back/Esc`).
+- **iOS Dynamic Island Scrim & Full Episode Lists** — scroll-reactive translucent status-bar backing on `DetailsScreen` so trailers & episodes never bleed behind the iPhone clock, per-episode resume keys, inline episode spinners, and `Show all X episodes` toggle.
+- **Complete Settings Parity** — added the missing **Detect Region Now** button, Default Playback Speed, Preferred Subtitle Language, Subtitle Color, Custom DoH URL, Backend Server URL + Reset, and saved Debrid API key forwarding.
+
+## Sideloading Notes
+
+- **iOS (Unsigned IPA):** Install with **AltStore**, **SideStore**, **TrollStore**, or **Sideloadly**.
+- **Android / Android TV:** Enable *Install Unknown Apps* and sideload the APK matching your device (`arm64` for modern phones/4K boxes, `armv7` for 32-bit/low-end TVs, or `universal` if unsure).
+- **Note on `.cs3` extensions:** Native `.cs3` Kotlin/DEX bytecode cannot execute directly inside Flutter/iOS without a separate Android JVM — use AirBluem's live backend race, custom Stremio addons, direct URL playback, or copyable `.cs3` repo links in Settings.
