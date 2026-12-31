@@ -262,9 +262,10 @@ function directCacheKey(sampleUrl) {
   }
 }
 
-async function canServeSegmentDirect(sampleUrl) {
-  const key = directCacheKey(sampleUrl);
-  if (!key) return false;
+async function canServeSegmentDirect(sampleUrl, { requireCors = false } = {}) {
+  const baseKey = directCacheKey(sampleUrl);
+  if (!baseKey) return false;
+  const key = requireCors ? `${baseKey}|cors` : baseKey;
   const cached = directHostCache.get(key);
   if (cached && Date.now() - cached.at < DIRECT_HOST_TTL_MS) {
     return cached.ok;
@@ -276,7 +277,8 @@ async function canServeSegmentDirect(sampleUrl) {
       headers: { Range: 'bytes=0-1023', Accept: '*/*' },
       signal: AbortSignal.timeout(1500),
     });
-    const ok = r.status === 200 || r.status === 206;
+    const acao = (r.headers.get('access-control-allow-origin') || '').trim();
+    const ok = (r.status === 200 || r.status === 206) && (!requireCors || acao === '*' || acao.startsWith('http'));
     await r.body?.cancel?.().catch(() => {});
     if (directHostCache.size >= 200) directHostCache.delete(directHostCache.keys().next().value);
     directHostCache.set(key, { ok, at: Date.now() });
@@ -287,7 +289,7 @@ async function canServeSegmentDirect(sampleUrl) {
   }
 }
 
-function rewriteM3u8Content(content, baseUrl, headersParam, { directSegs = false, directAllowedHosts = new Set() } = {}) {
+function rewriteM3u8Content(content, baseUrl, headersParam, { directSegs = false, requireCors = false, directAllowedHosts = new Set() } = {}) {
   const orderedSegs = [];
   const orderedVariants = [];
   const orderedAudioPlaylists = [];
@@ -295,8 +297,10 @@ function rewriteM3u8Content(content, baseUrl, headersParam, { directSegs = false
 
   const isHostDirect = (absUrl) => {
     if (!directSegs) return false;
-    const key = directCacheKey(absUrl);
-    return key ? (directAllowedHosts.has(key) || directHostCache.get(key)?.ok === true) : false;
+    const baseKey = directCacheKey(absUrl);
+    if (!baseKey) return false;
+    const key = requireCors ? `${baseKey}|cors` : baseKey;
+    return directAllowedHosts.has(key) || directHostCache.get(key)?.ok === true;
   };
 
   const resolveAndWrap = (uri, trackAs = 'seg') => {
@@ -315,7 +319,9 @@ function rewriteM3u8Content(content, baseUrl, headersParam, { directSegs = false
       }
       const params = new URLSearchParams({ url: abs });
       if (headersParam) params.set('h', headersParam);
-      if (directSegs && (trackAs === 'variant' || trackAs === 'audio')) params.set('native', '1');
+      if (directSegs && (trackAs === 'variant' || trackAs === 'audio')) {
+        params.set(requireCors ? 'cors' : 'native', '1');
+      }
       return `/api/proxy?${params.toString()}`;
     } catch {
       return uri;
@@ -621,7 +627,9 @@ export async function handleMediaProxy(req, res) {
   }
 
   const hParam = typeof req.query.h === 'string' ? req.query.h : '';
-  const directSegs = req.query.native === '1' || req.headers['x-airbluem-native'] === '1';
+  const wantNative = req.query.native === '1' || req.headers['x-airbluem-native'] === '1';
+  const wantCors = !wantNative && req.query.cors === '1';
+  const directSegs = wantNative || wantCors;
   const customHeaders = decodeBase64UrlJson(hParam) || {};
   const rangeHeader = req.headers.range ? String(req.headers.range) : null;
 
@@ -660,9 +668,10 @@ export async function handleMediaProxy(req, res) {
     }
   }
 
-  // Check exact RAM cache hit (keep native direct-seg playlists isolated from full-proxy playlists!)
+  // Check exact RAM cache hit (keep native / cors / full-proxy playlists completely isolated!)
+  const modeTag = wantNative ? 'native' : wantCors ? 'cors' : 'proxy';
   const cacheKeyBase = /\.m3u8(\?|$)/i.test(targetUrl)
-    ? `${targetUrl}|${directSegs ? 'native' : 'proxy'}`
+    ? `${targetUrl}|${modeTag}`
     : targetUrl;
   const directCacheHit =
     getRamEntry(rangeHeader ? `${cacheKeyBase}|${rangeHeader}` : cacheKeyBase) ||
@@ -701,9 +710,9 @@ export async function handleMediaProxy(req, res) {
         if (sampleLine) {
           try {
             const sampleAbs = new URL(sampleLine, upstream.url || targetUrl).toString();
-            if (await canServeSegmentDirect(sampleAbs)) {
+            if (await canServeSegmentDirect(sampleAbs, { requireCors: wantCors })) {
               const dk = directCacheKey(sampleAbs);
-              if (dk) directAllowedHosts.add(dk);
+              if (dk) directAllowedHosts.add(wantCors ? `${dk}|cors` : dk);
             }
           } catch {
             // fallback to full proxy
@@ -714,7 +723,7 @@ export async function handleMediaProxy(req, res) {
         text,
         upstream.url || targetUrl,
         hParam,
-        { directSegs, directAllowedHosts },
+        { directSegs, requireCors: wantCors, directAllowedHosts },
       );
       const outBuf = Buffer.from(rewritten, 'utf8');
       setRamEntry(cacheKeyBase, {

@@ -114,6 +114,19 @@ async function run() {
   assert.equal(typeof instance.exports.fuzzyScore, 'function', 'fuzzyScore export missing in WASM');
   assert.equal(typeof instance.exports.scanTsPackets, 'function', 'scanTsPackets export missing in WASM');
 
+  // Verify scoreTitleMatch regression guards (Aavesham Indian release tags, sequels, numeric titles)
+  const aaveshamScore = scoreTitleMatch(
+    'Aavesham (2024) UNCUT WEB-DL [Hindi (ORG-DD5.1) & Malayalam] 4K 1080p 720p & 480p Dual Audio [x264/10Bit-HEVC] HD',
+    'Aavesham',
+    null,
+    2024,
+  );
+  assert.ok(aaveshamScore >= 90, `Aavesham release title must score >= 90, got ${aaveshamScore}`);
+  const sequelScore = scoreTitleMatch('Pushpa 2 The Rule (2024) Hindi 1080p', 'Pushpa', 2024, 2024);
+  assert.ok(sequelScore < 70, `Sequel mismatch Pushpa 2 vs Pushpa must score < 70, got ${sequelScore}`);
+  const numericTitleScore = scoreTitleMatch('1917 (2019) BluRay 1080p x264', '1917', 2019, 2019);
+  assert.ok(numericTitleScore >= 90, `Numeric title 1917 must score >= 90, got ${numericTitleScore}`);
+
   // Verify Dual-Audio & Multi-Language Stream Detection
   const dualLang = detectStreamLanguages({
     source: 'HDHub4u · Dual Audio [Hindi + English] 1080p',

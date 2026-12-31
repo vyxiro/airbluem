@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import * as cheerio from 'cheerio';
 import JSZip from 'jszip';
 import { Agent, fetch as undiciFetch } from 'undici';
+import { airbluemDnsLookup } from './dohResolver.mjs';
 import { isAllowedPublicUrl, resolveMagicStreamUrl } from './proxy.mjs';
 import { loadState, updateState, readPluginScript, writePluginScript } from './storage.mjs';
 
@@ -14,7 +15,7 @@ const skyHttpPool = new Agent({
   pipelining: 1,
   keepAliveTimeout: 30_000,
   keepAliveMaxTimeout: 60_000,
-  connect: { timeout: 5000 },
+  connect: { timeout: 5000, lookup: airbluemDnsLookup },
 });
 
 const skyCodeCache = new Map();

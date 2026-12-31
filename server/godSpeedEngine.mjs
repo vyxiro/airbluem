@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Agent, fetch as undiciFetch } from 'undici';
+import { airbluemDnsLookup } from './dohResolver.mjs';
 import { DATA_DIR, isAllowedAddon, isAllowedExtension, isAllowedNuvioScraper, loadState } from './storage.mjs';
 import { invokeSkyPlugin } from './skyJsEngine.mjs';
 import { runNuvioScraper } from './nuvioEngine.mjs';
@@ -22,7 +23,7 @@ const probePool = new Agent({
   connections: LOW_MEM_MODE ? 16 : 48,
   pipelining: 1,
   keepAliveTimeout: 30_000,
-  connect: { timeout: 3500 },
+  connect: { timeout: 3500, lookup: airbluemDnsLookup },
 });
 
 const LANG_MATCHERS = [
@@ -134,32 +135,30 @@ export function detectStreamLanguages(stream) {
   return { languages, isDualAudio };
 }
 
-// Priority Wave-1 empirically verified zero-lock fast scrapers & extensions
+// Priority Wave-1 empirically verified fast scrapers & regional multi-language providers
 const PRIORITY_NUVIO_IDS = [
-  'castle',
-  'netmirror',
   'movy',
+  'castle',
   'movieblast',
+  'movienerds',
+  'ds-fusion-movies',
+  'vidrock',
   'thugtv',
+  'hdhub4u',
+  'moviesdrive',
+  'uhdmovies',
+  '4khdhub',
   'bingr',
   '7movies',
   'vixsrc',
   'vidfast',
   'videasy',
   'cinebros',
-  'ds-fusion-movies',
-  'movienerds',
-  'hdhub4u',
-  'moviesdrive',
-  'uhdmovies',
-  '4khdhub',
   'catflix',
   'vidlink',
-  'vidrock',
   'yflix',
   'mapple',
   'xpass',
-  'einthusan',
   'papadustream',
   'hianime',
   'animepahe',
@@ -168,6 +167,9 @@ const PRIORITY_NUVIO_IDS = [
   'dahmermovies',
   'moviebox',
 ];
+
+// Known stalling/dead scrapers demoted out of Wave 1 so fast providers never starve
+const DEMOTED_NUVIO_IDS = new Set(['netmirror', 'einthusan']);
 
 const PRIORITY_SKY_PACKAGES = [
   'com.netmirror.skystream',
@@ -519,9 +521,9 @@ async function probeSingleStream(stream) {
   const headers = {
     'User-Agent': DEFAULT_UA,
     ...(stream.headers || targetInfo.headers || {}),
-    Range: 'bytes=0-32767',
+    Range: 'bytes=0-4095',
   };
-  const probeTimeoutMs = LOW_MEM_MODE ? 2600 : 2000;
+  const probeTimeoutMs = LOW_MEM_MODE ? 2500 : 2000;
   const t0 = Date.now();
   try {
     let res = await undiciFetch(absUrl, {
@@ -546,11 +548,11 @@ async function probeSingleStream(stream) {
     const latencyMs = Date.now() - t0;
     if (res.status >= 400) {
       await res.body?.cancel?.().catch(() => {});
-      return null;
+      return { dead: true, key: absUrl };
     }
 
     const ct = (res.headers.get('content-type') || '').toLowerCase();
-    // Peek tiny prefix to eliminate HTML error pages masking as video
+    // Peek tiny prefix to eliminate HTML error pages masking as video (e.g. Cloudflare 403 challenges)
     const reader = res.body?.getReader?.();
     let sample = Buffer.alloc(0);
     if (reader) {
@@ -559,14 +561,11 @@ async function probeSingleStream(stream) {
       if (value) sample = Buffer.from(value).subarray(0, 256);
     }
     const textHead = sample.toString('utf8').trimStart();
-    if (
-      ct.includes('text/html') &&
-      !/#EXTM3U/i.test(textHead)
-    ) {
-      return null;
+    if (ct.includes('text/html') && !/#EXTM3U/i.test(textHead)) {
+      return { dead: true, key: absUrl };
     }
     if (/^(<!doctype html|<html)/i.test(textHead)) {
-      return null;
+      return { dead: true, key: absUrl };
     }
 
     const isHls =
@@ -709,10 +708,22 @@ function normalizeSkyStreamList(rawStreams, plugin) {
 }
 
 export function scoreTitleMatch(candidateTitle, targetTitle, candidateYear = null, targetYear = null) {
-  const stripBrackets = (s) =>
-    String(s || '')
-      .replace(/\[[^\]]*\]/g, ' ')
-      .replace(/\([^)]*\b(?:full\s*movie|hindi|english|tamil|telugu|malayalam|kannada|dubbed|dual\s*audio)\b[^)]*\)/gi, ' ');
+  const RELEASE_NOISE_RX =
+    /\b(?:uncut|unrated|extended|remastered|directors?\s*cut|theatrical|web[\s._-]*dl|web[\s._-]*rip|bluray|blu[\s._-]*ray|bdrip|brrip|hdrip|hdcam|camrip|predvd|dvdrip|hdtv|x264|x265|h[\s._-]*264|h[\s._-]*265|hevc|av1|10[\s._-]*bit|8[\s._-]*bit|aac|ac3|eac3|ddp?[\s._-]*5[\s._-]*1|atmos|dts|truehd|flac|mp3|dual[\s._-]*audio|multi[\s._-]*audio|multi[\s._-]*sub|esubs?|hc[\s._-]*sub|hindi|english|tamil|telugu|malayalam|kannada|bengali|marathi|punjabi|gujarati|korean|japanese|chinese|spanish|french|german|dubbed|org|hq|hd|fhd|uhd|sdr|hdr(?:10\+?)?|dv|dolby\s*vision|2160p|1080p|720p|480p|360p|4k|full\s*movie|nf|amzn|dsnp|jio|hotstar|hs|zee5|sony(?:liv)?|atvp|max|hmax|mubi)\b/gi;
+  const extractYear = (s) => {
+    const m = String(s || '').match(/[\(\[\s._-]((?:19|20)\d{2})(?:[\)\]\s._-]|$)/);
+    return m ? Number(m[1]) : 0;
+  };
+  const extractSequelToken = (s) => {
+    const clean = String(s || '').toLowerCase().trim();
+    const wordMap = { two: '2', three: '3', four: '4', five: '5', ii: '2', iii: '3', iv: '4', v: '5', vi: '6' };
+    const part = clean.match(/\b(?:part|vol(?:ume)?|chapter|season)\s*([2-9]|1\d|two|three|four|five|ii|iii|iv|v|vi)\b/);
+    if (part) return wordMap[part[1]] || part[1];
+    // Catch standalone sequel digits/romans anywhere after the title's first word (e.g. "Pushpa 2 The Rule")
+    const midNum = clean.match(/^[a-z0-9]+\s+(?:[a-z]+\s+){0,2}([2-9]|ii|iii|iv|v|vi)(?:\s|$)/);
+    if (midNum) return wordMap[midNum[1]] || midNum[1];
+    return '';
+  };
   const norm = (s) =>
     String(s || '')
       .toLowerCase()
@@ -720,9 +731,42 @@ export function scoreTitleMatch(candidateTitle, targetTitle, candidateYear = nul
       .replace(/[^a-z0-9\s]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
-  const targetHasBrackets = /\[/.test(String(targetTitle || ''));
-  const a = norm(targetHasBrackets ? candidateTitle : stripBrackets(candidateTitle));
-  const b = norm(targetHasBrackets ? targetTitle : stripBrackets(targetTitle));
+
+  const rawCand = String(candidateTitle || '');
+  const rawTarg = String(targetTitle || '');
+  const targetHasBrackets = /\[/.test(rawTarg);
+  const cYear = Number(String(candidateYear || '').match(/\b(19|20)\d{2}\b/)?.[0] || 0) || extractYear(rawCand);
+  const tYear = Number(String(targetYear || '').match(/\b(19|20)\d{2}\b/)?.[0] || 0) || extractYear(rawTarg);
+
+  const cleanReleaseTitle = (s, isTarget = false) => {
+    let out = String(s || '');
+    if (!targetHasBrackets) {
+      out = out.replace(/\[[^\]]*\]/g, ' ');
+    }
+    if (!isTarget) {
+      // Remove parenthetical tags & release noise first, then strip standalone year ONLY if non-empty title remains
+      // (preserves numeric titles like "1917" / "2012"!)
+      out = out.replace(/\([^)]*\)/g, ' ');
+      const noNoise = out
+        .replace(RELEASE_NOISE_RX, ' ')
+        .replace(/\b\d+(?:\.\d+)?\s*(?:gb|mb)\b/gi, ' ')
+        .replace(/\b(?:and|&|with|in|of|the)\b$/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (noNoise.length >= 2) out = noNoise;
+      const targetNorm = norm(rawTarg);
+      if (norm(out) !== targetNorm) {
+        const noYear = out.replace(/\b(?:19|20)\d{2}\b/g, ' ').replace(/\s+/g, ' ').trim();
+        if (noYear.length >= 2) out = noYear;
+      }
+    } else {
+      out = out.replace(/\([^)]*\b(?:full\s*movie|hindi|english|tamil|telugu|malayalam|kannada|dubbed|dual\s*audio)\b[^)]*\)/gi, ' ');
+    }
+    return norm(out);
+  };
+
+  const a = cleanReleaseTitle(rawCand, false);
+  const b = cleanReleaseTitle(rawTarg, true);
   if (!a || !b) return 0;
 
   let base = 0;
@@ -737,15 +781,23 @@ export function scoreTitleMatch(candidateTitle, targetTitle, candidateYear = nul
     for (const t of bSet) {
       if (aSet.has(t)) overlap++;
     }
+    const allTargetPresent = bTokens.every((t) => aSet.has(t));
     const f1 = (2 * overlap) / Math.max(1, aSet.size + bSet.size);
     if (f1 >= 0.99) base = 96;
+    else if (allTargetPresent && aTokens.length <= bTokens.length + 3) base = Math.max(82, Math.round(f1 * 100));
+    else if (allTargetPresent && a.startsWith(b)) base = Math.max(76, Math.round(f1 * 96));
     else if (a.includes(b) || b.includes(a)) base = Math.round(f1 * 90);
     else base = Math.round(f1 * 80);
   }
 
+  // Sequel / Part guard: prevent "Pushpa 2" matching "Pushpa" or "Dune" matching "Dune Part Two"
+  const cSeq = extractSequelToken(a);
+  const tSeq = extractSequelToken(b);
+  if (cSeq !== tSeq) {
+    base -= 52;
+  }
+
   // Year guard: reject remakes / unrelated titles with mismatched release years
-  const cYear = Number(String(candidateYear || '').match(/\b(19|20)\d{2}\b/)?.[0] || 0);
-  const tYear = Number(String(targetYear || '').match(/\b(19|20)\d{2}\b/)?.[0] || 0);
   if (cYear && tYear) {
     const diff = Math.abs(cYear - tYear);
     if (diff === 0) base += 18;
@@ -964,6 +1016,9 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
   await ensureStatsLoaded();
   const state = await loadState();
   const enriched = await ensureMediaIds(params);
+  if (params.language && !enriched.originalLanguage) {
+    enriched.originalLanguage = String(params.language);
+  }
   const season = params.season ? Number(params.season) : undefined;
   const episode = params.episode ? Number(params.episode) : undefined;
   const tmdbKey = params.tmdbKey || state.settings?.tmdbApiKey || '';
@@ -1025,6 +1080,7 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
     const eligibleNuvio = (state.nuvioPlugins || []).filter((p) => {
       if (p.enabled === false) return false;
       if (!isAllowedNuvioScraper(p)) return false;
+      if (DEMOTED_NUVIO_IDS.has(p.id)) return false;
       if (isCoolingDown(`nuvio:${p.id}`)) return false;
       if (/^hans-(?:[3-9]|\d{2})$/.test(p.id)) return false;
       const inPriority = PRIORITY_NUVIO_IDS.includes(p.id);
@@ -1119,16 +1175,18 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
   const wave3 = orderedTasks.slice(LOW_MEM_MODE ? 32 : 38, LOW_MEM_MODE ? 46 : 50);
 
   const seenUrls = new Set();
+  const deadUrls = new Set();
   const rawFallbackCandidates = [];
+  const pendingProbes = [];
   let accumulated = [];
   let prewarmedTopUrl = '';
 
-  const processBatch = async (rawList) => {
+  const processBatch = (rawList) => {
     if (!rawList || rawList.length === 0) return;
     const unique = [];
     for (const s of rawList) {
       const k = s.rawUrl || s.url;
-      if (!k || seenUrls.has(k)) continue;
+      if (!k || seenUrls.has(k) || deadUrls.has(k)) continue;
       seenUrls.add(k);
       unique.push(s);
       if (rawFallbackCandidates.length < 8 && /^https?:\/\//i.test(k) && !/\.(html|php)(\?|$)/i.test(k)) {
@@ -1148,13 +1206,18 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
     }
     if (unique.length === 0) return;
 
-    // Emit EACH verified mirror the exact millisecond its individual probe succeeds (never wait on slow siblings!)
+    // Decoupled async probe queue: scraper workers never block waiting for 2.5s probes!
     const candidates = unique.slice(0, LOW_MEM_MODE ? 6 : 8);
     let recordedFastest = false;
-    await Promise.allSettled(
-      candidates.map(async (item) => {
+    for (const item of candidates) {
+      const p = (async () => {
         const hit = await probeSingleStream(item);
         if (!hit) return;
+        if (hit.dead) {
+          deadUrls.add(hit.key);
+          deadUrls.add(item.rawUrl || item.url);
+          return;
+        }
 
         if (!recordedFastest && hit.providerKey) {
           recordedFastest = true;
@@ -1175,11 +1238,12 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
         }
 
         broadcast({ type: 'streams', streams: accumulated });
-      }),
-    );
+      })();
+      pendingProbes.push(p);
+    }
   };
 
-  const runBounded = (list, capMs) => {
+  const runBounded = async (list, capMs) => {
     const deadline = Date.now() + capMs;
     const workerCount = Math.min(LOW_MEM_MODE ? 6 : 10, list.length);
     let idx = 0;
@@ -1191,10 +1255,13 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
           t.run().catch(() => []),
           new Promise((r) => setTimeout(() => r([]), Math.min(rem, 3800))),
         ]);
-        await processBatch(raw);
+        processBatch(raw);
       }
     });
-    return Promise.race([Promise.allSettled(workers), new Promise((r) => setTimeout(r, capMs))]);
+    await Promise.race([Promise.allSettled(workers), new Promise((r) => setTimeout(r, capMs))]);
+    if (pendingProbes.length > 0) {
+      await Promise.race([Promise.allSettled(pendingProbes), new Promise((r) => setTimeout(r, 2600))]);
+    }
   };
 
   // Fast Wave 1 emits each verified real mirror the instant it responds!
@@ -1211,9 +1278,10 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
     await runBounded(wave3, 3400);
   }
 
-  // Rescue unverified valid video/HLS candidates if probes timed out on strict CDNs
-  if (accumulated.length === 0 && rawFallbackCandidates.length > 0) {
-    accumulated = rankStreamsList(rawFallbackCandidates.slice(0, 6), qualityProfile);
+  // Rescue unverified valid video/HLS candidates ONLY if NOT confirmed 4xx/HTML dead (e.g. drops spacemb.site CF 403!)
+  const aliveFallbacks = rawFallbackCandidates.filter((c) => !deadUrls.has(c.rawUrl) && !deadUrls.has(c.url));
+  if (accumulated.length === 0 && aliveFallbacks.length > 0) {
+    accumulated = rankStreamsList(aliveFallbacks.slice(0, 6), qualityProfile);
     raceEntry.latest = accumulated;
     broadcast({ type: 'streams', streams: accumulated });
   }

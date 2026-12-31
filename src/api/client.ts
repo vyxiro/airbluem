@@ -694,12 +694,8 @@ export const godSpeedApi = {
       try {
         const d = JSON.parse((ev as MessageEvent).data);
         const total = Number(d.total || 0);
-        if (!receivedAny && total === 0) {
-          es.close();
-          runPostFallback();
-          return;
-        }
-        handlers.onDone?.(total);
+        // Clean SSE done with 0 streams means all server waves already ran — do NOT trigger a duplicate POST scrape!
+        handlers.onDone?.(receivedAny ? total : 0);
       } catch {
         handlers.onDone?.(0);
       }

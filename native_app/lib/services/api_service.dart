@@ -511,8 +511,8 @@ class AirBluemApi {
   static final Map<String, ({int atMs, List<StreamSource> streams})> _streamCache = {};
   static const _streamCacheTtlMs = 5 * 60 * 1000;
 
-  static String _streamCacheKey(MediaItem item, EpisodeItem? episode, String qualityProfile) =>
-      '${item.id}|${item.imdbId}|${episode?.season ?? 0}|${episode?.episode ?? 0}|$qualityProfile';
+  static String _streamCacheKey(MediaItem item, EpisodeItem? episode, String qualityProfile, String serverUrl, List<String> customAddons) =>
+      '${item.id}|${item.imdbId}|${episode?.season ?? 0}|${episode?.episode ?? 0}|$qualityProfile|$serverUrl|${customAddons.join(',')}';
 
   static void prewarmStreams({
     required MediaItem item,
@@ -552,9 +552,14 @@ class AirBluemApi {
     bool forceRefresh = false,
   }) {
     final controller = StreamController<List<StreamSource>>();
+    http.Client? activeSseClient;
+    controller.onCancel = () {
+      activeSseClient?.close();
+      activeSseClient = null;
+    };
     final base = serverUrl.replaceAll(RegExp(r'/$'), '');
     final hasDebrid = debridProvider != 'none' && debridApiKey.trim().isNotEmpty;
-    final cKey = '${_streamCacheKey(item, episode, qualityProfile)}${hasDebrid ? '|$debridProvider' : ''}';
+    final cKey = '${_streamCacheKey(item, episode, qualityProfile, base, customAddons)}${hasDebrid ? '|$debridProvider' : ''}';
 
     () async {
       final merged = <StreamSource>[];
@@ -623,6 +628,7 @@ class AirBluemApi {
               'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 AirBluem/5.2';
 
           final client = http.Client();
+          activeSseClient = client;
           try {
             final streamed = await client.send(req).timeout(const Duration(seconds: 12));
             if (streamed.statusCode == 200) {
@@ -694,8 +700,8 @@ class AirBluemApi {
         }
       }
 
-      // 3. Fallback (or primary when Debrid key is configured): POST /api/streams/fast (18s timeout + 1 retry)
-      if (!sseGotStreams && !controller.isClosed) {
+      // 3. Fallback ONLY if SSE transport failed (NOT when SSE completed cleanly with 0 streams!) or Debrid POST is required
+      if (!sseGotStreams && !sseCompleted && !controller.isClosed) {
         for (var attempt = 0; attempt < 2; attempt++) {
           try {
             final r = await http
@@ -727,9 +733,10 @@ class AirBluemApi {
                     .toList();
                 if (found.isNotEmpty) {
                   addAllAndEmit(found);
-                  break;
                 }
               }
+              // HTTP 200 already ran all backend waves — never trigger a duplicate full scrape!
+              break;
             }
           } catch (_) {
             if (attempt == 0) await Future.delayed(const Duration(milliseconds: 500));

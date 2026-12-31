@@ -1064,14 +1064,16 @@ app.get('/api/streams/live', requireHumanOnPublicCloud, async (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.flushHeaders?.();
+  if (!res.writableEnded) res.write(': connected\n\n');
 
   const ac = new AbortController();
   req.on('close', () => ac.abort());
 
   try {
-    const { title = '', imdbId = '', tmdbId = '', type = 'movie', year, season, episode, description = '', qualityProfile = 'auto' } = req.query;
+    const { title = '', imdbId = '', tmdbId = '', type = 'movie', year, season, episode, description = '', qualityProfile = 'auto', language = '' } = req.query;
     await runFastStreamsEngine(
       {
         title: String(title),
@@ -1082,6 +1084,7 @@ app.get('/api/streams/live', requireHumanOnPublicCloud, async (req, res) => {
         season: season ? Number(season) : undefined,
         episode: episode ? Number(episode) : undefined,
         description: String(description),
+        language: String(language || ''),
         qualityProfile: String(qualityProfile || 'auto'),
         debridProvider: profile?.settings?.debridProvider || 'none',
         debridApiKey: profile?.settings?.debridApiKey || '',
@@ -1098,7 +1101,23 @@ app.get('/api/streams/live', requireHumanOnPublicCloud, async (req, res) => {
 
 app.post('/api/streams/fast', async (req, res) => {
   try {
-    const data = await runFastStreamsEngine(req.body || {}, () => {});
+    let profile = null;
+    try {
+      const uid = ensureUserProfileId(req, res);
+      profile = await loadUserProfile(uid);
+    } catch {
+      profile = null;
+    }
+    const body = req.body || {};
+    const merged = {
+      ...body,
+      qualityProfile: body.qualityProfile || profile?.settings?.qualityProfile || 'auto',
+      debridProvider: (body.debridProvider && body.debridProvider !== 'none')
+        ? body.debridProvider
+        : (profile?.settings?.debridProvider || 'none'),
+      debridApiKey: body.debridApiKey || profile?.settings?.debridApiKey || '',
+    };
+    const data = await runFastStreamsEngine(merged, () => {});
     res.json({ ok: true, ...data });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1130,8 +1149,10 @@ app.get('/api/search/live', requireHumanOnPublicCloud, async (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.flushHeaders?.();
+  if (!res.writableEnded) res.write(': connected\n\n');
 
   const ac = new AbortController();
   req.on('close', () => ac.abort());

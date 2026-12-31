@@ -1,5 +1,6 @@
 import os from 'node:os';
 import { Agent, fetch as undiciFetch } from 'undici';
+import { airbluemDnsLookup } from './dohResolver.mjs';
 import { isAllowedPublicUrl } from './proxy.mjs';
 
 const LOW_MEM = Boolean(process.env.RENDER || process.env.LOW_MEM === '1' || os.totalmem() < 1536 * 1024 * 1024);
@@ -7,7 +8,7 @@ const LOW_MEM = Boolean(process.env.RENDER || process.env.LOW_MEM === '1' || os.
 const posterPool = new Agent({
   connections: LOW_MEM ? 16 : 32,
   keepAliveTimeout: 20_000,
-  connect: { timeout: 3500 },
+  connect: { timeout: 3500, lookup: airbluemDnsLookup },
 });
 
 const posterCache = new Map();

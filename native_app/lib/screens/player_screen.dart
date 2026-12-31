@@ -52,6 +52,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
   int _pendingResumeSec = 0;
   int _openEpoch = 0;
   bool _isSwitching = false;
+  bool _prewarmedNextEp = false;
   Timer? _resumeSeekTimer;
   bool _slowSeekHint = false;
   Timer? _slowSeekTimer;
@@ -199,8 +200,11 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     _applyDefaultOrientation();
 
+    final bufBytes = widget.store.settings.qualityProfile == 'data_saver'
+        ? 16 * 1024 * 1024
+        : 64 * 1024 * 1024;
     _player = Player(
-      configuration: const PlayerConfiguration(bufferSize: 64 * 1024 * 1024, libass: true),
+      configuration: PlayerConfiguration(bufferSize: bufBytes, libass: true),
     );
     _controller = VideoController(
       _player,
@@ -295,6 +299,18 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
           _duration.inSeconds,
           episodeKey: _episodeKey,
         );
+        // Background-prewarm next episode at 85% progress for zero-wait binge transitions!
+        if (!_prewarmedNextEp && _position.inSeconds / _duration.inSeconds >= 0.85) {
+          final nextEp = _findNextEpisode();
+          if (nextEp != null) {
+            _prewarmedNextEp = true;
+            AirBluemApi.prewarmStreams(
+              item: widget.item,
+              episode: nextEp,
+              serverUrl: widget.store.settings.serverUrl,
+            );
+          }
+        }
       }
     });
   }
@@ -350,6 +366,9 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
       await np.setProperty('sub-color', s.subColor);
       final alphaHex = (s.subBgOpacity.clamp(0.0, 1.0) * 255).round().toRadixString(16).padLeft(2, '0');
       await np.setProperty('sub-back-color', '#${alphaHex}000000');
+      if (_subDelaySec.abs() >= 0.05) {
+        await np.setProperty('sub-delay', _subDelaySec.toStringAsFixed(1));
+      }
     } catch (_) {
       // safe fallback
     }

@@ -13,6 +13,7 @@ import zlibMod from 'node:zlib';
 import * as cheerio from 'cheerio';
 import CryptoJS from 'crypto-js';
 import { Agent, fetch as undiciFetch } from 'undici';
+import { airbluemDnsLookup } from './dohResolver.mjs';
 import { isAllowedPublicUrl, resolveMagicStreamUrl } from './proxy.mjs';
 import { pushExtLog } from './skyJsEngine.mjs';
 import { readNuvioScript } from './storage.mjs';
@@ -25,7 +26,7 @@ export const httpPool = new Agent({
   pipelining: 1,
   keepAliveTimeout: 30_000,
   keepAliveMaxTimeout: 60_000,
-  connect: { timeout: 5000 },
+  connect: { timeout: 5000, lookup: airbluemDnsLookup },
 });
 
 const nuvioCodeCache = new Map();
@@ -239,8 +240,11 @@ export async function runNuvioScraper({
     },
     fetch: async (url, init = {}) => {
       const target = String(url);
-      if (target.startsWith('https://api.themoviedb.org/3/') && (!tmdbKey || target.includes('api_key=&') || target.endsWith('api_key='))) {
-        return synthesizeTmdbResponse(target, metaHint, mediaType, tmdbId);
+      if (target.startsWith('https://api.themoviedb.org/3/')) {
+        const hasQueryKey = /[?&]api_key=[^&]+/.test(target) && !target.includes('api_key=&') && !target.endsWith('api_key=');
+        if (!tmdbKey && !hasQueryKey) {
+          return synthesizeTmdbResponse(target, metaHint, mediaType, tmdbId);
+        }
       }
       if (!isAllowedPublicUrl(target)) {
         return { ok: false, status: 0, statusText: 'Blocked URL', url: target, headers: new Headers(), text: async () => '', json: async () => null };

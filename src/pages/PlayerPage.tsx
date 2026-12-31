@@ -1779,38 +1779,22 @@ export function PlayerPage() {
     selectedSubUrlRef.current = '';
     setSubOffsetSec(0);
     setRemuxTrigger(null);
+    failedUrlsRef.current.clear();
     setActiveEpisode(ep);
     setDrawer('none');
     if (ep.streams?.[0]) {
       setEpisodeStreams(ep.streams);
       setActiveStream(ep.streams[0]);
+      setRaceStatus('done');
       showOsd(`S${ep.season}·E${ep.episode}`);
       return;
     }
-    if (!item) return;
+    // Reset stale episode streams so the SSE live-race useEffect cleanly loads the new episode ONCE (no duplicate POST!)
+    setEpisodeStreams([]);
+    setLiveRaceStreams([]);
+    setActiveStream(null);
+    setRaceStatus('racing');
     showOsd(`Loading S${ep.season}·E${ep.episode}...`);
-    void godSpeedApi
-      .fastStreams({
-        title: item.title,
-        imdbId: item.imdbId,
-        tmdbId: item.tmdbId,
-        type: item.type,
-        season: ep.season,
-        episode: ep.episode,
-        qualityProfile,
-      })
-      .then((res) => {
-        if (res.streams?.length) {
-          failedUrlsRef.current.clear();
-          setEpisodeStreams(res.streams);
-          setActiveStream(res.streams[0]);
-        } else {
-          notify('No Streams Found', `Could not find streams for S${ep.season}·E${ep.episode}`, 'error');
-        }
-      })
-      .catch(() => {
-        notify('Episode Load Failed', `Try opening S${ep.season}·E${ep.episode} from Details`, 'error');
-      });
   };
 
   const subFontSize = state?.settings.subtitleFontSize || 20;

@@ -41,7 +41,10 @@ class _DetailsScreenState extends State<DetailsScreen> {
     super.initState();
     _item = widget.item;
     _scrollCtrl.addListener(_onScroll);
-    AirBluemApi.prewarmStreams(item: _item, serverUrl: widget.store.settings.serverUrl);
+    // Start stream discovery IMMEDIATELY for movies — never wait behind Wikipedia summary/cast fetches!
+    if (_item.type == 'movie') {
+      _startStreamRace();
+    }
     _hydrate();
   }
 
@@ -63,16 +66,29 @@ class _DetailsScreenState extends State<DetailsScreen> {
   Future<void> _hydrate() async {
     final enriched = await AirBluemApi.enrichItemDetails(_item);
     if (!mounted) return;
+    EpisodeItem? resumeEp;
+    if (enriched.episodes.isNotEmpty) {
+      final hist = widget.store.getHistory(enriched.id);
+      if (hist?.episodeKey != null) {
+        resumeEp = enriched.episodes
+            .cast<EpisodeItem?>()
+            .firstWhere((e) => '${enriched.id}:s${e!.season}:e${e.episode}' == hist!.episodeKey, orElse: () => null);
+      }
+      resumeEp ??= enriched.episodes.first;
+    }
     setState(() {
       _item = enriched;
-      if (enriched.episodes.isNotEmpty) {
-        _selectedSeason = enriched.episodes.first.season;
-        _selectedEpisode = enriched.episodes.first;
+      if (resumeEp != null) {
+        _selectedSeason = resumeEp.season;
+        _selectedEpisode = resumeEp;
       }
       _loadingMeta = false;
     });
     _fetchSimilar(enriched);
-    _startStreamRace(episode: _selectedEpisode);
+    // Movies already started in initState(); series start as soon as target/last-watched episode is resolved
+    if (_item.type != 'movie') {
+      _startStreamRace(episode: _selectedEpisode);
+    }
   }
 
   Future<void> _fetchSimilar(MediaItem target) async {
