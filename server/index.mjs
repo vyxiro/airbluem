@@ -1052,6 +1052,15 @@ function writeSse(res, event, payload) {
 }
 
 app.get('/api/streams/live', requireHumanOnPublicCloud, async (req, res) => {
+  let profile = null;
+  try {
+    // MUST read/set profile cookie BEFORE flushHeaders() — otherwise Express throws ERR_HTTP_HEADERS_SENT!
+    const uid = ensureUserProfileId(req, res);
+    profile = await loadUserProfile(uid);
+  } catch {
+    profile = null;
+  }
+
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
@@ -1062,8 +1071,6 @@ app.get('/api/streams/live', requireHumanOnPublicCloud, async (req, res) => {
   req.on('close', () => ac.abort());
 
   try {
-    const uid = ensureUserProfileId(req, res);
-    const profile = await loadUserProfile(uid);
     const { title = '', imdbId = '', tmdbId = '', type = 'movie', year, season, episode, description = '', qualityProfile = 'auto' } = req.query;
     await runFastStreamsEngine(
       {

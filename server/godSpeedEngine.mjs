@@ -139,6 +139,7 @@ const PRIORITY_NUVIO_IDS = [
   'castle',
   'netmirror',
   'movy',
+  'movieblast',
   'thugtv',
   'bingr',
   '7movies',
@@ -317,9 +318,14 @@ export async function recordProviderStat(providerKey, { ok, latencyMs, streamCou
 }
 
 function isCoolingDown(providerKey) {
+  // Never completely blacklist core Wave-1 providers (a brief Render CPU spike must never cause streams=0!)
+  const rawId = providerKey.includes(':') ? providerKey.split(':')[1] : providerKey;
+  if (PRIORITY_NUVIO_IDS.slice(0, 12).includes(rawId) || PRIORITY_SKY_PACKAGES.slice(0, 10).includes(rawId)) {
+    return false;
+  }
   const st = providerStats[providerKey];
   if (!st) return false;
-  if (st.consecutiveFails >= 4 && Date.now() - st.lastFailAt < 3 * 60_000) {
+  if (st.consecutiveFails >= 6 && Date.now() - st.lastFailAt < 60_000) {
     return true;
   }
   return false;
@@ -327,11 +333,13 @@ function isCoolingDown(providerKey) {
 
 export function getProviderPriorityScore(providerKey, defaultTierIndex = 999) {
   const st = providerStats[providerKey];
+  const rawId = providerKey.includes(':') ? providerKey.split(':')[1] : providerKey;
+  const isCorePriority = PRIORITY_NUVIO_IDS.slice(0, 12).includes(rawId) || PRIORITY_SKY_PACKAGES.slice(0, 10).includes(rawId);
   let score = defaultTierIndex < 999 ? 1400 - defaultTierIndex * 24 : 180;
   if (st) {
     if (st.okCount > 0) score += 140 + Math.min(st.okCount * 55, 500);
-    score -= Math.min((st.zeroCount || 0) * 45, 450);
-    score -= Math.min(st.consecutiveFails * 130, 650);
+    score -= Math.min((st.zeroCount || 0) * 45, isCorePriority ? 180 : 450);
+    score -= Math.min(st.consecutiveFails * 130, isCorePriority ? 220 : 650);
     score += Math.max(0, 350 - Math.round(st.avgMs / 10));
     if (st.bestStreamMs < 2000) score += Math.max(0, 280 - Math.round(st.bestStreamMs / 4));
   }
