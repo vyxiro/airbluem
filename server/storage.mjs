@@ -185,6 +185,22 @@ export const PREINSTALLED_ADDONS = [
     catalogs: [],
   },
   {
+    id: 'community.trakt.tv',
+    name: 'Trakt Daily Trending',
+    version: '1.0.0',
+    description: 'Live daily trending & popular movies and series charts powered by Trakt & IMDb IDs',
+    manifestUrl: 'https://2ecbbd610840-trakt.baby-beamup.club/manifest.json',
+    enabled: true,
+    types: ['trakt', 'movie', 'series'],
+    resources: ['catalog'],
+    catalogs: [
+      { type: 'trakt', id: 'trakt_trending_movies', name: 'Daily Trending Movies' },
+      { type: 'trakt', id: 'trakt_popular_movies', name: 'Popular Movies' },
+      { type: 'trakt', id: 'trakt_trending_series', name: 'Daily Trending Series' },
+      { type: 'trakt', id: 'trakt_popular_series', name: 'Popular Series' },
+    ],
+  },
+  {
     id: 'community.subsync',
     name: 'SubSync',
     version: '1.0.0',

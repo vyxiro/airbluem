@@ -1448,6 +1448,204 @@ app.post('/api/subtitles/opensubtitles/download', async (req, res) => {
   }
 });
 
+// ── Zero-Key IMDb Daily Top & Multi-Signal Recommendation Engine ────────────
+
+const CINEMETA_BASE = 'https://v3-cinemeta.strem.io';
+const TRAKT_BASE = 'https://2ecbbd610840-trakt.baby-beamup.club';
+const INDIASTREAMS_BASE = 'https://indiastreams.rdata.in';
+
+const VALID_GENRES = new Set([
+  'Action', 'Adventure', 'Animation', 'Biography', 'Comedy', 'Crime', 'Documentary',
+  'Drama', 'Family', 'Fantasy', 'History', 'Horror', 'Music', 'Mystery', 'Romance',
+  'Sci-Fi', 'Sport', 'Thriller', 'War', 'Western',
+]);
+
+function normalizeMetaForRec(m, fallbackType = 'movie') {
+  const id = String(m?.imdb_id || m?.id || '').trim();
+  if (!id.startsWith('tt')) return null;
+  const type = m?.type === 'series' ? 'series' : fallbackType;
+  const title = String(m?.name || m?.title || '').trim();
+  if (!title) return null;
+  const yearMatch = String(m?.releaseInfo || m?.year || '').match(/\b(19|20)\d{2}\b/);
+  const scoreNum = Number(m?.imdbRating);
+  const rawPoster = String(m?.poster || `https://images.metahub.space/poster/medium/${id}/img`);
+  const rawBanner = String(m?.background || `https://images.metahub.space/background/medium/${id}/img`);
+  const rawLogo = `https://images.metahub.space/logo/medium/${id}/img`;
+  const wrap = (u, kind) =>
+    u.includes('metahub.space')
+      ? `/api/poster?kind=${kind}&url=${encodeURIComponent(u)}&imdb=${encodeURIComponent(id)}&title=${encodeURIComponent(title)}&year=${encodeURIComponent(yearMatch?.[0] || '')}`
+      : u;
+  return {
+    id: `stremio:${id}`,
+    title,
+    url: id,
+    imdbId: id,
+    posterUrl: wrap(rawPoster, 'poster'),
+    bannerUrl: wrap(rawBanner, 'banner'),
+    logoUrl: wrap(rawLogo, 'logo'),
+    description: m?.description ? String(m.description) : undefined,
+    type,
+    year: yearMatch ? Number(yearMatch[0]) : undefined,
+    score: Number.isFinite(scoreNum) && scoreNum > 0 ? scoreNum : undefined,
+    tags: Array.isArray(m?.genres) ? m.genres.map(String) : undefined,
+    sourceOrigin: 'cinemeta',
+    addonManifestUrl: `${CINEMETA_BASE}/manifest.json`,
+  };
+}
+
+function matchValidGenres(rawGenres = []) {
+  const out = [];
+  for (const g of Array.isArray(rawGenres) ? rawGenres : []) {
+    const clean = String(g || '').trim();
+    if (!clean) continue;
+    for (const vg of VALID_GENRES) {
+      if (vg.toLowerCase() === clean.toLowerCase() || (clean.toLowerCase().includes('science fiction') && vg === 'Sci-Fi')) {
+        if (!out.includes(vg)) out.push(vg);
+      }
+    }
+  }
+  return out;
+}
+
+app.post('/api/recommendations', async (req, res) => {
+  try {
+    const {
+      kind = 'forYou',
+      imdbId = '',
+      title = '',
+      type = 'movie',
+      genres = [],
+      year,
+      excludeIds = [],
+      limit = 16,
+    } = req.body || {};
+    const stremioType = type === 'series' ? 'series' : 'movie';
+    const cleanGenres = matchValidGenres(genres);
+    const excludeSet = new Set(
+      [imdbId, ...(Array.isArray(excludeIds) ? excludeIds : [])]
+        .filter(Boolean)
+        .map((x) => String(x).replace(/^stremio:/, '')),
+    );
+    const titleNorm = String(title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+    if (kind === 'similar') {
+      const targetGenres = cleanGenres.length > 0 ? cleanGenres.slice(0, 2) : ['Action', 'Drama'];
+      const tasks = [
+        ...targetGenres.map((g) => fetchCatalogSwr(`${CINEMETA_BASE}/catalog/${stremioType}/imdbRating/genre=${encodeURIComponent(g)}.json`, 60 * 60_000)),
+        fetchCatalogSwr(`${CINEMETA_BASE}/catalog/${stremioType}/top.json`, 60 * 60_000),
+        fetchCatalogSwr(`${TRAKT_BASE}/catalog/trakt/${stremioType === 'series' ? 'trakt_trending_series' : 'trakt_trending_movies'}.json`, 45 * 60_000),
+      ];
+      const settled = await Promise.allSettled(tasks);
+      const pool = new Map();
+      for (const s of settled) {
+        if (s.status !== 'fulfilled') continue;
+        for (const m of s.value?.metas || []) {
+          const item = normalizeMetaForRec(m, stremioType);
+          if (!item || excludeSet.has(item.imdbId)) continue;
+          if (titleNorm && item.title.toLowerCase().replace(/[^a-z0-9]/g, '') === titleNorm) continue;
+          if (!pool.has(item.imdbId)) pool.set(item.imdbId, item);
+        }
+      }
+      const targetGenreSet = new Set(cleanGenres.map((g) => g.toLowerCase()));
+      const baseYear = Number(year) || 0;
+      const scored = Array.from(pool.values()).map((item) => {
+        let s = (item.score || 6.5) * 3.5;
+        const itemGenres = (item.tags || []).map((g) => g.toLowerCase());
+        let overlap = 0;
+        for (const ig of itemGenres) {
+          if (targetGenreSet.has(ig)) overlap++;
+        }
+        s += overlap * 32;
+        if (baseYear > 1950 && item.year) {
+          const diff = Math.abs(baseYear - item.year);
+          if (diff <= 4) s += 18;
+          else if (diff <= 10) s += 10;
+          else if (diff <= 20) s += 4;
+        }
+        return { item, score: s };
+      });
+      scored.sort((a, b) => b.score - a.score);
+      res.json({ items: scored.slice(0, Math.min(24, Number(limit) || 16)).map((x) => x.item) });
+      return;
+    }
+
+    // kind === 'forYou' — IMDb Daily Top 10 + Top Rated + Personalized Picks
+    const [traktMov, traktSer, imdbTopMov, imdbTopSer, indiaRec] = await Promise.allSettled([
+      fetchCatalogSwr(`${TRAKT_BASE}/catalog/trakt/trakt_trending_movies.json`, 30 * 60_000),
+      fetchCatalogSwr(`${TRAKT_BASE}/catalog/trakt/trakt_trending_series.json`, 30 * 60_000),
+      fetchCatalogSwr(`${CINEMETA_BASE}/catalog/movie/imdbRating.json`, 60 * 60_000),
+      fetchCatalogSwr(`${CINEMETA_BASE}/catalog/series/imdbRating.json`, 60 * 60_000),
+      fetchCatalogSwr(`${INDIASTREAMS_BASE}/catalog/movie/recmov.json`, 60 * 60_000),
+    ]);
+
+    const collect = (settledRes, fallbackType, maxN = 24) => {
+      if (settledRes.status !== 'fulfilled') return [];
+      const out = [];
+      const seen = new Set();
+      for (const m of settledRes.value?.metas || []) {
+        const item = normalizeMetaForRec(m, fallbackType);
+        if (!item || seen.has(item.imdbId)) continue;
+        seen.add(item.imdbId);
+        out.push(item);
+        if (out.length >= maxN) break;
+      }
+      return out;
+    };
+
+    const dailyMovies = collect(traktMov, 'movie', 24);
+    const dailySeries = collect(traktSer, 'series', 24);
+    const topRatedMovies = collect(imdbTopMov, 'movie', 24).sort((a, b) => (b.score || 0) - (a.score || 0));
+    const topRatedSeries = collect(imdbTopSer, 'series', 24).sort((a, b) => (b.score || 0) - (a.score || 0));
+    const curRec = collect(indiaRec, 'movie', 24);
+
+    // Personalize Recommended For You using user's history/bookmark genres
+    const userGenres = new Set(cleanGenres.map((g) => g.toLowerCase()));
+    const combinedMap = new Map();
+    for (const item of [...dailyMovies, ...dailySeries, ...topRatedMovies, ...topRatedSeries, ...curRec]) {
+      if (!excludeSet.has(item.imdbId) && !combinedMap.has(item.imdbId)) {
+        combinedMap.set(item.imdbId, item);
+      }
+    }
+    const forYou = Array.from(combinedMap.values())
+      .map((item) => {
+        let s = (item.score || 6.8) * 4;
+        if (userGenres.size > 0) {
+          for (const g of item.tags || []) {
+            if (userGenres.has(g.toLowerCase())) s += 26;
+          }
+        }
+        if (item.year && item.year >= 2024) s += 8;
+        return { item, score: s };
+      })
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 20)
+      .map((x) => x.item);
+
+    // Blend Daily Top 10 (movies + series)
+    const dailyTop10 = [];
+    const topSeen = new Set();
+    for (let i = 0; i < 10; i++) {
+      for (const candidate of [dailyMovies[i], dailySeries[i]]) {
+        if (candidate && !topSeen.has(candidate.imdbId)) {
+          topSeen.add(candidate.imdbId);
+          dailyTop10.push(candidate);
+        }
+      }
+    }
+
+    res.json({
+      dailyTop10: dailyTop10.slice(0, 10),
+      dailyMovies,
+      dailySeries,
+      topRatedMovies,
+      topRatedSeries,
+      forYou,
+    });
+  } catch (err) {
+    res.status(502).json({ error: err.message });
+  }
+});
+
 app.get('/api/skip', async (req, res) => {
   const { imdbId, season, episode } = req.query;
   if (!imdbId || !season || !episode) {

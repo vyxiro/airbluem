@@ -84,6 +84,7 @@ async function run() {
   assert.ok(!shifted.includes('Early') && shifted.includes('00:00:05.000 --> 00:00:07.500'), 'VTT timestamp shifting failed');
   const rosetta = PREINSTALLED_ADDONS.find((a) => a.id === 'org.stremio.rosettasubs');
   assert.ok(rosetta && rosetta.manifestUrl.includes('rosettasubs.mwatney.com'), 'RosettaSubs must use rosettasubs.mwatney.com');
+  assert.ok(PREINSTALLED_ADDONS.some((a) => a.id === 'community.trakt.tv'), 'Trakt Daily Trending addon missing');
   assert.ok(CLOUDSTREAM_REPOS.some((r) => r.id === 'hexated-ml'), 'Hexated ML/TA CloudStream repo missing');
   assert.ok(!PREINSTALLED_NUVIO_REPOS.some((r) => /Ashishsri2018\/nuvio-plugin/i.test(r?.url || '')), 'Dead Eclipsia repo should be removed');
 

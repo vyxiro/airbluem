@@ -26,6 +26,7 @@ import {
   normalizeAnilistItem,
   normalizeExtensionItem,
   normalizeTmdbItem,
+  recommendApi,
   saveLastWatchSession,
   tmdbApi,
 } from '../api/client';
@@ -249,6 +250,34 @@ export function DetailsPage() {
       cancelled = true;
     };
   }, [id, tmdbKey]);
+
+  // Zero-key IMDb/Cinemeta/Trakt "More Like This" recommendation engine for every movie & series
+  useEffect(() => {
+    if (!item || (item.recommendations && item.recommendations.length > 0)) return;
+    let cancelled = false;
+    void recommendApi
+      .similar({
+        imdbId: item.imdbId,
+        title: item.title,
+        type: item.type === 'series' ? 'series' : 'movie',
+        genres: item.tags || [],
+        year: item.year,
+        limit: 16,
+      })
+      .then((res) => {
+        if (!cancelled && res.items?.length) {
+          setItem((prev) =>
+            prev && (!prev.recommendations || prev.recommendations.length === 0)
+              ? { ...prev, recommendations: res.items }
+              : prev,
+          );
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [item?.id, item?.imdbId, item?.title, item?.type, item?.year, item?.tags?.length, item?.recommendations?.length]);
 
   const isEpisodic = Boolean(item && item.type !== 'movie' && item.episodes && item.episodes.length > 0);
 

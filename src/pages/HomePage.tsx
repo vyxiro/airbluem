@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check, ChevronDown, Github, Globe, Loader2, Search as SearchIcon, X, Trash2 } from 'lucide-react';
-import { addonsApi, extensionsApi, normalizeExtensionItem } from '../api/client';
+import { addonsApi, extensionsApi, normalizeExtensionItem, recommendApi } from '../api/client';
 import { useApp } from '../context/AppContext';
 import type { MediaItem } from '../types';
 import { HeroCarousel } from '../components/HeroCarousel';
@@ -12,20 +12,23 @@ import { OttBrandLogo } from '../components/OttLogos';
 import { hapticTap } from '../lib/nativeBridge';
 
 const SC_MANIFEST = 'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/manifest.json';
+const TRAKT_MANIFEST = 'https://2ecbbd610840-trakt.baby-beamup.club/manifest.json';
+const RT_MANIFEST = 'https://7a82163c306e-rottentomatoes.baby-beamup.club/manifest.json';
+const INDIA_MANIFEST = 'https://indiastreams.rdata.in/manifest.json';
 
 const OTT_PLATFORMS = [
-  { id: 'all', label: 'All Apps', color: '#ff6b9d', manifest: '', type: 'movie', catId: '' },
-  { id: 'nfx', label: 'Netflix', color: '#e50914', manifest: SC_MANIFEST, type: 'movie', catId: 'nfx' },
-  { id: 'amp', label: 'Prime Video', color: '#00a8e1', manifest: SC_MANIFEST, type: 'movie', catId: 'amp' },
-  { id: 'dnp', label: 'Disney+', color: '#1f80e0', manifest: SC_MANIFEST, type: 'movie', catId: 'dnp' },
-  { id: 'atp', label: 'Apple TV+', color: '#e5e7eb', manifest: SC_MANIFEST, type: 'movie', catId: 'atp' },
-  { id: 'hbm', label: 'Max', color: '#6366f1', manifest: SC_MANIFEST, type: 'movie', catId: 'hbm' },
-  { id: 'hstzee', label: 'Hotstar+', color: '#8b5cf6', manifest: 'https://indiastreams.rdata.in/manifest.json', type: 'movie', catId: 'hstzee' },
-  { id: 'mubi', label: 'MUBI', color: '#e2e8f0', manifest: 'https://indiastreams.rdata.in/manifest.json', type: 'series', catId: 'atpmub' },
-  { id: 'cru', label: 'Crunchyroll', color: '#f47521', manifest: 'https://anime-kitsu.strem.fun/manifest.json', type: 'anime', catId: 'kitsu-anime-popular' },
-  { id: 'imdb', label: 'IMDb Top', color: '#f5c518', manifest: 'https://v3-cinemeta.strem.io/manifest.json', type: 'movie', catId: 'top' },
-  { id: 'rt', label: 'Fresh Hits', color: '#fa320a', manifest: 'https://7a82163c306e-rottentomatoes.baby-beamup.club/manifest.json', type: 'movie', catId: 'top' },
-  { id: 'anime', label: 'Anime', color: '#c084fc', manifest: 'https://anime-kitsu.strem.fun/manifest.json', type: 'anime', catId: 'kitsu-anime-trending' },
+  { id: 'all', label: 'All Apps', color: '#ff6b9d', manifest: '', type: 'movie', catId: '', tasteGenres: [] as string[] },
+  { id: 'nfx', label: 'Netflix', color: '#e50914', manifest: SC_MANIFEST, type: 'movie', catId: 'nfx', tasteGenres: ['Thriller', 'Crime', 'Drama', 'Sci-Fi'] },
+  { id: 'amp', label: 'Prime Video', color: '#00a8e1', manifest: SC_MANIFEST, type: 'movie', catId: 'amp', tasteGenres: ['Action', 'Thriller', 'Comedy', 'Adventure'] },
+  { id: 'dnp', label: 'Disney+', color: '#1f80e0', manifest: SC_MANIFEST, type: 'movie', catId: 'dnp', tasteGenres: ['Animation', 'Fantasy', 'Family', 'Adventure'] },
+  { id: 'atp', label: 'Apple TV+', color: '#e5e7eb', manifest: SC_MANIFEST, type: 'movie', catId: 'atp', tasteGenres: ['Sci-Fi', 'Drama', 'Mystery', 'Thriller'] },
+  { id: 'hbm', label: 'Max', color: '#6366f1', manifest: SC_MANIFEST, type: 'movie', catId: 'hbm', tasteGenres: ['Drama', 'Crime', 'Fantasy', 'History'] },
+  { id: 'hstzee', label: 'Hotstar+', color: '#8b5cf6', manifest: INDIA_MANIFEST, type: 'movie', catId: 'hstzee', tasteGenres: ['Action', 'Drama', 'Comedy', 'Thriller'] },
+  { id: 'mubi', label: 'MUBI', color: '#e2e8f0', manifest: INDIA_MANIFEST, type: 'series', catId: 'atpmub', tasteGenres: ['Drama', 'Biography', 'Mystery', 'Romance'] },
+  { id: 'cru', label: 'Crunchyroll', color: '#f47521', manifest: 'https://anime-kitsu.strem.fun/manifest.json', type: 'anime', catId: 'kitsu-anime-popular', tasteGenres: ['Animation', 'Action', 'Fantasy'] },
+  { id: 'imdb', label: 'IMDb Top', color: '#f5c518', manifest: 'https://v3-cinemeta.strem.io/manifest.json', type: 'movie', catId: 'imdbRating', tasteGenres: ['Drama', 'Crime', 'Sci-Fi', 'Action'] },
+  { id: 'rt', label: 'Fresh Hits', color: '#fa320a', manifest: RT_MANIFEST, type: 'movie', catId: 'rtfresh_movie', tasteGenres: ['Drama', 'Comedy', 'Thriller', 'Sci-Fi'] },
+  { id: 'anime', label: 'Anime', color: '#c084fc', manifest: 'https://anime-kitsu.strem.fun/manifest.json', type: 'anime', catId: 'kitsu-anime-trending', tasteGenres: ['Animation', 'Fantasy', 'Adventure'] },
 ] as const;
 
 const HOME_LANGUAGES = [
@@ -45,7 +48,7 @@ const HOME_LANGUAGES = [
 ] as const;
 
 const INREG_MANIFEST = 'https://indian-regional-catalog.vercel.app/manifest.json';
-const OTT_CACHE_KEY = 'airbluem_ott_cache_v2';
+const OTT_CACHE_KEY = 'airbluem_ott_cache_v3';
 const HOME_LANG_KEY = 'airbluem_home_lang_v1';
 const ottFeedCache = new Map<string, FeedSection[]>();
 const langFeedCache = new Map<string, FeedSection[]>();
@@ -175,6 +178,45 @@ export function HomePage() {
     return saved && saved !== 'all' ? langFeedCache.get(saved) || null : null;
   });
   const [ottLoading, setOttLoading] = useState(false);
+  const [dailyTop10, setDailyTop10] = useState<MediaItem[]>([]);
+  const [forYouItems, setForYouItems] = useState<MediaItem[]>([]);
+
+  // Collect user's taste genres from watch history & bookmarks (strictly per-profile)
+  const getUserTaste = () => {
+    const genreCounts = new Map<string, number>();
+    const excludeIds: string[] = [];
+    for (const h of state?.history || []) {
+      if (h.item?.imdbId) excludeIds.push(h.item.imdbId);
+      for (const g of h.item?.tags || []) genreCounts.set(g, (genreCounts.get(g) || 0) + 2);
+    }
+    for (const b of state?.bookmarks || []) {
+      for (const g of b.tags || []) genreCounts.set(g, (genreCounts.get(g) || 0) + 1);
+    }
+    const genres = Array.from(genreCounts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(([g]) => g);
+    return { genres, excludeIds: excludeIds.slice(0, 20) };
+  };
+
+  // Load IMDb Daily Top 10 & Personalized Recommendations for Home
+  useEffect(() => {
+    if (!state) return;
+    let cancelled = false;
+    const taste = getUserTaste();
+    void recommendApi
+      .forYou(taste)
+      .then((res) => {
+        if (cancelled) return;
+        if (res.dailyTop10?.length) setDailyTop10(res.dailyTop10);
+        if (res.forYou?.length) setForYouItems(res.forYou);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Boolean(state), state?.history.length, state?.bookmarks.length]);
 
   // Ensure selected language (e.g. Malayalam) ALWAYS reloads on page refresh / cold reload!
   useEffect(() => {
@@ -351,36 +393,121 @@ export function HomePage() {
 
   const history = state?.history || [];
 
-  const fetchOttData = async (plat: (typeof OTT_PLATFORMS)[number], onPartial?: (secs: FeedSection[]) => void) => {
-    const tasks: Array<{ title: string; promise: Promise<MediaItem[]> }> = [
-      { title: `${plat.label} · Movies`, promise: addonsApi.catalog(plat.manifest, plat.type, plat.catId) },
-    ];
-    if (plat.id === 'nfx' || plat.id === 'amp' || plat.id === 'dnp' || plat.id === 'atp' || plat.id === 'hbm' || plat.id === 'imdb') {
-      tasks.push({ title: `${plat.label} · Series`, promise: addonsApi.catalog(plat.manifest, 'series', plat.catId) });
-    } else if (plat.id === 'hstzee') {
-      tasks.push({ title: 'Hotstar+ · Series & TV', promise: addonsApi.catalog(plat.manifest, 'series', 'hstzeetv') });
-    } else if (plat.id === 'cru' || plat.id === 'anime') {
-      tasks.push({ title: 'Trending Anime', promise: addonsApi.catalog(plat.manifest, 'anime', 'kitsu-anime-trending') });
+  const buildAppRecommendationShelves = (
+    plat: (typeof OTT_PLATFORMS)[number],
+    rawSections: FeedSection[],
+  ): FeedSection[] => {
+    const dedupMap = new Map<string, MediaItem>();
+    for (const sec of rawSections) {
+      for (const it of sec.items) {
+        const key = it.imdbId || it.id;
+        if (key && !dedupMap.has(key)) dedupMap.set(key, it);
+      }
     }
+    const pool = Array.from(dedupMap.values());
+    if (pool.length === 0) return rawSections;
+
+    const highestRated = [...pool]
+      .filter((x) => (x.score || 0) > 0)
+      .sort((a, b) => (b.score || 0) - (a.score || 0))
+      .slice(0, 18);
+
+    const freshReleases = [...pool]
+      .filter((x) => (x.year || 0) >= 2020)
+      .sort((a, b) => (b.year || 0) - (a.year || 0) || (b.score || 0) - (a.score || 0))
+      .slice(0, 18);
+
+    const { genres: userGenres, excludeIds } = getUserTaste();
+    const excludeSet = new Set(excludeIds);
+    const preferredGenres = new Set(
+      [...userGenres, ...plat.tasteGenres].map((g) => g.toLowerCase()),
+    );
+    const recommended = pool
+      .filter((x) => !x.imdbId || !excludeSet.has(x.imdbId))
+      .map((x) => {
+        let s = (x.score || 6.8) * 4;
+        for (const g of x.tags || []) {
+          if (preferredGenres.has(g.toLowerCase())) s += 22;
+        }
+        if (x.year && x.year >= 2024) s += 10;
+        return { x, s };
+      })
+      .sort((a, b) => b.s - a.s)
+      .slice(0, 18)
+      .map((r) => r.x);
+
+    const out: FeedSection[] = [...rawSections];
+    if (highestRated.length >= 4) {
+      out.push({ title: `${plat.label} · Highest Rated (IMDb)`, badge: 'IMDb', items: highestRated });
+    }
+    if (freshReleases.length >= 4) {
+      out.push({ title: `${plat.label} · Fresh & New Releases`, badge: 'NEW', items: freshReleases });
+    }
+    if (recommended.length >= 4) {
+      out.push({ title: `${plat.label} · Recommended For You`, badge: 'FOR YOU', items: recommended });
+    }
+    return out;
+  };
+
+  const fetchOttData = async (plat: (typeof OTT_PLATFORMS)[number], onPartial?: (secs: FeedSection[]) => void) => {
+    const tasks: Array<{ title: string; badge?: string; promise: Promise<MediaItem[]> }> = [];
+
+    if (plat.id === 'imdb') {
+      tasks.push(
+        { title: 'IMDb · Daily Trending Movies', badge: 'TODAY', promise: addonsApi.catalog(TRAKT_MANIFEST, 'trakt', 'trakt_trending_movies') },
+        { title: 'IMDb · Daily Trending Series', badge: 'TODAY', promise: addonsApi.catalog(TRAKT_MANIFEST, 'trakt', 'trakt_trending_series') },
+        { title: 'IMDb · Top Rated Movies', badge: 'IMDb', promise: addonsApi.catalog('https://v3-cinemeta.strem.io/manifest.json', 'movie', 'imdbRating') },
+        { title: 'IMDb · Top Rated Series', badge: 'IMDb', promise: addonsApi.catalog('https://v3-cinemeta.strem.io/manifest.json', 'series', 'imdbRating') },
+        { title: 'IMDb · Popular Today', badge: 'POPULAR', promise: addonsApi.catalog(TRAKT_MANIFEST, 'trakt', 'trakt_popular_movies') },
+      );
+    } else if (plat.id === 'rt') {
+      tasks.push(
+        { title: 'Fresh Hits · Certified Fresh Movies', badge: 'FRESH', promise: addonsApi.catalog(RT_MANIFEST, 'movie', 'rtfresh_movie') },
+        { title: 'Fresh Hits · Certified Fresh Series', badge: 'FRESH', promise: addonsApi.catalog(RT_MANIFEST, 'series', 'rtfresh_series') },
+      );
+    } else if (plat.id === 'hstzee') {
+      tasks.push(
+        { title: 'Hotstar+ · Movies', badge: plat.label, promise: addonsApi.catalog(INDIA_MANIFEST, 'movie', 'hstzee') },
+        { title: 'Hotstar+ · Series & TV', badge: plat.label, promise: addonsApi.catalog(INDIA_MANIFEST, 'series', 'hstzeetv') },
+        { title: 'Hotstar+ · Recommended Indian Hits', badge: 'FOR YOU', promise: addonsApi.catalog(INDIA_MANIFEST, 'movie', 'recmov') },
+      );
+    } else if (plat.id === 'mubi') {
+      tasks.push(
+        { title: 'MUBI · Curated Series', badge: plat.label, promise: addonsApi.catalog(INDIA_MANIFEST, 'series', 'atpmub') },
+        { title: 'MUBI · Critics Picks', badge: 'IMDb', promise: addonsApi.catalog('https://v3-cinemeta.strem.io/manifest.json', 'movie', 'imdbRating', { genre: 'Drama' }) },
+      );
+    } else if (plat.id === 'cru' || plat.id === 'anime') {
+      tasks.push(
+        { title: `${plat.label} · Popular Anime`, badge: plat.label, promise: addonsApi.catalog(plat.manifest, 'anime', 'kitsu-anime-popular') },
+        { title: `${plat.label} · Trending Anime`, badge: 'TODAY', promise: addonsApi.catalog(plat.manifest, 'anime', 'kitsu-anime-trending') },
+      );
+    } else {
+      tasks.push(
+        { title: `${plat.label} · Movies`, badge: plat.label, promise: addonsApi.catalog(plat.manifest, plat.type, plat.catId) },
+        { title: `${plat.label} · Series`, badge: plat.label, promise: addonsApi.catalog(plat.manifest, 'series', plat.catId) },
+      );
+    }
+
     const collected: FeedSection[] = [];
     await Promise.allSettled(
       tasks.map(async (t) => {
         try {
           const items = await t.promise;
           if (items.length > 0) {
-            collected.push({ title: t.title, badge: plat.label, items: items.slice(0, 24) });
-            onPartial?.([...collected]);
+            collected.push({ title: t.title, badge: t.badge || plat.label, items: items.slice(0, 24) });
+            onPartial?.(buildAppRecommendationShelves(plat, collected));
           }
         } catch {
           // ignore failing secondary row
         }
       }),
     );
-    if (collected.length > 0) {
-      ottFeedCache.set(plat.id, collected);
+    const enriched = buildAppRecommendationShelves(plat, collected);
+    if (enriched.length > 0) {
+      ottFeedCache.set(plat.id, enriched);
       persistOttCache();
     }
-    return collected;
+    return enriched;
   };
 
   // Silently pre-fetch top OTT hubs during idle time so first tap on Netflix/Prime/Disney+/Apple TV+ is 0ms!
@@ -707,8 +834,56 @@ export function HomePage() {
               </div>
             )}
 
-            {activeOtt === 'all' && activeLang === 'all' && heroItems.length >= 3 && (
-              <TopTenRow title="Top 10 Today" items={heroItems} onSelect={openDetails} />
+            {activeOtt === 'all' && activeLang === 'all' && (dailyTop10.length >= 3 || heroItems.length >= 3) && (
+              <TopTenRow
+                title="IMDb Daily Top 10"
+                items={dailyTop10.length >= 3 ? dailyTop10 : heroItems}
+                onSelect={openDetails}
+              />
+            )}
+
+            {activeOtt !== 'all' && ottSections && ottSections.length > 0 && (() => {
+              const plat = OTT_PLATFORMS.find((p) => p.id === activeOtt);
+              const appTop10 = ottSections
+                .flatMap((s) => s.items)
+                .filter((it, idx, arr) => arr.findIndex((x) => (x.imdbId || x.id) === (it.imdbId || it.id)) === idx)
+                .slice(0, 10);
+              if (appTop10.length < 3 || !plat) return null;
+              return (
+                <>
+                  <div
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      padding: '5px 12px',
+                      borderRadius: 999,
+                      border: `1px solid ${plat.color}55`,
+                      background: `linear-gradient(135deg, ${plat.color}20, rgba(8,8,14,0.85))`,
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      letterSpacing: '0.04em',
+                      textTransform: 'uppercase',
+                      color: '#f8fafc',
+                      marginBottom: 14,
+                    }}
+                  >
+                    <span style={{ width: 7, height: 7, borderRadius: 999, background: plat.color, boxShadow: `0 0 8px ${plat.color}` }} />
+                    {plat.label} Recommendations · IMDb-Ranked
+                  </div>
+                  <TopTenRow title={`Top 10 Today on ${plat.label}`} items={appTop10} onSelect={openDetails} />
+                </>
+              );
+            })()}
+
+            {activeOtt === 'all' && activeLang === 'all' && forYouItems.length >= 4 && (
+              <MediaRow
+                title="Recommended For You"
+                badge="IMDb"
+                items={forYouItems}
+                onSelect={openDetails}
+                onViewAll={() => setViewAll({ title: 'Recommended For You', items: forYouItems })}
+              />
             )}
 
             {(ottSections || langSections || sections).map((sec) => (

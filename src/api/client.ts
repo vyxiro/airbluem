@@ -450,6 +450,36 @@ export const skipApi = {
   },
 };
 
+export interface ForYouRecsResponse {
+  dailyTop10: MediaItem[];
+  dailyMovies: MediaItem[];
+  dailySeries: MediaItem[];
+  topRatedMovies: MediaItem[];
+  topRatedSeries: MediaItem[];
+  forYou: MediaItem[];
+}
+
+export const recommendApi = {
+  similar: (payload: {
+    imdbId?: string;
+    title?: string;
+    type?: string;
+    genres?: string[];
+    year?: number;
+    excludeIds?: string[];
+    limit?: number;
+  }) =>
+    apiJson<{ items: MediaItem[] }>('/api/recommendations', {
+      method: 'POST',
+      body: JSON.stringify({ kind: 'similar', ...payload }),
+    }),
+  forYou: (payload: { genres?: string[]; excludeIds?: string[] } = {}) =>
+    apiJson<ForYouRecsResponse>('/api/recommendations', {
+      method: 'POST',
+      body: JSON.stringify({ kind: 'forYou', ...payload }),
+    }),
+};
+
 export const subtitleApi = {
   search: (params: { query?: string; imdbId?: string; tmdbId?: number; season?: number; episode?: number; language?: string }) => {
     const sp = new URLSearchParams();
