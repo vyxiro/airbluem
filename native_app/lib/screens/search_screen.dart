@@ -24,6 +24,10 @@ class _SearchScreenState extends State<SearchScreen> {
   int? _year;
   String _lang = '';
   String _providerFilter = 'all'; // all | imdb | castle | netmirror | anime
+  String _searchMode = 'default'; // default | all
+  int _searchedCount = 0;
+  int _plannedTotal = 0;
+  int _searchWave = 1;
   List<FeedSection> _sections = [];
 
   @override
@@ -33,7 +37,7 @@ class _SearchScreenState extends State<SearchScreen> {
     super.dispose();
   }
 
-  Future<void> _runSearch() async {
+  Future<void> _runSearch({String mode = 'default'}) async {
     final q = _ctrl.text.trim();
     if (q.isEmpty) return;
     if (q.startsWith('http://') || q.startsWith('https://')) {
@@ -54,6 +58,10 @@ class _SearchScreenState extends State<SearchScreen> {
       _loading = true;
       _sections = [];
       _providerFilter = 'all';
+      _searchMode = mode;
+      _searchedCount = 0;
+      _plannedTotal = 0;
+      _searchWave = 1;
     });
 
     _searchSub = AirBluemApi.streamLiveSearch(
@@ -61,6 +69,15 @@ class _SearchScreenState extends State<SearchScreen> {
       serverUrl: widget.store.settings.serverUrl,
       year: _year,
       lang: _lang,
+      mode: mode,
+      onStats: (searched, total, _, wave) {
+        if (!mounted) return;
+        setState(() {
+          _searchedCount = searched;
+          _plannedTotal = total;
+          _searchWave = wave;
+        });
+      },
     ).listen(
       (secs) {
         if (!mounted) return;
@@ -163,6 +180,40 @@ class _SearchScreenState extends State<SearchScreen> {
                 ),
               ),
               const SizedBox(height: 8),
+              if (_sections.isNotEmpty)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: AirBluemTheme.surface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AirBluemTheme.border),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _loading
+                              ? 'Wave $_searchWave · $_searchedCount/$_plannedTotal checked · ${_sections.length} responded'
+                              : '${_sections.length} responded${_plannedTotal > 0 ? ' of $_plannedTotal checked' : ''}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 11, color: AirBluemTheme.textMuted),
+                        ),
+                      ),
+                      if (_searchMode != 'all')
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: () => _runSearch(mode: 'all'),
+                          child: const Text('Search All', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AirBluemTheme.primary)),
+                        ),
+                    ],
+                  ),
+                ),
               if (_sections.isNotEmpty)
                 SizedBox(
                   height: 32,

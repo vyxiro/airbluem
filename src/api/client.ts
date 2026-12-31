@@ -716,16 +716,33 @@ export const godSpeedApi = {
     query: string,
     handlers: {
       onSection: (orderedSections: FastSearchSection[]) => void;
+      onStats?: (stats: { searched: number; total: number; responded: number; wave?: number; mode?: string; done?: boolean }) => void;
       onDone: (sections: FastSearchSection[]) => void;
       onError?: () => void;
     },
-    opts?: { year?: string | number; lang?: string },
+    opts?: { year?: string | number; lang?: string; mode?: 'default' | 'all' },
   ): (() => void) => {
     const collected: FastSearchSection[] = [];
     const sp = new URLSearchParams({ q: query });
     if (opts?.year) sp.set('year', String(opts.year));
     if (opts?.lang && opts.lang !== 'all') sp.set('lang', opts.lang);
+    if (opts?.mode === 'all') sp.set('mode', 'all');
     const es = new EventSource(`/api/search/live?${sp.toString()}`, { withCredentials: true });
+    es.addEventListener('stats', (ev) => {
+      try {
+        const d = JSON.parse((ev as MessageEvent).data) as {
+          searched: number;
+          total: number;
+          responded: number;
+          wave?: number;
+          mode?: string;
+          done?: boolean;
+        };
+        handlers.onStats?.(d);
+      } catch {
+        // ignore
+      }
+    });
     es.addEventListener('section', (ev) => {
       try {
         const d = JSON.parse((ev as MessageEvent).data) as {

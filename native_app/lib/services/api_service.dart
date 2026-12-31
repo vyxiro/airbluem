@@ -1021,6 +1021,8 @@ class AirBluemApi {
     required String serverUrl,
     int? year,
     String lang = '',
+    String mode = 'default',
+    void Function(int searched, int total, int responded, int wave)? onStats,
   }) {
     final controller = StreamController<List<FeedSection>>();
     http.Client? activeClient;
@@ -1037,6 +1039,7 @@ class AirBluemApi {
           'q': query.trim(),
           if (year != null) 'year': year.toString(),
           if (lang.isNotEmpty) 'lang': lang,
+          if (mode == 'all') 'mode': 'all',
         };
         final uri = Uri.parse('$base/api/search/live').replace(queryParameters: qp);
         final req = http.Request('GET', uri);
@@ -1112,7 +1115,14 @@ class AirBluemApi {
               try {
                 final j = jsonDecode(raw) as Map<String, dynamic>;
                 final evType = curEvent.isNotEmpty ? curEvent : (j['type'] ?? '').toString();
-                if (evType == 'section' && j['orderedSections'] is List) {
+                if (evType == 'stats') {
+                  onStats?.call(
+                    (j['searched'] is num ? (j['searched'] as num).toInt() : 0),
+                    (j['total'] is num ? (j['total'] as num).toInt() : 0),
+                    (j['responded'] is num ? (j['responded'] as num).toInt() : 0),
+                    (j['wave'] is num ? (j['wave'] as num).toInt() : 1),
+                  );
+                } else if (evType == 'section' && j['orderedSections'] is List) {
                   emitOrdered(j['orderedSections'] as List);
                 } else if (evType == 'section' && j['section'] is Map<String, dynamic>) {
                   final sec = parseSection(j['section']);
@@ -1130,7 +1140,7 @@ class AirBluemApi {
             await for (final line in streamed.stream
                 .transform(utf8.decoder)
                 .transform(const LineSplitter())
-                .timeout(const Duration(seconds: 12))) {
+                .timeout(Duration(seconds: mode == 'all' ? 35 : 22))) {
               if (controller.isClosed) break;
               if (line.startsWith('event:')) {
                 curEvent = line.substring(6).trim();

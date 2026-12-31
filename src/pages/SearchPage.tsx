@@ -126,6 +126,8 @@ export function SearchPage() {
   const [typeFilter, setTypeFilter] = useState<SearchTypeFilter>(initial?.typeFilter || 'all');
   const [yearFilter, setYearFilter] = useState<string>('');
   const [loading, setLoading] = useState(false);
+  const [searchMode, setSearchMode] = useState<'default' | 'all'>('default');
+  const [searchStats, setSearchStats] = useState<{ searched: number; total: number; responded: number; wave?: number; mode?: string; done?: boolean } | null>(null);
   const [sections, setSections] = useState<SearchSectionView[]>(initial?.sections || []);
   const [history, setHistory] = useState<string[]>(() => loadSearchHistory());
   const closeRef = useRef<(() => void) | null>(null);
@@ -168,11 +170,12 @@ export function SearchPage() {
     );
   };
 
-  const runSearch = (term: string, saveToHistory = false, yearOverride?: string) => {
+  const runSearch = (term: string, saveToHistory = false, yearOverride?: string, modeOverride?: 'default' | 'all') => {
     const clean = term.trim();
     const yr = (yearOverride ?? yearFilter).trim();
     const validYear = /^\d{4}$/.test(yr) ? yr : '';
     const lang = state?.settings.preferredCatalogLang || 'all';
+    const nextMode = modeOverride ?? 'default';
     closeRef.current?.();
     closeRef.current = null;
 
@@ -180,6 +183,8 @@ export function SearchPage() {
       lastRanQueryRef.current = '';
       setSubmitted('');
       setSections([]);
+      setSearchStats(null);
+      setSearchMode('default');
       setLoading(false);
       persistLastSearch(null);
       return;
@@ -187,6 +192,8 @@ export function SearchPage() {
 
     lastRanQueryRef.current = clean;
     setSubmitted(clean);
+    setSearchMode(nextMode);
+    setSearchStats(null);
     setLoading(true);
     setSections([]);
     if (saveToHistory) recordHistory(clean);
@@ -194,6 +201,7 @@ export function SearchPage() {
     closeRef.current = godSpeedApi.subscribeLiveSearch(
       clean,
       {
+        onStats: (st) => setSearchStats(st),
         onSection: (ordered) => {
           const mapped = mapFastSections(ordered);
           setSections(mapped);
@@ -213,7 +221,7 @@ export function SearchPage() {
           setLoading(false);
         },
       },
-      { year: validYear || undefined, lang },
+      { year: validYear || undefined, lang, mode: nextMode },
     );
   };
 
@@ -640,6 +648,41 @@ export function SearchPage() {
             </div>
           </div>
         </section>
+      )}
+
+      {submitted && (searchStats || sections.length > 0) && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 10,
+            marginBottom: 16,
+            padding: '8px 14px',
+            borderRadius: 12,
+            background: 'rgba(255,255,255,0.04)',
+            border: '1px solid var(--border)',
+            fontSize: 12.5,
+            color: 'var(--text-muted)',
+          }}
+        >
+          <span>
+            {loading
+              ? `Searching Wave ${searchStats?.wave || 1}… ${searchStats ? `${searchStats.searched} / ${searchStats.total} services checked` : 'connecting'} · ${sections.length} responded`
+              : `${sections.length} service${sections.length === 1 ? '' : 's'} responded${searchStats ? ` out of ${searchStats.total} checked` : ''}`}
+          </span>
+          {searchMode !== 'all' && (
+            <button
+              type="button"
+              className="pill-btn primary"
+              style={{ padding: '4px 12px', fontSize: 12 }}
+              onClick={() => runSearch(submitted, false, undefined, 'all')}
+            >
+              Search All Providers
+            </button>
+          )}
+        </div>
       )}
 
       {filteredSections.map((sec) => (

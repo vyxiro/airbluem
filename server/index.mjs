@@ -1,6 +1,14 @@
 import express from 'express';
 import cors from 'cors';
 import crypto from 'node:crypto';
+import dns from 'node:dns';
+
+// Prefer IPv4 on cloud hosts like Render where unreachable IPv6 causes 4-8s TLS/DNS stalls
+try {
+  dns.setDefaultResultOrder('ipv4first');
+} catch {
+  // ignore on older Node
+}
 
 process.on('uncaughtException', (err) => {
   console.error('[AirBluem] Uncaught exception kept alive:', err?.message || err);
@@ -1180,7 +1188,8 @@ app.get('/api/search/live', requireHumanOnPublicCloud, async (req, res) => {
     const q = String(req.query.q || '');
     const year = req.query.year ? Number(req.query.year) : null;
     const lang = String(req.query.lang || '').trim().toLowerCase();
-    await runFastSearchEngine(q, (ev) => writeSse(res, ev.type, ev), ac.signal, { year, lang });
+    const mode = String(req.query.mode || 'default').trim().toLowerCase() === 'all' ? 'all' : 'default';
+    await runFastSearchEngine(q, (ev) => writeSse(res, ev.type, ev), ac.signal, { year, lang, mode });
   } catch (err) {
     writeSse(res, 'error', { message: err?.message || String(err) });
   } finally {

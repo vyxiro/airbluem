@@ -472,7 +472,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       spacing: 5,
                       runSpacing: 5,
                       children: [
-                        for (final name in _liveRepoStats!.skyNames.take(28))
+                        for (final name in _liveRepoStats!.skyNames)
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                             decoration: BoxDecoration(
@@ -546,7 +546,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               )),
 
-              _section('About AirBluem Native v6.1.1'),
+              _section('About AirBluem Native v6.1.2'),
               _card(Column(
                 children: [
                   ListTile(

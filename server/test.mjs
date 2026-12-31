@@ -18,7 +18,7 @@ import {
 import { applyDohSettings, getDohStatus } from './dohResolver.mjs';
 import { invokeSkyPlugin, resolveRepoUrl } from './skyJsEngine.mjs';
 import { isAllowedPublicUrl, resolveMagicStreamUrl, srtToVtt, shiftVttTimestamps, getInlineM3u8 } from './proxy.mjs';
-import { ensureMediaIds, rankStreamsList, detectStreamLanguages, scoreTitleMatch, shouldCacheSearchSections, getSkySearchPriorityScore } from './godSpeedEngine.mjs';
+import { ensureMediaIds, rankStreamsList, detectStreamLanguages, scoreTitleMatch, shouldCacheSearchSections, getSkySearchPriorityScore, planSearchExtensions } from './godSpeedEngine.mjs';
 import { findFfmpegBins, inspectMediaStream } from './vlcEngine.mjs';
 import { handlePosterProxy } from './posterProxy.mjs';
 
@@ -265,6 +265,14 @@ async function run() {
   assert.equal(shouldCacheSearchSections([{ kind: 'extension', items: [1] }, { kind: 'extension', items: [2] }]), false, 'Must not cache degraded 2-extension result missing Tier-0 catalogs');
   assert.equal(shouldCacheSearchSections([{ kind: 'imdb', items: [1] }]), true, 'Should cache results containing Tier-0 IMDb catalog');
   assert.ok(PREINSTALLED_SKY_REPOS.length >= 7 && state.nuvioPlugins.length > 0, 'SkyStream repos (>=7) and Nuvio plugins (>0) must be populated');
+
+  // Verify Wave 1 + Wave 2 planner expands far beyond old 16 cap, dedupes Wave 1 brands, and mode=all sweeps all eligible
+  const defaultPlan = planSearchExtensions(state.extensions, { mode: 'default' });
+  const allPlan = planSearchExtensions(state.extensions, { mode: 'all' });
+  assert.ok(defaultPlan.wave1.length === 10 && defaultPlan.wave1.length + defaultPlan.wave2.length >= 30, 'Default search plan must cover >=30 SkyStream extensions (Wave 1=10 + Wave 2>=20)');
+  assert.equal(new Set(defaultPlan.wave1.map((x) => x.brand)).size, defaultPlan.wave1.length, 'Wave 1 must show at most 1 shelf per brand');
+  assert.ok(![...defaultPlan.wave1, ...defaultPlan.wave2].some((x) => x.ext.packageName === 'com.igris.repo.netmirror'), 'Dead duplicate com.igris.repo.netmirror must be excluded from search');
+  assert.ok(allPlan.wave1.length + allPlan.wave2.length >= defaultPlan.wave1.length + defaultPlan.wave2.length, 'mode=all must cover at least as many extensions as default');
 
   console.log(
     `All AirBluem v3.9 tests passed! (ext: ${state.extensions.length}, nuvio: ${state.nuvioPlugins.length} across ${state.nuvioRepos.length} repos, addons: ${state.addons.length}, cs3Repos: ${CLOUDSTREAM_REPOS.length})`,

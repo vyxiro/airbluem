@@ -23,7 +23,7 @@ const probePool = new Agent({
   connections: LOW_MEM_MODE ? 16 : 48,
   pipelining: 1,
   keepAliveTimeout: 30_000,
-  connect: { timeout: 3500, lookup: airbluemDnsLookup },
+  connect: { timeout: 3500, family: 4, lookup: airbluemDnsLookup },
 });
 
 const LANG_MATCHERS = [
@@ -1367,17 +1367,22 @@ const DEMOTED_SKY_PACKAGES = new Set([
   'com.igris.repo.netmirrormobile',
 ]);
 
-async function fetchJsonFast(url, opts = {}, timeoutMs = 5000, label = 'catalog') {
+async function fetchJsonFastWithMeta(url, opts = {}, timeoutMs = 4500, label = 'catalog') {
+  const errors = [];
   try {
     const r = await undiciFetch(url, {
       ...opts,
       dispatcher: probePool,
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (r.ok) return await r.json();
+    if (r.ok) return { data: await r.json(), error: null };
+    errors.push(`pool HTTP ${r.status}`);
     console.warn(`[search] ${label} HTTP ${r.status} via probePool`);
   } catch (err) {
-    console.warn(`[search] ${label} probePool err: ${err?.message || err}`);
+    const code = err?.cause?.code || err?.code || '';
+    const msg = `${err?.message || err}${code ? ` (${code})` : ''}`;
+    errors.push(`pool: ${msg}`);
+    console.warn(`[search] ${label} probePool err: ${msg}`);
   }
   try {
     const r2 = await fetch(url, {
@@ -1386,12 +1391,113 @@ async function fetchJsonFast(url, opts = {}, timeoutMs = 5000, label = 'catalog'
       body: opts.body,
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (r2.ok) return await r2.json();
+    if (r2.ok) return { data: await r2.json(), error: null };
+    errors.push(`fetch HTTP ${r2.status}`);
     console.warn(`[search] ${label} fallback HTTP ${r2.status}`);
   } catch (err2) {
-    console.warn(`[search] ${label} fallback err: ${err2?.message || err2}`);
+    const code2 = err2?.cause?.code || err2?.code || '';
+    const msg2 = `${err2?.message || err2}${code2 ? ` (${code2})` : ''}`;
+    errors.push(`fetch: ${msg2}`);
+    console.warn(`[search] ${label} fallback err: ${msg2}`);
   }
-  return null;
+  return { data: null, error: errors.join(' | ') };
+}
+
+async function fetchJsonFast(url, opts = {}, timeoutMs = 4500, label = 'catalog') {
+  const { data } = await fetchJsonFastWithMeta(url, opts, timeoutMs, label);
+  return data;
+}
+
+const MUST_SEARCH_SKY = new Set([
+  'com.kaleo.castletv',
+  'com.igris.repo.castletv',
+  'com.netmirror.skystream',
+  'com.hicine.skystream',
+  'com.rivestream.plugin',
+  'com.cinezo.skystream',
+  'com.bingr.skystream',
+  'dev.akash.stars.hdhub4u',
+  'dev.akash.stars.moviesdrive',
+  'com.movies4u.skystream',
+  'com.igris.repo.vegamovies',
+]);
+
+const WAVE2_PRIORITY_SKY = [
+  'com.allinone.tjplugins',
+  'com.igris.repo.hindmoviez',
+  'com.kmmovies.skystream',
+  'com.katmoviehd.skystream',
+  'com.cinefreak.skystream',
+  'com.ssr.skystream',
+  'com.movieshubhd.skystream',
+  'com.histream.skystream',
+  'com.cinejoy.skystream',
+  'com.cinehd.skystream',
+  'com.play4u.skystream',
+  'com.pikahd.skystream',
+  'com.zxcstream.skystream',
+  'com.zenix.skystream',
+  'com.screenscape.skystream',
+  'com.arranoust.moviebox',
+  'dev.akash.stars.yts',
+  'dev.akash.stars.4khd',
+  'com.katdrama.skystream',
+  'com.kdramamaza.skystream',
+  'com.igris.repo.hianime',
+  'com.igris.repo.animewave',
+  'com.igris.repo.anisuge',
+  'com.igris.repo.animesky',
+  'com.igris.repo.animedubhindi',
+  'com.rareanimes.skystream',
+  'com.igris.repo.movies4u',
+  'com.igris.repo.cinefreak',
+  'com.igris.repo.katdrama',
+  'com.vidbox.plugin',
+  'com.reelfren.skystream',
+  'com.fmoviess.skystream',
+  'com.net77.skystream',
+  'com.nxsha.skystream',
+];
+
+const NICHE_OR_LOCAL_SKY_RX = /(?:dhakaflix|circleftp|githubcom|dropdrive|showcase|archive|mplayer)/i;
+
+function normBrandKey(name = '') {
+  return String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+export function planSearchExtensions(extensions = [], { langFilter = '', mode = 'default' } = {}) {
+  const isAll = mode === 'all';
+  const eligible = (extensions || [])
+    .filter((e) => {
+      if (!e || e.enabled === false || !isAllowedExtension(e)) return false;
+      if (DEMOTED_SKY_PACKAGES.has(e.packageName)) return false;
+      if (!isAll && NICHE_OR_LOCAL_SKY_RX.test(`${e.packageName || ''} ${e.name || ''}`)) return false;
+      if (!isAll && !MUST_SEARCH_SKY.has(e.packageName) && isCoolingDown(`sky:${e.packageName}`)) return false;
+      return true;
+    })
+    .map((e) => {
+      const idx = PRIORITY_SKY_PACKAGES.indexOf(e.packageName);
+      const w2Idx = WAVE2_PRIORITY_SKY.indexOf(e.packageName);
+      const isTurkishOnly = /turkish/i.test(`${e.name || ''} ${e.packageName || ''} ${e.repositoryId || ''}`);
+      let sc = getSkySearchPriorityScore(e.packageName, idx, isTurkishOnly, langFilter);
+      if (w2Idx >= 0) sc += Math.max(0, 320 - w2Idx * 6);
+      return { ext: e, score: sc, brand: normBrandKey(e.name || e.packageName) };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  const wave1 = [];
+  const wave2 = [];
+  const seenBrandsW1 = new Set();
+
+  for (const item of eligible) {
+    if (wave1.length < 10 && !seenBrandsW1.has(item.brand)) {
+      seenBrandsW1.add(item.brand);
+      wave1.push(item);
+    } else if (isAll || wave2.length < 25) {
+      wave2.push(item);
+    }
+  }
+  return { wave1, wave2, totalEligible: eligible.length };
 }
 
 export function shouldCacheSearchSections(sections = []) {
@@ -1401,15 +1507,8 @@ export function shouldCacheSearchSections(sections = []) {
 }
 
 export function getSkySearchPriorityScore(pkg, idx = 999, isTurkishOnly = false, langFilter = '') {
-  const MUST_SEARCH = new Set([
-    'com.kaleo.castletv',
-    'com.igris.repo.castletv',
-    'com.netmirror.skystream',
-    'dev.akash.stars.hdhub4u',
-    'dev.akash.stars.moviesdrive',
-  ]);
   let sc = getProviderPriorityScore(`sky:${pkg}`, idx === -1 ? 999 : idx);
-  if (MUST_SEARCH.has(pkg)) sc += 650;
+  if (MUST_SEARCH_SKY.has(pkg)) sc += 650;
   if (DEMOTED_SKY_PACKAGES.has(pkg)) sc -= 950;
   if (isTurkishOnly && langFilter !== 'tr') sc -= 700;
   return sc;
@@ -1425,13 +1524,15 @@ export async function runFastSearchEngine(query, onEvent = () => {}, signal = nu
 
   const explicitYear = opts?.year && Number(opts.year) >= 1900 && Number(opts.year) <= 2035 ? Number(opts.year) : null;
   const langFilter = String(opts?.lang || '').trim().toLowerCase();
+  const mode = String(opts?.mode || 'default').toLowerCase() === 'all' ? 'all' : 'default';
   const yearMatch = clean.match(/\b(19\d{2}|20\d{2})\b/);
   const targetYear = explicitYear || (yearMatch ? Number(yearMatch[1]) : null);
-  const cacheKey = `${clean.toLowerCase()}|${targetYear || ''}|${langFilter || ''}`;
+  const cacheKey = `${clean.toLowerCase()}|${targetYear || ''}|${langFilter || ''}|${mode}`;
 
   const cached = searchResultCache.get(cacheKey);
   if (cached && shouldCacheSearchSections(cached)) {
     for (const sec of cached) onEvent({ type: 'section', section: sec, orderedSections: cached });
+    onEvent({ type: 'stats', searched: cached.length, total: cached.length, responded: cached.length, wave: 2, mode, cached: true });
     onEvent({ type: 'done', sections: cached, cached: true });
     return cached;
   }
@@ -1613,80 +1714,100 @@ export async function runFastSearchEngine(query, onEvent = () => {}, signal = nu
     }),
   );
 
-  // Top SkyStream Extensions ordered by Historical Play Speed — ALWAYS keep Castle TV & NetMirror eligible!
-  const MUST_SEARCH_SKY = new Set([
-    'com.kaleo.castletv',
-    'com.igris.repo.castletv',
-    'com.netmirror.skystream',
-    'dev.akash.stars.hdhub4u',
-    'dev.akash.stars.moviesdrive',
-  ]);
-  const skySearchList = (state.extensions || [])
-    .filter((e) => {
-      if (e.enabled === false || !isAllowedExtension(e)) return false;
-      if (DEMOTED_SKY_PACKAGES.has(e.packageName)) return false;
-      if (MUST_SEARCH_SKY.has(e.packageName)) return true;
-      return !isCoolingDown(`sky:${e.packageName}`);
-    })
-    .map((e) => {
-      const idx = PRIORITY_SKY_PACKAGES.indexOf(e.packageName);
-      const isTurkishOnly = /turkish/i.test(`${e.name || ''} ${e.packageName || ''} ${e.repositoryId || ''}`);
-      return { ext: e, score: getSkySearchPriorityScore(e.packageName, idx, isTurkishOnly, langFilter) };
-    })
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 16);
+  // Progressive Wave-1 (fast 10, deduped brands) + Wave-2 (next 25 = ~35 total, or ALL remaining in mode=all!)
+  const { wave1, wave2, totalEligible } = planSearchExtensions(state.extensions || [], { langFilter, mode });
+  const plannedTotal = wave1.length + wave2.length + 5; // +5 Tier-0/catalog tasks
+  let searchedCount = 0;
 
-  for (const { ext, score } of skySearchList) {
-    tasks.push(
-      (async () => {
-        const t0 = Date.now();
-        const isPriority = MUST_SEARCH_SKY.has(ext.packageName);
-        const searchTimeout = isPriority ? 6500 : 4200;
-        const cleanRetryQ = titleQuery.replace(/[^a-zA-Z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
-        try {
-          let res = await invokeSkyPlugin(ext, 'search', [titleQuery], null, {
-            timeoutMs: searchTimeout,
-            preferences: state.pluginPreferences?.[ext.packageName] || {},
+  const emitStats = (wave) => {
+    if (signal?.aborted) return;
+    onEvent({
+      type: 'stats',
+      searched: searchedCount,
+      total: plannedTotal,
+      eligibleSky: totalEligible,
+      responded: sections.length,
+      wave,
+      mode,
+    });
+  };
+  emitStats(1);
+
+  const runExtTask = async ({ ext, score }, waveNum, timeoutMs) => {
+    if (signal?.aborted) return;
+    const t0 = Date.now();
+    const cleanRetryQ = titleQuery.replace(/[^a-zA-Z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+    try {
+      let res = await invokeSkyPlugin(ext, 'search', [titleQuery], null, {
+        timeoutMs,
+        preferences: state.pluginPreferences?.[ext.packageName] || {},
+      });
+      if (
+        (!Array.isArray(res) || res.length === 0) &&
+        /castletv/i.test(ext.packageName) &&
+        Date.now() - t0 < 2800 &&
+        cleanRetryQ.length >= 2
+      ) {
+        res = await invokeSkyPlugin(ext, 'search', [cleanRetryQ], null, {
+          timeoutMs: 4200,
+          preferences: state.pluginPreferences?.[ext.packageName] || {},
+        });
+      }
+      const ms = Date.now() - t0;
+      const relevant = Array.isArray(res)
+        ? res.filter((it) => {
+            const t = normText(it?.title || it?.name || '');
+            return queryTokens.length === 0 || queryTokens.some((tok) => t.includes(tok));
+          })
+        : [];
+      if (relevant.length > 0) {
+        void recordProviderStat(`sky:${ext.packageName}`, { ok: true, latencyMs: ms, streamCount: relevant.length });
+        emitSection({
+          source: ext.name,
+          priority: score + Math.max(0, 400 - Math.round(ms / 10)),
+          fastBadge: ms < 900 ? `⚡ ${ms}ms` : `${(ms / 1000).toFixed(1)}s`,
+          kind: 'extension',
+          packageName: ext.packageName,
+          items: relevant.slice(0, 18),
+        });
+      } else {
+        void recordProviderStat(`sky:${ext.packageName}`, { ok: true, latencyMs: ms, streamCount: 0 });
+      }
+    } catch (err) {
+      console.warn(`[search] sky:${ext.packageName} failed: ${err?.message || err}`);
+      void recordProviderStat(`sky:${ext.packageName}`, { ok: false, latencyMs: Date.now() - t0 });
+    } finally {
+      searchedCount += 1;
+      emitStats(waveNum);
+    }
+  };
+
+  // Extra Stremio catalog add-ons (TMDB Addon / Kitsu / Regional / IMDB Catalogs) in parallel
+  tasks.push(
+    fetchJsonFast(
+      `https://anime-kitsu.strem.fun/catalog/anime/kitsu-anime-list/search=${encodeURIComponent(titleQuery)}.json`,
+      {},
+      4500,
+      'kitsu',
+    )
+      .then((j) => {
+        const list = Array.isArray(j?.metas) ? j.metas : [];
+        if (list.length > 0) {
+          emitSection({
+            source: 'Anime · Kitsu',
+            priority: 7900,
+            fastBadge: '⚡ Catalog',
+            kind: 'cinemeta',
+            metaType: 'series',
+            items: list.slice(0, 14),
           });
-          // Quick single retry for Castle TV if upstream flaked/returned empty quickly
-          if (
-            (!Array.isArray(res) || res.length === 0) &&
-            /castletv/i.test(ext.packageName) &&
-            Date.now() - t0 < 2800 &&
-            cleanRetryQ.length >= 2
-          ) {
-            res = await invokeSkyPlugin(ext, 'search', [cleanRetryQ], null, {
-              timeoutMs: 4200,
-              preferences: state.pluginPreferences?.[ext.packageName] || {},
-            });
-          }
-          const ms = Date.now() - t0;
-          const relevant = Array.isArray(res)
-            ? res.filter((it) => {
-                const t = normText(it?.title || it?.name || '');
-                return queryTokens.length === 0 || queryTokens.some((tok) => t.includes(tok));
-              })
-            : [];
-          if (relevant.length > 0) {
-            void recordProviderStat(`sky:${ext.packageName}`, { ok: true, latencyMs: ms, streamCount: relevant.length });
-            emitSection({
-              source: ext.name,
-              priority: score + Math.max(0, 400 - Math.round(ms / 10)),
-              fastBadge: ms < 900 ? `⚡ ${ms}ms` : `${(ms / 1000).toFixed(1)}s`,
-              kind: 'extension',
-              packageName: ext.packageName,
-              items: relevant.slice(0, 18),
-            });
-          } else {
-            void recordProviderStat(`sky:${ext.packageName}`, { ok: true, latencyMs: ms, streamCount: 0 });
-          }
-        } catch (err) {
-          console.warn(`[search] sky:${ext.packageName} failed: ${err?.message || err}`);
-          void recordProviderStat(`sky:${ext.packageName}`, { ok: false, latencyMs: Date.now() - t0 });
         }
-      })(),
-    );
-  }
+      })
+      .finally(() => {
+        searchedCount += 1;
+        emitStats(1);
+      }),
+  );
 
   const REGIONAL_LANG_CATS = new Set(['ml', 'ta', 'te', 'hi', 'kn', 'bn', 'mr', 'gu', 'pa']);
   if (langFilter && REGIONAL_LANG_CATS.has(langFilter)) {
@@ -1721,10 +1842,36 @@ export async function runFastSearchEngine(query, onEvent = () => {}, signal = nu
     );
   }
 
-  await Promise.allSettled(tasks);
+  // Launch Wave 1 (fast 10) right alongside Tier-0 catalogs
+  const wave1Promises = wave1.map((entry) => runExtTask(entry, 1, 6000));
+  await Promise.allSettled([...tasks, ...wave1Promises]);
+
+  // Launch Wave 2 (next 25, or ALL remaining in mode=all) with bounded concurrency = 6
+  if (!signal?.aborted && wave2.length > 0) {
+    let idx = 0;
+    const concurrency = LOW_MEM_MODE ? 5 : 8;
+    const workers = Array.from({ length: Math.min(concurrency, wave2.length) }, async () => {
+      while (idx < wave2.length && !signal?.aborted) {
+        const current = wave2[idx++];
+        await runExtTask(current, 2, 4200);
+      }
+    });
+    await Promise.allSettled(workers);
+  }
+
   if (shouldCacheSearchSections(sections)) {
     searchResultCache.set(cacheKey, sections);
   }
+  onEvent({
+    type: 'stats',
+    searched: plannedTotal,
+    total: plannedTotal,
+    eligibleSky: totalEligible,
+    responded: sections.length,
+    wave: 2,
+    mode,
+    done: true,
+  });
   onEvent({ type: 'done', sections });
   return sections;
 }
@@ -1733,8 +1880,8 @@ export async function runSearchHealthCheck() {
   const state = await loadState();
   const checkJson = async (name, url, opts = {}) => {
     const t0 = Date.now();
-    const data = await fetchJsonFast(url, opts, 4500, `health:${name}`);
-    return { name, ok: Boolean(data), latencyMs: Date.now() - t0 };
+    const { data, error } = await fetchJsonFastWithMeta(url, opts, 4500, `health:${name}`);
+    return { name, ok: Boolean(data), ...(error ? { error } : {}), latencyMs: Date.now() - t0 };
   };
   const checkExt = async (name, pkg) => {
     const ext = (state.extensions || []).find((e) => e.packageName === pkg && e.enabled !== false);
