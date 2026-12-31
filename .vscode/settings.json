@@ -1,0 +1,6 @@
+{
+  "dart.analysisExcludedFolders": [
+    "skystream",
+    "native_app"
+  ]
+}

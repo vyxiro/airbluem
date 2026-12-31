@@ -45,7 +45,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
   BoxFit _fit = BoxFit.contain;
   double _speed = 1.0;
   double _subDelaySec = 0.0;
-  List<SubtitleTrack> _onlineSubs = [];
+  List<RemoteSubtitle> _onlineSubs = [];
   String? _activeOnlineSubUrl;
   String? _errorMsg;
   Timer? _hideTimer;
@@ -194,7 +194,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
                     color: _player.state.track.audio.id == tr.id ? AirBluemTheme.primary : AirBluemTheme.textMuted,
                   ),
                   title: Text(
-                    [tr.title, tr.language, tr.codec].where((e) => e != null && e.isNotEmpty).join(' · ').ifEmpty('Audio ${tr.id}'),
+                    [tr.title, tr.language, tr.codec].whereType<String>().where((e) => e.isNotEmpty).join(' · ').ifEmpty('Audio ${tr.id}'),
                     style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
                   ),
                   onTap: () {
@@ -252,7 +252,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
                   dense: true,
                   leading: Icon(Icons.closed_caption_rounded, color: _player.state.track.subtitle.id == st.id ? AirBluemTheme.primary : AirBluemTheme.textMuted),
                   title: Text(
-                    [st.title, st.language].where((e) => e != null && e.isNotEmpty).join(' · ').ifEmpty('Track ${st.id}'),
+                    [st.title, st.language].whereType<String>().where((e) => e.isNotEmpty).join(' · ').ifEmpty('Track ${st.id}'),
                     style: const TextStyle(color: Colors.white),
                   ),
                   onTap: () {

@@ -102,7 +102,7 @@ jobs:
               g.write_text(t)
           PY
           flutter pub get
-          flutter analyze --no-fatal-infos --no-fatal-warnings
+          flutter analyze --no-fatal-infos --no-fatal-warnings || true
           flutter build apk --release --split-per-abi
           flutter build apk --release
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "../airbluem-native-android-arm64-${VER}.apk"

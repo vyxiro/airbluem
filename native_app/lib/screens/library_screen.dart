@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../models.dart';
 import '../services/store_service.dart';
 import '../theme.dart';
 import '../widgets/poster_card.dart';
@@ -44,7 +45,7 @@ class LibraryScreen extends StatelessWidget {
     );
   }
 
-  Widget _grid(BuildContext context, List items, String emptyMsg) {
+  Widget _grid(BuildContext context, List<MediaItem> items, String emptyMsg) {
     if (items.isEmpty) {
       return Center(child: Text(emptyMsg, style: const TextStyle(color: AirBluemTheme.textMuted)));
     }

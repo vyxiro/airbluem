@@ -461,7 +461,7 @@ class AirBluemApi {
     return out.take(16).toList();
   }
 
-  static Future<List<SubtitleTrack>> fetchSubtitles(MediaItem item, {EpisodeItem? episode, String preferredLang = 'en'}) async {
+  static Future<List<RemoteSubtitle>> fetchSubtitles(MediaItem item, {EpisodeItem? episode, String preferredLang = 'en'}) async {
     if (!item.imdbId.startsWith('tt')) return [];
     final stType = item.type == 'series' ? 'series' : 'movie';
     final subId = (episode != null && item.type == 'series')
@@ -473,7 +473,7 @@ class AirBluemApi {
       ('RosettaSubs', '$_rosetta/subtitles/$stType/$subId.json'),
       ('TheSubtitleDB', '$_subDb/subtitles/$stType/$subId.json'),
     ];
-    final out = <SubtitleTrack>[];
+    final out = <RemoteSubtitle>[];
     final seen = <String>{};
     await Future.wait(sources.map((src) async {
       final d = await _getJson(src.$2, timeoutSec: 5);
@@ -486,7 +486,7 @@ class AirBluemApi {
         final lang = (s['lang'] ?? 'en').toString();
         final rel = (s['movieReleaseName'] ?? s['subtitleFileName'] ?? s['label'] ?? '').toString();
         final shortRel = rel.length > 26 ? '${rel.substring(0, 26)}…' : rel;
-        out.add(SubtitleTrack(
+        out.add(RemoteSubtitle(
           id: '${src.$1}_${out.length}',
           url: url,
           lang: lang,
@@ -497,7 +497,7 @@ class AirBluemApi {
     }));
 
     final pref = preferredLang.toLowerCase();
-    int rank(SubtitleTrack s) {
+    int rank(RemoteSubtitle s) {
       final l = s.lang.toLowerCase();
       if (l.startsWith(pref.substring(0, pref.length >= 2 ? 2 : 1))) return 0;
       if (l.startsWith('en')) return 1;

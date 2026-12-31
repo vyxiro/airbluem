@@ -92,14 +92,14 @@ class StreamSource {
   }
 }
 
-class SubtitleTrack {
+class RemoteSubtitle {
   final String id;
   final String url;
   final String lang;
   final String label;
   final String? release;
 
-  const SubtitleTrack({
+  const RemoteSubtitle({
     required this.id,
     required this.url,
     required this.lang,
