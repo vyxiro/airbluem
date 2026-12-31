@@ -8,7 +8,7 @@
       <img src="https://img.shields.io/badge/Live%20Web%20App-Open%20AirBluem-ff6b9d?style=for-the-badge" alt="Open Live Web App" />
     </a>
     <a href="https://github.com/vyxiro/airbluem/releases/latest">
-      <img src="https://img.shields.io/badge/Release-v3.9.0-4ca8ff?style=for-the-badge" alt="Release v3.9.0" />
+      <img src="https://img.shields.io/badge/Release-v4.0.0-4ca8ff?style=for-the-badge" alt="Release v4.0.0" />
     </a>
     <img src="https://img.shields.io/badge/Android%20%26%20TV-APK-10b981?style=for-the-badge" alt="Android & TV APK" />
     <img src="https://img.shields.io/badge/iOS-Unsigned%20IPA-c084fc?style=for-the-badge" alt="iOS Unsigned IPA" />
@@ -39,11 +39,9 @@
 
 | Device | Recommended Release File | Notes |
 | --- | --- | --- |
-| **High-End 4K HDR Android TV / Google TV / Shield** | `airbluem-tv-4k-arm64-v8a-vX.apk` | Native libVLC 4K HDR, AC3/EAC3/DTS, **CloudStream `.cs3`**, DoH |
-| **Budget / Older 32-bit Android TV (1–2 GB RAM)** | `airbluem-tv-lowend-armeabi-v7a-vX.apk` | Lightweight 32-bit native build with `.cs3` + hardware decode |
-| **Ultra-Low-End Android TV Box** | `airbluem-lite-tv-universal-vX.apk` | Minimal Capacitor WebView wrapper (enable **Lite TV / Fast**) |
-| **Android Phone / Tablet** | `airbluem-android-universal-vX.apk` | Works across all Android ABIs |
-| **iPhone / iPad (Unsigned Sideload)** | `airbluem-ios-unsigned-vX.ipa` | AltStore, SideStore, or TrollStore (`--no-codesign`) |
+| **Android Phone, Tablet & TV** | `airbluem-android-tv-vX.apk` | **100% Our AirBluem App** — Leanback TV + D-pad + native Capacitor 7 plugins |
+| **iPhone / iPad (Unsigned Sideload)** | `airbluem-ios-unsigned-vX.ipa` | **100% Our AirBluem App** — native Capacitor 7 plugins *(AltStore / SideStore / TrollStore / Sideloadly)* |
+| **Web Browser / PWA** | [cinehole.onrender.com/home](https://cinehole.onrender.com/home) | Zero install — instant access |
 
 ---
 

@@ -1,33 +1,17 @@
-name: AirBluem Hybrid Release (Exact UI APK & IPA · Native TV & .cs3)
+name: AirBluem Pure Release (Android · TV · Unsigned iOS IPA)
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version tag (e.g. v3.4.2)'
+        description: 'Release version tag (e.g. v4.0.0)'
         required: true
-        default: 'v3.4.2'
-        type: string
-      build_capacitor_exact_ui:
-        description: 'Build Exact AirBluem UI APK (Phone/TV) & Unsigned IPA (iPhone/iPad)'
-        required: true
-        default: true
-        type: boolean
-      build_flutter_native:
-        description: 'Build Native Flutter Option A APKs (.cs3 + libVLC 4K HDR) & Unsigned IPA'
-        required: true
-        default: true
-        type: boolean
-      flutter_upstream_repo:
-        description: 'Flutter client source repo (must include cs3_engine + vlc_player + doh_service)'
-        required: false
-        default: 'https://github.com/akashdh11/skystream.git'
+        default: 'v4.0.0'
         type: string
   push:
     tags:
       - 'v*'
 
-# Prevent back-to-back tag pushes from piling up and starving GitHub's macOS runner queue
 concurrency:
   group: airbluem-release-pipeline
   cancel-in-progress: true
@@ -36,9 +20,7 @@ permissions:
   contents: write
 
 env:
-  FLUTTER_VERSION: 3.47.7
   CAPACITOR_VERSION: '7'
-  # Live AirBluem server powering exact-UI Capacitor APK & Unsigned IPA (update after renaming Render service)
   AIRBLUEM_SERVER_URL: https://cinehole.onrender.com
 
 jobs:
@@ -68,10 +50,10 @@ jobs:
           allowUpdates: true
           token: ${{ secrets.GITHUB_TOKEN }}
 
-  capacitor_android:
-    name: Exact UI Android APK (Phone, Tablet & TV)
+  # 100% OUR AirBluem App for Android Phone, Tablet & TV (with native Capacitor 7 plugins + Leanback TV launcher)
+  airbluem_android:
+    name: AirBluem Android & TV APK (100% Our App)
     needs: [meta, create_release]
-    if: ${{ github.event_name == 'push' || github.event.inputs.build_capacitor_exact_ui == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -87,14 +69,22 @@ jobs:
         run: |
           npm ci
           npm run build
-      - name: Scaffold Capacitor Android + Leanback TV Manifest + AirBluem Branding
+      - name: Scaffold Capacitor Android + Native Plugins + Leanback TV Manifest
         env:
           AIRBLUEM_SERVER_URL: ${{ env.AIRBLUEM_SERVER_URL }}
         run: |
-          npm install --no-save @capacitor/core@${{ env.CAPACITOR_VERSION }} @capacitor/cli@${{ env.CAPACITOR_VERSION }} @capacitor/android@${{ env.CAPACITOR_VERSION }} @capacitor/status-bar@7.0.6 @capacitor/splash-screen@7.0.5 @capacitor/haptics@7.0.5 @capacitor/screen-orientation@7.0.4 @capacitor-community/keep-awake@7.1.0
+          npm install --no-save \
+            @capacitor/core@${{ env.CAPACITOR_VERSION }} \
+            @capacitor/cli@${{ env.CAPACITOR_VERSION }} \
+            @capacitor/android@${{ env.CAPACITOR_VERSION }} \
+            @capacitor/status-bar@7.0.6 \
+            @capacitor/splash-screen@7.0.5 \
+            @capacitor/haptics@7.0.5 \
+            @capacitor/screen-orientation@7.0.4 \
+            @capacitor-community/keep-awake@7.1.0
           npx cap add android
           npx cap sync android
-          # Only replace bitmap launcher PNGs in density folders — NEVER write .png into mipmap-anydpi-v26!
+          # Only replace bitmap launcher PNGs in density folders — NEVER touch mipmap-anydpi-v26!
           for dir in android/app/src/main/res/mipmap-mdpi android/app/src/main/res/mipmap-hdpi android/app/src/main/res/mipmap-xhdpi android/app/src/main/res/mipmap-xxhdpi android/app/src/main/res/mipmap-xxxhdpi; do
             if [ -d "$dir" ] && [ -f public/logo.png ]; then
               [ -f "$dir/ic_launcher.png" ] && cp public/logo.png "$dir/ic_launcher.png"
@@ -127,13 +117,13 @@ jobs:
             }
             fs.writeFileSync(p, xml, "utf8");
           '
-      - name: Build Exact-UI Universal APK
+      - name: Build AirBluem Android & TV APK
         run: |
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk "../airbluem-lite-tv-universal-${{ needs.meta.outputs.version }}.apk"
-          ls -lh "../airbluem-lite-tv-universal-${{ needs.meta.outputs.version }}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "../airbluem-android-tv-${{ needs.meta.outputs.version }}.apk"
+          ls -lh "../airbluem-android-tv-${{ needs.meta.outputs.version }}.apk"
       - uses: ncipollo/release-action@v1
         with:
           tag: ${{ needs.meta.outputs.version }}
@@ -141,40 +131,42 @@ jobs:
           replacesArtifacts: true
           omitBodyDuringUpdate: true
           omitNameDuringUpdate: true
-          artifacts: "airbluem-lite-tv-universal-${{ needs.meta.outputs.version }}.apk"
+          artifacts: "airbluem-android-tv-${{ needs.meta.outputs.version }}.apk"
           token: ${{ secrets.GITHUB_TOKEN }}
 
-  # Single Intel macOS runner (avoids current macOS arm64 capacity outage on GitHub Actions!)
-  # Builds Exact-UI IPA FIRST (uploads immediately), then Native Flutter Option A IPA.
-  ios_unsigned_ipas:
-    name: Unsigned iOS IPAs (Exact AirBluem UI + Native .cs3/libVLC)
+  # 100% OUR AirBluem App for iPhone & iPad (unsigned IPA with native Capacitor 7 plugins — NO third-party SkyStream!)
+  airbluem_ios_unsigned:
+    name: AirBluem iOS Unsigned IPA (100% Our App)
     needs: [meta, create_release]
     runs-on: macos-15-intel
-    timeout-minutes: 45
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-        with:
-          path: airbluem-meta
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
       - uses: actions/setup-node@v4
-        if: ${{ github.event_name == 'push' || github.event.inputs.build_capacitor_exact_ui == 'true' }}
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: airbluem-meta/package-lock.json
-
-      - name: Build Exact-UI Unsigned IPA (iPhone & iPad)
-        if: ${{ github.event_name == 'push' || github.event.inputs.build_capacitor_exact_ui == 'true' }}
+      - name: Build AirBluem Web Bundle
+        run: |
+          npm ci
+          npm run build
+      - name: Scaffold Capacitor iOS + Native Plugins + AirBluem Branding & Streaming Info.plist
         env:
           AIRBLUEM_SERVER_URL: ${{ env.AIRBLUEM_SERVER_URL }}
           VER: ${{ needs.meta.outputs.version }}
         run: |
-          cd airbluem-meta
-          npm ci
-          npm run build
-          npm install --no-save @capacitor/core@${{ env.CAPACITOR_VERSION }} @capacitor/cli@${{ env.CAPACITOR_VERSION }} @capacitor/ios@${{ env.CAPACITOR_VERSION }} @capacitor/status-bar@7.0.6 @capacitor/splash-screen@7.0.5 @capacitor/haptics@7.0.5 @capacitor/screen-orientation@7.0.4 @capacitor-community/keep-awake@7.1.0
+          npm install --no-save \
+            @capacitor/core@${{ env.CAPACITOR_VERSION }} \
+            @capacitor/cli@${{ env.CAPACITOR_VERSION }} \
+            @capacitor/ios@${{ env.CAPACITOR_VERSION }} \
+            @capacitor/status-bar@7.0.6 \
+            @capacitor/splash-screen@7.0.5 \
+            @capacitor/haptics@7.0.5 \
+            @capacitor/screen-orientation@7.0.4 \
+            @capacitor-community/keep-awake@7.1.0
           npx cap add ios
           npx cap sync ios
 
@@ -218,137 +210,10 @@ jobs:
           fi
           rm -rf Payload && mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/App.app Payload/App.app
-          zip -r "../../../airbluem-exact-ui-ios-unsigned-${VER}.ipa" Payload
-          test -s "../../../airbluem-exact-ui-ios-unsigned-${VER}.ipa"
-          ls -lh "../../../airbluem-exact-ui-ios-unsigned-${VER}.ipa"
+          zip -r "../../airbluem-ios-unsigned-${VER}.ipa" Payload
+          test -s "../../airbluem-ios-unsigned-${VER}.ipa"
+          ls -lh "../../airbluem-ios-unsigned-${VER}.ipa"
 
-      - name: Upload Exact-UI Unsigned IPA Immediately
-        if: ${{ github.event_name == 'push' || github.event.inputs.build_capacitor_exact_ui == 'true' }}
-        uses: ncipollo/release-action@v1
-        with:
-          tag: ${{ needs.meta.outputs.version }}
-          allowUpdates: true
-          replacesArtifacts: true
-          omitBodyDuringUpdate: true
-          omitNameDuringUpdate: true
-          artifacts: "airbluem-exact-ui-ios-unsigned-${{ needs.meta.outputs.version }}.ipa"
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: subosito/flutter-action@v2
-        if: ${{ github.event_name == 'push' || github.event.inputs.build_flutter_native == 'true' }}
-        with:
-          channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-
-      - name: Build Native Flutter Option A Unsigned IPA (.cs3 + libVLC)
-        if: ${{ github.event_name == 'push' || github.event.inputs.build_flutter_native == 'true' }}
-        env:
-          VER: ${{ needs.meta.outputs.version }}
-        run: |
-          REPO="${{ github.event.inputs.flutter_upstream_repo || 'https://github.com/akashdh11/skystream.git' }}"
-          git clone --depth 1 "$REPO" flutter-app
-          cd flutter-app
-          mkdir -p assets assets/plugins
-          cp ../airbluem-meta/native/airbluem_repos.json assets/airbluem_repos.json || true
-          cp ../airbluem-meta/public/favicon.svg assets/airbluem_logo.svg || true
-          cp ../airbluem-meta/public/crest.svg assets/airbluem_crest.svg || true
-          cp ../airbluem-meta/public/wordmark.svg assets/airbluem_wordmark.svg || true
-          cp ../airbluem-meta/public/logo.png assets/airbluem_icon.png || true
-          if [ -f ios/Runner/Info.plist ]; then
-            PLIST="ios/Runner/Info.plist"
-            /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName AirBluem" "$PLIST" || true
-            /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST" || true
-            /usr/libexec/PlistBuddy -c "Set :NSAppTransportSecurity:NSAllowsArbitraryLoads true" "$PLIST" || /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$PLIST"
-            /usr/libexec/PlistBuddy -c "Delete :UIBackgroundModes" "$PLIST" || true
-            /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array" "$PLIST"
-            /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes:0 string audio" "$PLIST"
-          fi
-          flutter pub get
-          flutter gen-l10n || true
-          dart run build_runner build --delete-conflicting-outputs || true
-          rm -f packages/flutter_torrent_server/assets/torrserver/TorrServer-*
-          flutter build ios --release --no-codesign
-          rm -rf Payload && mkdir -p Payload
-          mv build/ios/iphoneos/Runner.app Payload/
-          zip -r "../airbluem-ios-unsigned-${VER}.ipa" Payload
-          test -s "../airbluem-ios-unsigned-${VER}.ipa"
-          ls -lh "../airbluem-ios-unsigned-${VER}.ipa"
-
-      - name: Upload Native Flutter Unsigned IPA
-        if: ${{ github.event_name == 'push' || github.event.inputs.build_flutter_native == 'true' }}
-        uses: ncipollo/release-action@v1
-        with:
-          tag: ${{ needs.meta.outputs.version }}
-          allowUpdates: true
-          replacesArtifacts: true
-          omitBodyDuringUpdate: true
-          omitNameDuringUpdate: true
-          artifacts: "airbluem-ios-unsigned-${{ needs.meta.outputs.version }}.ipa"
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-  flutter_android:
-    name: Native Flutter Option A APKs (.cs3 + libVLC 4K TV)
-    needs: [meta, create_release]
-    if: ${{ github.event_name == 'push' || github.event.inputs.build_flutter_native == 'true' }}
-    runs-on: ubuntu-latest
-    env:
-      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-      ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          path: airbluem-meta
-      - name: Clone Flutter Native Source
-        run: |
-          REPO="${{ github.event.inputs.flutter_upstream_repo || 'https://github.com/akashdh11/skystream.git' }}"
-          git clone --depth 1 "$REPO" flutter-app
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '25'
-          cache: gradle
-      - name: Apply AirBluem Branding & Repo Manifest
-        run: |
-          cd flutter-app
-          mkdir -p assets assets/plugins
-          cp ../airbluem-meta/native/airbluem_repos.json assets/airbluem_repos.json || true
-          cp ../airbluem-meta/public/favicon.svg assets/airbluem_logo.svg || true
-          cp ../airbluem-meta/public/crest.svg assets/airbluem_crest.svg || true
-          cp ../airbluem-meta/public/wordmark.svg assets/airbluem_wordmark.svg || true
-          cp ../airbluem-meta/public/logo.png assets/airbluem_icon.png || true
-          if [ -f android/app/src/main/AndroidManifest.xml ]; then
-            sed -i 's/android:label="[^"]*"/android:label="AirBluem"/g' android/app/src/main/AndroidManifest.xml
-          fi
-          flutter pub get
-          flutter gen-l10n || true
-          dart run build_runner build --delete-conflicting-outputs || true
-          rm -f packages/flutter_torrent_server/assets/torrserver/TorrServer-*
-      - name: Decode Release Keystore (Optional)
-        if: env.ANDROID_KEYSTORE_BASE64 != ''
-        run: |
-          cd flutter-app
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/release.jks
-          echo "storePassword=$ANDROID_STORE_PASSWORD" > android/key.properties
-          echo "keyPassword=$ANDROID_KEY_PASSWORD" >> android/key.properties
-          echo "keyAlias=$ANDROID_KEY_ALIAS" >> android/key.properties
-          echo "storeFile=release.jks" >> android/key.properties
-      - name: Build Split ABIs (Low-End armeabi-v7a · 4K arm64-v8a · x86_64) & Universal APK
-        run: |
-          cd flutter-app
-          VER="${{ needs.meta.outputs.version }}"
-          flutter build apk --release --split-per-abi
-          flutter build apk --release
-          OUT="build/app/outputs/flutter-apk"
-          [ -f "$OUT/app-armeabi-v7a-release.apk" ] && cp "$OUT/app-armeabi-v7a-release.apk" "../airbluem-tv-lowend-armeabi-v7a-${VER}.apk"
-          [ -f "$OUT/app-arm64-v8a-release.apk" ] && cp "$OUT/app-arm64-v8a-release.apk" "../airbluem-tv-4k-arm64-v8a-${VER}.apk"
-          [ -f "$OUT/app-x86_64-release.apk" ] && cp "$OUT/app-x86_64-release.apk" "../airbluem-android-x86_64-${VER}.apk"
-          [ -f "$OUT/app-release.apk" ] && cp "$OUT/app-release.apk" "../airbluem-android-universal-${VER}.apk"
       - uses: ncipollo/release-action@v1
         with:
           tag: ${{ needs.meta.outputs.version }}
@@ -356,5 +221,5 @@ jobs:
           replacesArtifacts: true
           omitBodyDuringUpdate: true
           omitNameDuringUpdate: true
-          artifacts: "airbluem-*.apk"
+          artifacts: "airbluem-ios-unsigned-${{ needs.meta.outputs.version }}.ipa"
           token: ${{ secrets.GITHUB_TOKEN }}
