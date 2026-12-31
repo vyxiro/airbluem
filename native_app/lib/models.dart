@@ -48,6 +48,8 @@ class EpisodeItem {
   final int episode;
   final String? description;
   final String? posterUrl;
+  final String? released;
+  final String? runtime;
 
   const EpisodeItem({
     required this.id,
@@ -56,7 +58,15 @@ class EpisodeItem {
     required this.episode,
     this.description,
     this.posterUrl,
+    this.released,
+    this.runtime,
   });
+
+  bool get isUpcoming {
+    if (released == null || released!.isEmpty) return false;
+    final dt = DateTime.tryParse(released!);
+    return dt != null && dt.isAfter(DateTime.now());
+  }
 }
 
 class StreamSource {
@@ -389,6 +399,8 @@ class MediaItem {
           episode: e,
           description: v['overview']?.toString(),
           posterUrl: v['thumbnail']?.toString(),
+          released: v['released']?.toString(),
+          runtime: v['runtime']?.toString(),
         ));
       }
     }

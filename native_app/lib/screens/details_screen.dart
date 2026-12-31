@@ -527,8 +527,11 @@ class _DetailsScreenState extends State<DetailsScreen> {
                             : 0.0;
                         final thumbUrl = (ep.posterUrl != null && ep.posterUrl!.isNotEmpty)
                             ? ep.posterUrl!
-                            : (_item.bannerUrl.isNotEmpty ? _item.bannerUrl : _item.posterUrl);
+                            : (_item.imdbId.startsWith('tt')
+                                ? 'https://images.metahub.space/background/medium/${_item.imdbId}/img'
+                                : (_item.bannerUrl.isNotEmpty ? _item.bannerUrl : _item.posterUrl));
                         final isLoadingThis = _loadingEpisodeId == ep.id;
+                        final isUpcoming = ep.isUpcoming;
 
                         return GestureDetector(
                           onTap: () {
@@ -572,20 +575,22 @@ class _DetailsScreenState extends State<DetailsScreen> {
                                         else
                                           Container(color: const Color(0xFF181A22)),
                                         Container(color: Colors.black.withValues(alpha: 0.28)),
-                                        if (isLastWatched)
+                                        if (isLastWatched || isUpcoming)
                                           Positioned(
                                             top: 6,
                                             left: 6,
                                             child: Container(
                                               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                               decoration: BoxDecoration(
-                                                color: Colors.black.withValues(alpha: 0.72),
+                                                color: isUpcoming
+                                                    ? AirBluemTheme.secondary.withValues(alpha: 0.88)
+                                                    : Colors.black.withValues(alpha: 0.72),
                                                 borderRadius: BorderRadius.circular(5),
                                                 border: Border.all(color: Colors.white24),
                                               ),
-                                              child: const Text(
-                                                'LAST WATCHED',
-                                                style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: 0.4),
+                                              child: Text(
+                                                isUpcoming ? 'UPCOMING' : 'LAST WATCHED',
+                                                style: const TextStyle(fontSize: 8.5, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: 0.4),
                                               ),
                                             ),
                                           ),
@@ -649,6 +654,9 @@ class _DetailsScreenState extends State<DetailsScreen> {
                                           '${((epHist.durationSec - epHist.positionSec) / 60).ceil()}m left',
                                           style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AirBluemTheme.primary),
                                         ),
+                                      ] else if (ep.runtime != null && ep.runtime!.isNotEmpty) ...[
+                                        const SizedBox(height: 4),
+                                        Text(ep.runtime!, style: const TextStyle(fontSize: 10.5, color: AirBluemTheme.textSubtle)),
                                       ],
                                     ],
                                   ),

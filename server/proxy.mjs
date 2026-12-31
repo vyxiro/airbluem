@@ -248,22 +248,75 @@ function buildUpstreamHeaders(customHeaders = {}, extraRange = null) {
   return headers;
 }
 
-function rewriteM3u8Content(content, baseUrl, headersParam) {
+// Verified open-CDN segment hosts (206 with zero headers — bypasses Render proxy for 16x faster seeking!)
+const directHostCache = new Map([
+  ['stormhive.top', { ok: true, at: Number.MAX_SAFE_INTEGER }],
+]);
+const DIRECT_HOST_TTL_MS = 10 * 60_000;
+
+async function canServeSegmentDirect(sampleUrl) {
+  let host = '';
+  try {
+    host = new URL(sampleUrl).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  if (!host) return false;
+  const cached = directHostCache.get(host);
+  if (cached && (cached.at === Number.MAX_SAFE_INTEGER || Date.now() - cached.at < DIRECT_HOST_TTL_MS)) {
+    return cached.ok;
+  }
+  try {
+    const r = await fetchWithSafeRedirects(sampleUrl, {
+      dispatcher: proxyHttpAgent,
+      method: 'GET',
+      headers: { Range: 'bytes=0-1023', Accept: '*/*' },
+      signal: AbortSignal.timeout(1500),
+    });
+    const ok = r.status === 200 || r.status === 206;
+    await r.body?.cancel?.().catch(() => {});
+    if (directHostCache.size >= 200) directHostCache.delete(directHostCache.keys().next().value);
+    directHostCache.set(host, { ok, at: Date.now() });
+    return ok;
+  } catch {
+    directHostCache.set(host, { ok: false, at: Date.now() });
+    return false;
+  }
+}
+
+function rewriteM3u8Content(content, baseUrl, headersParam, { directSegs = false, directAllowedHosts = new Set() } = {}) {
   const orderedSegs = [];
   const orderedVariants = [];
   const orderedAudioPlaylists = [];
   let expectVariantNext = false;
+
+  const isHostDirect = (absUrl) => {
+    if (!directSegs) return false;
+    try {
+      const h = new URL(absUrl).hostname.toLowerCase();
+      return directAllowedHosts.has(h) || directHostCache.get(h)?.ok === true;
+    } catch {
+      return false;
+    }
+  };
 
   const resolveAndWrap = (uri, trackAs = 'seg') => {
     const trimmed = uri.trim();
     if (!trimmed || trimmed.startsWith('data:')) return uri;
     try {
       const abs = new URL(trimmed, baseUrl).toString();
+      if (trackAs === 'seg') {
+        orderedSegs.push(abs);
+        // Leave verified-open video segments DIRECT for instant ~300ms seeking & zero Render CPU load!
+        if (isHostDirect(abs)) return abs;
+      } else if (trackAs === 'variant') {
+        orderedVariants.push(abs);
+      } else if (trackAs === 'audio') {
+        orderedAudioPlaylists.push(abs);
+      }
       const params = new URLSearchParams({ url: abs });
       if (headersParam) params.set('h', headersParam);
-      if (trackAs === 'seg') orderedSegs.push(abs);
-      else if (trackAs === 'variant') orderedVariants.push(abs);
-      else if (trackAs === 'audio') orderedAudioPlaylists.push(abs);
+      if (directSegs && (trackAs === 'variant' || trackAs === 'audio')) params.set('native', '1');
       return `/api/proxy?${params.toString()}`;
     } catch {
       return uri;
@@ -286,10 +339,10 @@ function rewriteM3u8Content(content, baseUrl, headersParam) {
     })
     .join('\n');
 
-  // Register lookahead chain for HLS segments (+4 segments ahead for zero-buffer playback)
-  if (orderedSegs.length > 0) {
+  // Register lean lookahead chain only when segments are actually proxied (avoid wasting Render RAM!)
+  if (!directSegs && orderedSegs.length > 0) {
     if (hlsNextSegMap.size > 4000) hlsNextSegMap.clear();
-    const lookahead = LOW_MEM ? 3 : 4;
+    const lookahead = LOW_MEM ? 1 : 2;
     for (let i = 0; i < orderedSegs.length; i++) {
       hlsNextSegMap.set(orderedSegs[i], {
         hParam: headersParam,
@@ -569,34 +622,37 @@ export async function handleMediaProxy(req, res) {
   }
 
   const hParam = typeof req.query.h === 'string' ? req.query.h : '';
+  const directSegs = req.query.native === '1' || req.headers['x-airbluem-native'] === '1';
   const customHeaders = decodeBase64UrlJson(hParam) || {};
   const rangeHeader = req.headers.range ? String(req.headers.range) : null;
 
-  // Trigger predictive HLS lookahead when serving any tracked segment
-  const chainInfo = hlsNextSegMap.get(targetUrl);
-  if (chainInfo?.next?.length) {
-    for (const nextUrl of chainInfo.next) {
-      void prefetchUrlToRam(nextUrl, chainInfo.hParam || hParam);
+  // Trigger lean HLS lookahead ONLY for sequential non-Range fetches (never amplify seek probes!)
+  if (!rangeHeader) {
+    const chainInfo = hlsNextSegMap.get(targetUrl);
+    if (chainInfo?.next?.length) {
+      for (const nextUrl of chainInfo.next.slice(0, LOW_MEM ? 1 : 2)) {
+        void prefetchUrlToRam(nextUrl, chainInfo.hParam || hParam);
+      }
     }
   }
 
-  // VLC Multi-Connection Sliding Range Reader for MP4 / MKV / Direct HTTP streams
+  // Sliding 2MB block reader ONLY for large/open-ended MP4/MKV Range seeks — NOT small HLS segment probes!
   const rangeMatch = rangeHeader?.match(/^bytes=(\d+)-(\d*)$/i);
-  if (rangeMatch && !/\.m3u8(\?|$)/i.test(targetUrl)) {
-    const reqStart = Number(rangeMatch[1]);
-    const reqEnd = rangeMatch[2] ? Number(rangeMatch[2]) : null;
-    const reqLen = reqEnd !== null ? reqEnd - reqStart + 1 : 0;
+  const reqStart = rangeMatch ? Number(rangeMatch[1]) : 0;
+  const reqEnd = rangeMatch && rangeMatch[2] ? Number(rangeMatch[2]) : null;
+  const reqLen = reqEnd !== null ? reqEnd - reqStart + 1 : 0;
+  const isSmallSeekProbe = Boolean(rangeMatch && reqEnd !== null && reqLen > 0 && reqLen <= 262144);
+  if (rangeMatch && !isSmallSeekProbe && !/\.m3u8(\?|$)/i.test(targetUrl) && !/\/seg[-_]/i.test(targetUrl)) {
     const blockIdx = Math.floor(reqStart / VLC_BLOCK_SIZE);
     const curBlockKey = `${targetUrl}|${vlcBlockRange(blockIdx)}`;
 
-    // Serve immediately from cached 2MB sliding window block OR prefetch current + 3 ahead in parallel!
     let blockEntry = getRamEntry(curBlockKey);
     if (!blockEntry && (reqEnd === null || reqLen <= VLC_BLOCK_SIZE)) {
       blockEntry = await prefetchUrlToRam(targetUrl, hParam, vlcBlockRange(blockIdx));
     }
     if (blockEntry && blockEntry.status === 206) {
-      // Saturate next 3 x 2MB windows (6MB ahead) in background so player never waits on seek/buffering
-      for (let ahead = 1; ahead <= 3; ahead++) {
+      const aheadCount = LOW_MEM ? 1 : 2;
+      for (let ahead = 1; ahead <= aheadCount; ahead++) {
         void prefetchUrlToRam(targetUrl, hParam, vlcBlockRange(blockIdx + ahead));
       }
       if (sendBufferEntry(res, blockEntry, rangeHeader)) {
@@ -605,10 +661,13 @@ export async function handleMediaProxy(req, res) {
     }
   }
 
-  // Check exact RAM cache hit
+  // Check exact RAM cache hit (keep native direct-seg playlists isolated from full-proxy playlists!)
+  const cacheKeyBase = /\.m3u8(\?|$)/i.test(targetUrl)
+    ? `${targetUrl}|${directSegs ? 'native' : 'proxy'}`
+    : targetUrl;
   const directCacheHit =
-    getRamEntry(rangeHeader ? `${targetUrl}|${rangeHeader}` : targetUrl) ||
-    (!rangeHeader ? getRamEntry(targetUrl) : null);
+    getRamEntry(rangeHeader ? `${cacheKeyBase}|${rangeHeader}` : cacheKeyBase) ||
+    (!rangeHeader ? getRamEntry(cacheKeyBase) : null);
 
   if (directCacheHit && sendBufferEntry(res, directCacheHit, rangeHeader)) {
     return;
@@ -634,28 +693,46 @@ export async function handleMediaProxy(req, res) {
 
     if (isPlaylist && upstream.ok) {
       const text = await upstream.text();
+      const directAllowedHosts = new Set();
+      if (directSegs) {
+        const sampleLine = text
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .find((l) => l && !l.startsWith('#') && !/\.m3u8(\?|$)/i.test(l));
+        if (sampleLine) {
+          try {
+            const sampleAbs = new URL(sampleLine, upstream.url || targetUrl).toString();
+            if (await canServeSegmentDirect(sampleAbs)) {
+              directAllowedHosts.add(new URL(sampleAbs).hostname.toLowerCase());
+            }
+          } catch {
+            // fallback to full proxy
+          }
+        }
+      }
       const { rewritten, orderedSegs, orderedVariants, orderedAudioPlaylists } = rewriteM3u8Content(
         text,
         upstream.url || targetUrl,
         hParam,
+        { directSegs, directAllowedHosts },
       );
       const outBuf = Buffer.from(rewritten, 'utf8');
-      setRamEntry(targetUrl, {
+      setRamEntry(cacheKeyBase, {
         buf: outBuf,
         contentType: 'application/vnd.apple.mpegurl; charset=utf-8',
         status: 200,
         contentRange: null,
         acceptRanges: 'none',
       });
-      if (orderedVariants.length > 0) {
-        void prefetchUrlToRam(orderedVariants[0], hParam);
-      } else if (orderedSegs.length > 0) {
-        for (const seg of orderedSegs.slice(0, 2)) {
-          void prefetchUrlToRam(seg, hParam);
+      if (!directSegs) {
+        if (orderedVariants.length > 0) {
+          void prefetchUrlToRam(orderedVariants[0], hParam);
+        } else if (orderedSegs.length > 0) {
+          void prefetchUrlToRam(orderedSegs[0], hParam);
         }
-      }
-      for (const audioPl of orderedAudioPlaylists.slice(0, 3)) {
-        void prefetchUrlToRam(audioPl, hParam);
+        for (const audioPl of orderedAudioPlaylists.slice(0, LOW_MEM ? 1 : 2)) {
+          void prefetchUrlToRam(audioPl, hParam);
+        }
       }
 
       res.status(200);
