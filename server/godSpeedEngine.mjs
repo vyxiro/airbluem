@@ -1561,18 +1561,30 @@ export async function runFastSearchEngine(query, onEvent = () => {}, signal = nu
       .catch(() => {}),
   );
 
-  // Top SkyStream Extensions ordered by Historical Play Speed (Priority Queue Top 14!)
+  // Top SkyStream Extensions ordered by Historical Play Speed — ALWAYS keep Castle TV & NetMirror eligible!
+  const MUST_SEARCH_SKY = new Set([
+    'com.kaleo.castletv',
+    'com.igris.repo.castletv',
+    'com.netmirror.skystream',
+    'dev.akash.stars.hdhub4u',
+    'dev.akash.stars.moviesdrive',
+  ]);
   const skySearchList = (state.extensions || [])
-    .filter((e) => e.enabled !== false && isAllowedExtension(e) && !isCoolingDown(`sky:${e.packageName}`))
+    .filter((e) => {
+      if (e.enabled === false || !isAllowedExtension(e)) return false;
+      if (MUST_SEARCH_SKY.has(e.packageName)) return true;
+      return !isCoolingDown(`sky:${e.packageName}`);
+    })
     .map((e) => {
       const idx = PRIORITY_SKY_PACKAGES.indexOf(e.packageName);
-      return {
-        ext: e,
-        score: getProviderPriorityScore(`sky:${e.packageName}`, idx === -1 ? 999 : idx),
-      };
+      const isTurkishOnly = /turkish/i.test(`${e.name || ''} ${e.packageName || ''} ${e.repositoryId || ''}`);
+      let sc = getProviderPriorityScore(`sky:${e.packageName}`, idx === -1 ? 999 : idx);
+      if (MUST_SEARCH_SKY.has(e.packageName)) sc += 600;
+      if (isTurkishOnly && langFilter !== 'tr') sc -= 700;
+      return { ext: e, score: sc };
     })
     .sort((a, b) => b.score - a.score)
-    .slice(0, 14);
+    .slice(0, 16);
 
   for (const { ext, score } of skySearchList) {
     tasks.push(

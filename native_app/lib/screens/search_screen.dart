@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../models.dart';
@@ -18,10 +19,18 @@ class SearchScreen extends StatefulWidget {
 
 class _SearchScreenState extends State<SearchScreen> {
   final _ctrl = TextEditingController();
+  StreamSubscription<List<FeedSection>>? _searchSub;
   bool _loading = false;
   int? _year;
   String _lang = '';
-  List<MediaItem> _results = [];
+  List<FeedSection> _sections = [];
+
+  @override
+  void dispose() {
+    _searchSub?.cancel();
+    _ctrl.dispose();
+    super.dispose();
+  }
 
   Future<void> _runSearch() async {
     final q = _ctrl.text.trim();
@@ -38,13 +47,30 @@ class _SearchScreenState extends State<SearchScreen> {
       );
       return;
     }
-    setState(() => _loading = true);
-    final res = await AirBluemApi.search(q, year: _year);
+    await _searchSub?.cancel();
     if (!mounted) return;
     setState(() {
-      _results = _lang.isEmpty ? res : [...res.where((x) => x.languageCode == _lang), ...res.where((x) => x.languageCode != _lang)];
-      _loading = false;
+      _loading = true;
+      _sections = [];
     });
+
+    _searchSub = AirBluemApi.streamLiveSearch(
+      query: q,
+      serverUrl: widget.store.settings.serverUrl,
+      year: _year,
+      lang: _lang,
+    ).listen(
+      (secs) {
+        if (!mounted) return;
+        setState(() => _sections = secs);
+      },
+      onDone: () {
+        if (mounted) setState(() => _loading = false);
+      },
+      onError: (_) {
+        if (mounted) setState(() => _loading = false);
+      },
+    );
   }
 
   void _openDetails(MediaItem m) {
@@ -55,7 +81,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final topMatch = _results.isNotEmpty ? _results.first : null;
+    final topMatch = _sections.isNotEmpty && _sections.first.items.isNotEmpty ? _sections.first.items.first : null;
 
     return Scaffold(
       backgroundColor: AirBluemTheme.bg,
@@ -73,7 +99,7 @@ class _SearchScreenState extends State<SearchScreen> {
                 textInputAction: TextInputAction.search,
                 onSubmitted: (_) => _runSearch(),
                 decoration: InputDecoration(
-                  hintText: 'Search movies, series, anime or paste .m3u8/.mkv URL…',
+                  hintText: 'Search all providers (Castle TV, NetMirror, IMDb, Anime)…',
                   hintStyle: const TextStyle(color: AirBluemTheme.textSubtle, fontSize: 13),
                   prefixIcon: const Icon(Icons.search_rounded, color: AirBluemTheme.primary),
                   suffixIcon: IconButton(
@@ -108,7 +134,7 @@ class _SearchScreenState extends State<SearchScreen> {
                           },
                         ),
                       ),
-                    for (final l in [('ml', 'Malayalam'), ('ta', 'Tamil'), ('hi', 'Hindi'), ('en', 'English')])
+                    for (final l in [('ml', 'Malayalam'), ('ta', 'Tamil'), ('te', 'Telugu'), ('hi', 'Hindi'), ('en', 'English')])
                       Padding(
                         padding: const EdgeInsets.only(right: 6),
                         child: ChoiceChip(
@@ -125,105 +151,135 @@ class _SearchScreenState extends State<SearchScreen> {
                   ],
                 ),
               ),
-              const SizedBox(height: 12),
-              Expanded(
-                child: _loading
-                    ? const Center(child: CircularProgressIndicator(color: AirBluemTheme.primary))
-                    : _results.isEmpty
-                        ? const Center(
-                            child: Text(
-                              'Find any movie/show or paste a direct .mkv/.m3u8/.mp4 URL to play in 4K HDR libmpv.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: AirBluemTheme.textMuted),
-                            ),
-                          )
-                        : ListView(
-                            physics: const BouncingScrollPhysics(),
-                            padding: const EdgeInsets.only(bottom: 100),
-                            children: [
-                              if (topMatch != null)
-                                Container(
-                                  margin: const EdgeInsets.only(bottom: 18),
-                                  decoration: AirBluemTheme.glassCard(radius: 18, borderColor: AirBluemTheme.primary.withValues(alpha: 0.4)),
-                                  clipBehavior: Clip.antiAlias,
-                                  child: Stack(
+              if (_loading && _sections.isEmpty)
+                const Expanded(
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CircularProgressIndicator(color: AirBluemTheme.primary),
+                        SizedBox(height: 10),
+                        Text('Searching IMDb, Castle TV, NetMirror & SkyStream…', style: TextStyle(color: AirBluemTheme.textMuted, fontSize: 12.5)),
+                      ],
+                    ),
+                  ),
+                )
+              else if (_sections.isEmpty)
+                const Expanded(
+                  child: Center(
+                    child: Text(
+                      'Search across IMDb, Castle TV, NetMirror, HDHub4u, MoviesDrive & AniList',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: AirBluemTheme.textMuted),
+                    ),
+                  ),
+                )
+              else
+                Expanded(
+                  child: ListView(
+                    physics: const BouncingScrollPhysics(),
+                    padding: const EdgeInsets.only(top: 12, bottom: 110),
+                    children: [
+                      if (_loading)
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 10),
+                          child: LinearProgressIndicator(minHeight: 2, color: AirBluemTheme.primary, backgroundColor: AirBluemTheme.surface2),
+                        ),
+                      if (topMatch != null) ...[
+                        GestureDetector(
+                          onTap: () => _openDetails(topMatch),
+                          child: Container(
+                            margin: const EdgeInsets.only(bottom: 14),
+                            decoration: AirBluemTheme.glassCard(radius: 16, borderColor: AirBluemTheme.primary.withValues(alpha: 0.45)),
+                            padding: const EdgeInsets.all(12),
+                            child: Row(
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: SizedBox(
+                                    width: 68,
+                                    height: 98,
+                                    child: topMatch.posterUrl.isNotEmpty
+                                        ? CachedNetworkImage(imageUrl: topMatch.posterUrl, fit: BoxFit.cover, memCacheWidth: 200, errorWidget: (_, __, ___) => ResilientPoster(item: topMatch))
+                                        : ResilientPoster(item: topMatch),
+                                  ),
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      if (topMatch.bannerUrl.isNotEmpty)
-                                        Positioned.fill(
-                                          child: Opacity(
-                                            opacity: 0.28,
-                                            child: CachedNetworkImage(imageUrl: topMatch.bannerUrl, fit: BoxFit.cover, errorWidget: (_, __, ___) => const SizedBox.shrink()),
-                                          ),
-                                        ),
-                                      Padding(
-                                        padding: const EdgeInsets.all(14),
-                                        child: Row(
-                                          children: [
-                                            SizedBox(width: 78, height: 116, child: ClipRRect(borderRadius: BorderRadius.circular(10), child: ResilientPoster(item: topMatch))),
-                                            const SizedBox(width: 14),
-                                            Expanded(
-                                              child: Column(
-                                                crossAxisAlignment: CrossAxisAlignment.start,
-                                                children: [
-                                                  Container(
-                                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                                    decoration: BoxDecoration(
-                                                      color: AirBluemTheme.primary.withValues(alpha: 0.2),
-                                                      borderRadius: BorderRadius.circular(99),
-                                                      border: Border.all(color: AirBluemTheme.primary.withValues(alpha: 0.5)),
-                                                    ),
-                                                    child: const Text('TOP MATCH · FAST PLAY', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFFFFB3CD))),
-                                                  ),
-                                                  const SizedBox(height: 6),
-                                                  Text(topMatch.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Colors.white)),
-                                                  if (topMatch.year != null || topMatch.score != null)
-                                                    Padding(
-                                                      padding: const EdgeInsets.only(top: 4),
-                                                      child: Text(
-                                                        [if (topMatch.year != null) '${topMatch.year}', if (topMatch.score != null) '★ ${topMatch.score!.toStringAsFixed(1)}'].join(' · '),
-                                                        style: const TextStyle(fontSize: 12, color: AirBluemTheme.textMuted),
-                                                      ),
-                                                    ),
-                                                  const SizedBox(height: 10),
-                                                  ElevatedButton.icon(
-                                                    style: ElevatedButton.styleFrom(
-                                                      backgroundColor: AirBluemTheme.primary,
-                                                      foregroundColor: Colors.white,
-                                                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                                                      shape: const StadiumBorder(),
-                                                    ),
-                                                    onPressed: () => _openDetails(topMatch),
-                                                    icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                                                    label: const Text('Open & Play', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ],
-                                        ),
+                                      const Text('TOP MATCH · FAST PLAY', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AirBluemTheme.primary, letterSpacing: 0.6)),
+                                      const SizedBox(height: 4),
+                                      Text(topMatch.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: Colors.white)),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        [
+                                          topMatch.type.toUpperCase(),
+                                          if (topMatch.year != null) '${topMatch.year}',
+                                          if (topMatch.score != null) '★ ${topMatch.score!.toStringAsFixed(1)}',
+                                        ].join(' · '),
+                                        style: const TextStyle(fontSize: 12, color: AirBluemTheme.textMuted),
                                       ),
                                     ],
                                   ),
                                 ),
-                              GridView.builder(
-                                shrinkWrap: true,
-                                physics: const NeverScrollableScrollPhysics(),
-                                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                                  maxCrossAxisExtent: 150,
-                                  childAspectRatio: 0.56,
-                                  crossAxisSpacing: 12,
-                                  mainAxisSpacing: 14,
-                                ),
-                                itemCount: _results.length,
-                                itemBuilder: (_, i) => PosterCard(
-                                  item: _results[i],
-                                  onTap: () => _openDetails(_results[i]),
-                                  onQuickPlay: () => _openDetails(_results[i]),
+                                const Icon(Icons.play_circle_fill_rounded, color: AirBluemTheme.primary, size: 36),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                      // Live Multi-Provider Shelves (IMDb, Castle TV, NetMirror, HDHub4u, MoviesDrive, AniList, etc.)
+                      for (final sec in _sections)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 18),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      sec.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: Colors.white),
+                                    ),
+                                  ),
+                                  if (sec.badge != null && sec.badge!.isNotEmpty)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: AirBluemTheme.primary.withValues(alpha: 0.16),
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(color: AirBluemTheme.primary.withValues(alpha: 0.4)),
+                                      ),
+                                      child: Text(sec.badge!, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AirBluemTheme.primary)),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              SizedBox(
+                                height: 215,
+                                child: ListView.separated(
+                                  scrollDirection: Axis.horizontal,
+                                  physics: const BouncingScrollPhysics(),
+                                  itemCount: sec.items.length,
+                                  separatorBuilder: (_, __) => const SizedBox(width: 10),
+                                  itemBuilder: (_, i) => PosterCard(
+                                    item: sec.items[i],
+                                    width: 118,
+                                    onTap: () => _openDetails(sec.items[i]),
+                                  ),
                                 ),
                               ),
                             ],
                           ),
-              ),
+                        ),
+                    ],
+                  ),
+                ),
             ],
           ),
         ),

@@ -22,6 +22,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _dohStatus = '';
   bool _testingDoh = false;
   bool _detectingRegion = false;
+  String _repoTab = 'sky'; // sky | cs3 | nuvio
+  ({int skyCount, int nuvioCount, int csCount, int addonCount, List<String> skyNames})? _liveRepoStats;
 
   @override
   void initState() {
@@ -29,6 +31,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _debridCtrl.text = widget.store.settings.debridApiKey;
     _dohUrlCtrl.text = widget.store.settings.dohCustomUrl;
     _serverUrlCtrl.text = widget.store.settings.serverUrl;
+    _loadLiveRepoStats();
+  }
+
+  Future<void> _loadLiveRepoStats() async {
+    final stats = await AirBluemApi.fetchInstalledRepos(widget.store.settings.serverUrl);
+    if (mounted && stats != null) setState(() => _liveRepoStats = stats);
   }
 
   @override
@@ -420,8 +428,77 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ],
                   ),
                   const Divider(color: AirBluemTheme.border, height: 22),
-                  const Text('CloudStream (.cs3) Repositories', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white)),
-                  for (final r in AirBluemApi.cs3Repos)
+                  const Text('Extensions & Repositories Directory', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: Colors.white)),
+                  const SizedBox(height: 4),
+                  Text(
+                    _liveRepoStats != null
+                        ? 'Live: ${_liveRepoStats!.skyCount} SkyStream · ${_liveRepoStats!.nuvioCount} Nuvio · ${_liveRepoStats!.csCount} CloudStream · ${_liveRepoStats!.addonCount} Stremio'
+                        : 'All verified SkyStream, CloudStream & Nuvio JSON feeds (tap copy icon)',
+                    style: const TextStyle(fontSize: 11.5, color: AirBluemTheme.success),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      ChoiceChip(
+                        label: Text('SkyStream (${AirBluemApi.skyRepos.length})', style: const TextStyle(fontSize: 11.5)),
+                        selected: _repoTab == 'sky',
+                        selectedColor: AirBluemTheme.primary,
+                        backgroundColor: AirBluemTheme.surface2,
+                        onSelected: (_) => setState(() => _repoTab = 'sky'),
+                      ),
+                      ChoiceChip(
+                        label: Text('CloudStream (${AirBluemApi.cs3Repos.length})', style: const TextStyle(fontSize: 11.5)),
+                        selected: _repoTab == 'cs3',
+                        selectedColor: AirBluemTheme.primary,
+                        backgroundColor: AirBluemTheme.surface2,
+                        onSelected: (_) => setState(() => _repoTab = 'cs3'),
+                      ),
+                      ChoiceChip(
+                        label: Text('Nuvio (${AirBluemApi.nuvioRepos.length})', style: const TextStyle(fontSize: 11.5)),
+                        selected: _repoTab == 'nuvio',
+                        selectedColor: AirBluemTheme.primary,
+                        backgroundColor: AirBluemTheme.surface2,
+                        onSelected: (_) => setState(() => _repoTab = 'nuvio'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (_repoTab == 'sky' && _liveRepoStats != null && _liveRepoStats!.skyNames.isNotEmpty) ...[
+                    const Text('Active SkyStream Providers (Live)', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AirBluemTheme.secondary)),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 5,
+                      runSpacing: 5,
+                      children: [
+                        for (final name in _liveRepoStats!.skyNames.take(28))
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: AirBluemTheme.surface2,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: AirBluemTheme.border),
+                            ),
+                            child: Text(name, style: const TextStyle(fontSize: 10.5, color: Colors.white70)),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  if (_repoTab == 'cs3')
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 6),
+                      child: Text(
+                        'Note: .cs3 repos use CloudStream Android/Kotlin DEX bytecode — copy URLs below for CloudStream/Android DEX clients. SkyStream (.sky) & Nuvio (.js) run live across all platforms.',
+                        style: TextStyle(fontSize: 11, color: AirBluemTheme.textSubtle),
+                      ),
+                    ),
+                  for (final r in _repoTab == 'sky'
+                      ? AirBluemApi.skyRepos
+                      : _repoTab == 'nuvio'
+                          ? AirBluemApi.nuvioRepos
+                          : AirBluemApi.cs3Repos)
                     ListTile(
                       contentPadding: EdgeInsets.zero,
                       title: Text(r.name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
@@ -469,7 +546,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               )),
 
-              _section('About AirBluem Native v6.0'),
+              _section('About AirBluem Native v6.1'),
               _card(Column(
                 children: [
                   ListTile(

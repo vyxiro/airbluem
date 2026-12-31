@@ -319,6 +319,66 @@ export const CLOUDSTREAM_REPOS = [
     runtime: 'cs3-native',
     priority: 6,
   },
+  {
+    id: 'csx-megix',
+    name: 'CSX / Megix Repo',
+    shortcode: 'csx',
+    url: 'https://raw.githubusercontent.com/SaurabhKaperwan/CSX/builds/CS.json',
+    description: 'Hindi & English movies and series (CineStream, VegaMovies, MultiMovies & global mirrors).',
+    languages: ['Hindi', 'English', 'Malayalam', 'Tamil', 'Telugu'],
+    runtime: 'cs3-native',
+    priority: 7,
+  },
+  {
+    id: 'desi',
+    name: 'Desi Repo',
+    shortcode: 'desi',
+    url: 'https://raw.githubusercontent.com/Faisal0786/Desi/main/repo.json',
+    description: 'Hindi & Indian regional movie and series repository.',
+    languages: ['Hindi', 'Malayalam', 'Tamil', 'Telugu'],
+    runtime: 'cs3-native',
+    priority: 8,
+  },
+  {
+    id: 'allforu',
+    name: 'AllForU Repo',
+    shortcode: 'allforu',
+    url: 'https://raw.githubusercontent.com/RVRBEAST76/allforu-repo/builds/repo.json',
+    description: 'Indian & global multi-language CloudStream collection.',
+    languages: ['Multi', 'Hindi', 'English', 'Tamil'],
+    runtime: 'cs3-native',
+    priority: 9,
+  },
+  {
+    id: 'redowan-bdix',
+    name: 'Redowan BDIX',
+    shortcode: 'redowanbdix',
+    url: 'https://raw.githubusercontent.com/redowan99/Redowan-CloudStream/master/repo.json',
+    description: 'South Asian & BDIX peering CloudStream servers.',
+    languages: ['Bengali', 'Hindi', 'English'],
+    runtime: 'cs3-native',
+    priority: 10,
+  },
+  {
+    id: 'mamun015-bdix',
+    name: 'Mamun015 BDIX',
+    shortcode: 'mamunbdix',
+    url: 'https://raw.githubusercontent.com/Mamun015/mamun015-cloudstream-bdix/master/repo.json',
+    description: 'Additional BDIX regional high-speed servers.',
+    languages: ['Bengali', 'Hindi', 'English'],
+    runtime: 'cs3-native',
+    priority: 11,
+  },
+  {
+    id: 'cs-repos-db',
+    name: 'CloudStream Master DB (40+)',
+    shortcode: 'csreposdb',
+    url: 'https://raw.githubusercontent.com/recloudstream/cs-repos/master/repos-db.json',
+    description: 'Official community database JSON indexing 40 verified CloudStream repos.',
+    languages: ['Multi'],
+    runtime: 'cs3-index',
+    priority: 12,
+  },
 ];
 
 export const ARCHIVED_REPO_REDIRECTS = [
@@ -368,6 +428,7 @@ export const PREINSTALLED_SKY_REPOS = [
   'https://raw.githubusercontent.com/laichm1219-design/skystream-repo/main/repo.json',
   'https://raw.githubusercontent.com/ADMIN9526/skystream-dropdrive/main/repo.json',
   'https://raw.githubusercontent.com/Niloy-Sarker/skystream-bdix-plugins/main/repo.json',
+  'https://raw.githubusercontent.com/agnogad/Turkish-SkyStream/main/repo.json',
 ];
 
 export const PREINSTALLED_NUVIO_REPOS = [
@@ -394,6 +455,7 @@ export const PREINSTALLED_NUVIO_REPOS = [
   { name: 'PT Nuvio Turkiye', url: 'https://raw.githubusercontent.com/ptmy53/nuvio-plugins/main/manifest.json' },
   { name: "Ray's Nuvio Plugins", url: 'https://raw.githubusercontent.com/hihihihihiiray/nuvio-plugins/main/manifest.json' },
   { name: 'Hindi-Nuvio', url: 'https://raw.githubusercontent.com/D3adlyRocket/Hindi-Nuvio/refs/heads/main/manifest.json' },
+  { name: 'Mo7AmMeD64 Nuvio Plugins', url: 'https://raw.githubusercontent.com/mo7AmMeD64/nuvio-plugins/main/manifest.json' },
 ];
 
 export const EXCLUDED_ADDON_IDS = new Set([

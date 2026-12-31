@@ -74,6 +74,145 @@ class AirBluemApi {
       description: 'Malayalam & Tamil prioritized Hexated fork.',
       languages: ['Malayalam', 'Tamil', 'Telugu', 'Hindi'],
     ),
+    CloudStreamRepo(
+      name: 'CSX / Megix Repo',
+      shortcode: 'csx',
+      url: 'https://raw.githubusercontent.com/SaurabhKaperwan/CSX/builds/CS.json',
+      description: 'Hindi & English movies/series (CineStream, VegaMovies, MultiMovies).',
+      languages: ['Hindi', 'English', 'Malayalam', 'Tamil'],
+    ),
+    CloudStreamRepo(
+      name: 'Desi Repo',
+      shortcode: 'desi',
+      url: 'https://raw.githubusercontent.com/Faisal0786/Desi/main/repo.json',
+      description: 'Hindi & Indian regional movie and series repository.',
+      languages: ['Hindi', 'Malayalam', 'Tamil', 'Telugu'],
+    ),
+    CloudStreamRepo(
+      name: 'AllForU Repo',
+      shortcode: 'allforu',
+      url: 'https://raw.githubusercontent.com/RVRBEAST76/allforu-repo/builds/repo.json',
+      description: 'Indian & global multi-language collection.',
+      languages: ['Multi', 'Hindi', 'English', 'Tamil'],
+    ),
+    CloudStreamRepo(
+      name: 'Redowan BDIX',
+      shortcode: 'redowanbdix',
+      url: 'https://raw.githubusercontent.com/redowan99/Redowan-CloudStream/master/repo.json',
+      description: 'South Asian & BDIX peering servers.',
+      languages: ['Bengali', 'Hindi', 'English'],
+    ),
+    CloudStreamRepo(
+      name: 'Mamun015 BDIX',
+      shortcode: 'mamunbdix',
+      url: 'https://raw.githubusercontent.com/Mamun015/mamun015-cloudstream-bdix/master/repo.json',
+      description: 'Additional BDIX high-speed servers.',
+      languages: ['Bengali', 'Hindi', 'English'],
+    ),
+    CloudStreamRepo(
+      name: 'CloudStream Master DB (40+)',
+      shortcode: 'csreposdb',
+      url: 'https://raw.githubusercontent.com/recloudstream/cs-repos/master/repos-db.json',
+      description: 'Official index JSON listing 40 verified community repos.',
+      languages: ['Multi'],
+    ),
+  ];
+
+  static const skyRepos = <CloudStreamRepo>[
+    CloudStreamRepo(
+      name: 'Sky-Universe Mega Repo',
+      shortcode: 'universe',
+      url: 'https://raw.githubusercontent.com/akashdh11/sky-universe/main/mega_repo.json',
+      description: 'Imports all 4 official & community SkyStream repos in one step.',
+      languages: ['Multi', 'Malayalam', 'Hindi', 'Tamil', 'English'],
+    ),
+    CloudStreamRepo(
+      name: 'SkyStream Official Plugins',
+      shortcode: 'official',
+      url: 'https://raw.githubusercontent.com/akashdh11/skystream-plugins/main/repo.json',
+      description: 'Official plugins incl. HDHub4u, MoviesDrive, 4KHDHub & Castle.',
+      languages: ['Multi', 'Hindi', 'English', 'Malayalam'],
+    ),
+    CloudStreamRepo(
+      name: 'TJ-Plugins',
+      shortcode: 'tjplugins',
+      url: 'https://raw.githubusercontent.com/Skywave22/TJ-Plugins/main/repo.json',
+      description: '30 multilingual & South Indian plugins incl. All-in-One.',
+      languages: ['Malayalam', 'Tamil', 'Telugu', 'Hindi', 'English'],
+    ),
+    CloudStreamRepo(
+      name: 'MiraiExt',
+      shortcode: 'miraiext',
+      url: 'https://raw.githubusercontent.com/arranoust/MiraiExt-SkyStream/main/repo.json',
+      description: 'Movies, Anime, Asian Dramas & Torrentio.',
+      languages: ['Japanese', 'Korean', 'English'],
+    ),
+    CloudStreamRepo(
+      name: 'Hindmovie',
+      shortcode: 'hindmovie',
+      url: 'https://raw.githubusercontent.com/likhithkrishna1103-tech/Hindmovie/main/repo.json',
+      description: 'Hindi & Indian regional movies and series.',
+      languages: ['Hindi', 'Malayalam', 'Tamil'],
+    ),
+    CloudStreamRepo(
+      name: 'BDIX Plugins',
+      shortcode: 'bdix',
+      url: 'https://raw.githubusercontent.com/Niloy-Sarker/skystream-bdix-plugins/main/repo.json',
+      description: 'BDIX peering fast servers.',
+      languages: ['Bengali', 'Hindi', 'English'],
+    ),
+    CloudStreamRepo(
+      name: 'Turkish-SkyStream',
+      shortcode: 'turkish',
+      url: 'https://raw.githubusercontent.com/agnogad/Turkish-SkyStream/main/repo.json',
+      description: 'Community Turkish .sky providers.',
+      languages: ['Turkish'],
+    ),
+  ];
+
+  static const nuvioRepos = <CloudStreamRepo>[
+    CloudStreamRepo(
+      name: 'All-in-One Nuvio (66)',
+      shortcode: 'aio',
+      url: 'https://raw.githubusercontent.com/NuvioPlugin/All-in-One-Nuvio/refs/heads/main/manifest.json',
+      description: '66 multi-source Nuvio scrapers incl. Movy & Castle.',
+      languages: ['Multi', 'English', 'Hindi', 'Malayalam'],
+    ),
+    CloudStreamRepo(
+      name: 'Yoruix Nuvio Providers (29)',
+      shortcode: 'yoruix',
+      url: 'https://raw.githubusercontent.com/yoruix/nuvio-providers/refs/heads/main/manifest.json',
+      description: '29 general English, Hindi & global movie/series scrapers.',
+      languages: ['English', 'Hindi'],
+    ),
+    CloudStreamRepo(
+      name: 'Ray / Hihihihihiiray (18)',
+      shortcode: 'ray',
+      url: 'https://raw.githubusercontent.com/hihihihihiiray/nuvio-plugins/main/manifest.json',
+      description: '18 multi-source community Nuvio scrapers.',
+      languages: ['Multi', 'English'],
+    ),
+    CloudStreamRepo(
+      name: 'Hindi-Nuvio (14)',
+      shortcode: 'hindinuvio',
+      url: 'https://raw.githubusercontent.com/D3adlyRocket/Hindi-Nuvio/refs/heads/main/manifest.json',
+      description: '14 Indian scrapers (Movies4u, MoviesDrive, StreamFlix).',
+      languages: ['Hindi', 'Malayalam', 'Tamil', 'Telugu'],
+    ),
+    CloudStreamRepo(
+      name: 'Mo7AmMeD64 Nuvio (8)',
+      shortcode: 'mo7ammed',
+      url: 'https://raw.githubusercontent.com/mo7AmMeD64/nuvio-plugins/main/manifest.json',
+      description: '8 direct MP4/HLS movie and anime scrapers.',
+      languages: ['English', 'Japanese'],
+    ),
+    CloudStreamRepo(
+      name: 'TJ Nuvio Plugins',
+      shortcode: 'tjnuvio',
+      url: 'https://raw.githubusercontent.com/Skywave22/Plugins-TJ/main/manifest.json',
+      description: 'TJ multi-language Nuvio manifest.',
+      languages: ['Malayalam', 'Tamil', 'Hindi', 'English'],
+    ),
   ];
 
   static const stateLabels = <String, String>{
@@ -872,5 +1011,160 @@ class AirBluemApi {
     } catch (_) {
       return false;
     }
+  }
+
+  /// Live multi-provider SSE search via GET /api/search/live (Castle TV, NetMirror, HDHub4u, IMDb, AniList).
+  /// Falls back automatically to direct Cinemeta/Kitsu search if backend is unreachable.
+  static Stream<List<FeedSection>> streamLiveSearch({
+    required String query,
+    required String serverUrl,
+    int? year,
+    String lang = '',
+  }) {
+    final controller = StreamController<List<FeedSection>>();
+    http.Client? activeClient;
+    controller.onCancel = () {
+      activeClient?.close();
+      activeClient = null;
+    };
+
+    () async {
+      final base = serverUrl.replaceAll(RegExp(r'/$'), '');
+      var gotAny = false;
+      try {
+        final qp = <String, String>{
+          'q': query.trim(),
+          if (year != null) 'year': year.toString(),
+          if (lang.isNotEmpty) 'lang': lang,
+        };
+        final uri = Uri.parse('$base/api/search/live').replace(queryParameters: qp);
+        final req = http.Request('GET', uri);
+        req.headers['Accept'] = 'text/event-stream';
+        req.headers['Cache-Control'] = 'no-cache';
+        req.headers['User-Agent'] =
+            'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 AirBluem/6.1';
+
+        final client = http.Client();
+        activeClient = client;
+        try {
+          final streamed = await client.send(req).timeout(const Duration(seconds: 10));
+          if (streamed.statusCode == 200) {
+            String curEvent = '';
+            final buf = StringBuffer();
+
+            void emitOrdered(List<dynamic> rawSections) {
+              final secs = <FeedSection>[];
+              for (final s in rawSections) {
+                if (s is! Map<String, dynamic>) continue;
+                final src = (s['source'] ?? 'Provider').toString();
+                final badge = s['fastBadge']?.toString();
+                final kind = (s['kind'] ?? '').toString();
+                final metaType = (s['metaType'] ?? (kind == 'anilist' ? 'anime' : 'movie')).toString();
+                final itemsRaw = s['items'];
+                if (itemsRaw is! List) continue;
+                final items = <MediaItem>[];
+                for (final it in itemsRaw) {
+                  if (it is! Map<String, dynamic>) continue;
+                  if (kind == 'anilist') {
+                    final t = it['title'] is Map ? (it['title']['english'] ?? it['title']['romaji'] ?? 'Anime') : (it['name'] ?? 'Anime');
+                    final img = it['coverImage'] is Map ? (it['coverImage']['extraLarge'] ?? it['coverImage']['large'] ?? '') : '';
+                    final score = it['averageScore'] is num ? (it['averageScore'] as num).toDouble() / 10.0 : null;
+                    items.add(MediaItem(
+                      id: 'anilist:${it['id']}',
+                      imdbId: '',
+                      title: t.toString(),
+                      type: 'anime',
+                      posterUrl: img.toString(),
+                      bannerUrl: (it['bannerImage'] ?? img).toString(),
+                      year: it['seasonYear'] is num ? (it['seasonYear'] as num).toInt() : null,
+                      score: score,
+                    ));
+                  } else {
+                    final parsed = MediaItem.fromStremioMeta(it, fallbackType: metaType);
+                    if (parsed.title.isNotEmpty) items.add(parsed);
+                  }
+                }
+                if (items.isNotEmpty) {
+                  secs.add(FeedSection(title: src, badge: badge, items: items));
+                }
+              }
+              if (secs.isNotEmpty && !controller.isClosed) {
+                gotAny = true;
+                controller.add(secs);
+              }
+            }
+
+            void flush() {
+              if (buf.isEmpty) return;
+              final raw = buf.toString();
+              buf.clear();
+              try {
+                final j = jsonDecode(raw) as Map<String, dynamic>;
+                if (curEvent == 'section' && j['orderedSections'] is List) {
+                  emitOrdered(j['orderedSections'] as List);
+                } else if (curEvent == 'done' && j['sections'] is List) {
+                  emitOrdered(j['sections'] as List);
+                }
+              } catch (_) {}
+            }
+
+            await for (final line in streamed.stream
+                .transform(utf8.decoder)
+                .transform(const LineSplitter())
+                .timeout(const Duration(seconds: 12))) {
+              if (controller.isClosed) break;
+              if (line.startsWith('event:')) {
+                curEvent = line.substring(6).trim();
+              } else if (line.startsWith('data:')) {
+                buf.write(line.substring(5).trim());
+              } else if (line.isEmpty) {
+                flush();
+                if (curEvent == 'done') break;
+              }
+            }
+            flush();
+          }
+        } finally {
+          client.close();
+        }
+      } catch (_) {
+        // Fallback below if backend unreachable
+      }
+
+      if (!gotAny && !controller.isClosed) {
+        final fb = await search(query, year: year);
+        if (fb.isNotEmpty && !controller.isClosed) {
+          controller.add([FeedSection(title: 'Movies & Series (Direct)', badge: 'Direct', items: fb)]);
+        }
+      }
+      if (!controller.isClosed) await controller.close();
+    }();
+
+    return controller.stream;
+  }
+
+  /// Pull live installed repository & extension counts from GET /api/state
+  static Future<({int skyCount, int nuvioCount, int csCount, int addonCount, List<String> skyNames})?>
+      fetchInstalledRepos(String serverUrl) async {
+    final base = serverUrl.replaceAll(RegExp(r'/$'), '');
+    final d = await _getJson('$base/api/state', timeoutSec: 7);
+    if (d == null) return null;
+    final exts = (d['extensions'] is List ? d['extensions'] as List : const []);
+    final nuvio = (d['nuvioPlugins'] is List ? d['nuvioPlugins'] as List : const []);
+    final cs = (d['cloudstreamRepos'] is List ? d['cloudstreamRepos'] as List : const []);
+    final addons = (d['addons'] is List ? d['addons'] as List : const []);
+    final names = exts
+        .whereType<Map>()
+        .where((e) => e['enabled'] != false)
+        .map((e) => (e['name'] ?? '').toString())
+        .where((n) => n.isNotEmpty)
+        .toList();
+    return (
+      skyCount: exts.length,
+      nuvioCount: nuvio.length,
+      csCount: cs.length,
+      addonCount: addons.length,
+      skyNames: names,
+    );
   }
 }

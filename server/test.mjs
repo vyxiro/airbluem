@@ -4,6 +4,7 @@ import JSZip from 'jszip';
 import {
   loadState,
   PREINSTALLED_ADDONS,
+  PREINSTALLED_SKY_REPOS,
   PREINSTALLED_NUVIO_REPOS,
   CLOUDSTREAM_REPOS,
   ARCHIVED_REPO_REDIRECTS,
@@ -89,6 +90,9 @@ async function run() {
   assert.equal(state.settings.regionMode || 'auto', 'auto', 'Default regionMode should be auto');
   const cssText = await fs.readFile('./src/styles/index.css', 'utf8');
   assert.ok(!/\.media-poster\s*\{[^}]*opacity\s*:\s*0\s*;/s.test(cssText), '.media-poster must never default to opacity: 0');
+  assert.ok(CLOUDSTREAM_REPOS.length >= 12 && CLOUDSTREAM_REPOS.some((r) => r.id === 'cs-repos-db'), 'All 12 CloudStream repos + repos-db must be registered');
+  assert.ok(PREINSTALLED_SKY_REPOS.some((u) => /Turkish-SkyStream/i.test(u)), 'Turkish-SkyStream repo missing');
+  assert.ok(PREINSTALLED_NUVIO_REPOS.length >= 24 && PREINSTALLED_NUVIO_REPOS.some((r) => /mo7AmMeD64/i.test(r.url)), 'Mo7AmMeD64 Nuvio repo missing');
   assert.ok(CLOUDSTREAM_REPOS.some((r) => r.id === 'hexated-ml'), 'Hexated ML/TA CloudStream repo missing');
   assert.ok(!PREINSTALLED_NUVIO_REPOS.some((r) => /Ashishsri2018\/nuvio-plugin/i.test(r?.url || '')), 'Dead Eclipsia repo should be removed');
 
