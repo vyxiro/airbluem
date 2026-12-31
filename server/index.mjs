@@ -1474,21 +1474,17 @@ function normalizeMetaForRec(m, fallbackType = 'movie') {
   if (!title) return null;
   const yearMatch = String(m?.releaseInfo || m?.year || '').match(/\b(19|20)\d{2}\b/);
   const scoreNum = Number(m?.imdbRating);
-  const rawPoster = String(m?.poster || `https://images.metahub.space/poster/medium/${id}/img`);
+  const rawPoster = String(m?.poster || `https://images.metahub.space/poster/medium/${id}/img`).replace('/poster/small/', '/poster/medium/');
   const rawBanner = String(m?.background || `https://images.metahub.space/background/medium/${id}/img`);
   const rawLogo = `https://images.metahub.space/logo/medium/${id}/img`;
-  const wrap = (u, kind) =>
-    u.includes('metahub.space')
-      ? `/api/poster?kind=${kind}&url=${encodeURIComponent(u)}&imdb=${encodeURIComponent(id)}&title=${encodeURIComponent(title)}&year=${encodeURIComponent(yearMatch?.[0] || '')}`
-      : u;
   return {
     id: `stremio:${id}`,
     title,
     url: id,
     imdbId: id,
-    posterUrl: wrap(rawPoster, 'poster'),
-    bannerUrl: wrap(rawBanner, 'banner'),
-    logoUrl: wrap(rawLogo, 'logo'),
+    posterUrl: rawPoster,
+    bannerUrl: rawBanner,
+    logoUrl: rawLogo,
     description: m?.description ? String(m.description) : undefined,
     type,
     year: yearMatch ? Number(yearMatch[0]) : undefined,

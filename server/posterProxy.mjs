@@ -141,7 +141,8 @@ export async function handlePosterProxy(req, res) {
 
   const cacheKey = `${kind}|${rawUrl}|${imdbId}|${title}`;
   const cached = posterCache.get(cacheKey);
-  if (cached && Date.now() - cached.ts < POSTER_TTL_MS) {
+  const ttl = cached && (cached.source === 'SVG_FALLBACK' || cached.source === 'EMPTY_PNG') ? 60_000 : POSTER_TTL_MS;
+  if (cached && Date.now() - cached.ts < ttl) {
     res.setHeader('Content-Type', cached.contentType);
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.setHeader('X-AirBluem-Poster', cached.source || 'CACHE');
@@ -149,11 +150,11 @@ export async function handlePosterProxy(req, res) {
     return;
   }
 
-  // Race primary + metahub medium + IMDb CDN concurrently so fast posters arrive in ~150-400ms
+  // Race primary + metahub medium + RPDB + IMDb CDN concurrently
   const raceAttempts = [];
   if (rawUrl) {
     raceAttempts.push(
-      fetchImageBytes(rawUrl, 1600).then((r) => {
+      fetchImageBytes(rawUrl, 4500).then((r) => {
         if (!r) throw new Error('miss');
         return { ...r, source: 'UPSTREAM' };
       }),
@@ -163,9 +164,17 @@ export async function handlePosterProxy(req, res) {
     const metaAlt = `https://images.metahub.space/${metaPath}/medium/${imdbId}/img`;
     if (metaAlt !== rawUrl) {
       raceAttempts.push(
-        fetchImageBytes(metaAlt, 1600).then((r) => {
+        fetchImageBytes(metaAlt, 4500).then((r) => {
           if (!r) throw new Error('miss');
           return { ...r, source: 'METAHUB_ALT' };
+        }),
+      );
+    }
+    if (kind === 'poster') {
+      raceAttempts.push(
+        fetchImageBytes(`https://api.ratingposterdb.com/t0-free-rpdb/imdb/poster-default/${imdbId}.jpg`, 4500).then((r) => {
+          if (!r) throw new Error('miss');
+          return { ...r, source: 'RPDB' };
         }),
       );
     }
@@ -207,7 +216,7 @@ export async function handlePosterProxy(req, res) {
   res.setHeader(
     'Cache-Control',
     resolved.source === 'SVG_FALLBACK' || resolved.source === 'EMPTY_PNG'
-      ? 'public, max-age=3600'
+      ? 'public, max-age=60'
       : 'public, max-age=86400',
   );
   res.setHeader('X-AirBluem-Poster', resolved.source);

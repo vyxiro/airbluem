@@ -17,6 +17,23 @@ function triggerCardPrewarm(item: MediaItem) {
   });
 }
 
+function buildPosterCandidates(item: MediaItem): string[] {
+  const out: string[] = [];
+  const raw = (item.posterUrl || '').trim();
+  if (raw && !raw.startsWith('/api/poster?')) {
+    out.push(raw.replace('/poster/small/', '/poster/medium/'));
+  }
+  const imdb = item.imdbId || (item.url?.startsWith('tt') ? item.url : '');
+  if (/^tt\d{5,12}$/.test(imdb)) {
+    const metaMed = `https://images.metahub.space/poster/medium/${imdb}/img`;
+    const rpdb = `https://api.ratingposterdb.com/t0-free-rpdb/imdb/poster-default/${imdb}.jpg`;
+    if (!out.includes(metaMed)) out.push(metaMed);
+    if (!out.includes(rpdb)) out.push(rpdb);
+  }
+  if (raw && raw.startsWith('/api/poster?') && !out.includes(raw)) out.push(raw);
+  return out;
+}
+
 export function MediaCard({
   item,
   subtitle,
@@ -30,12 +47,13 @@ export function MediaCard({
   onQuickPlay?: (item: MediaItem) => void;
   eager?: boolean;
 }) {
-  const [imgError, setImgError] = useState(false);
-  const [fallbackSrc, setFallbackSrc] = useState<string | null>(null);
+  const candidates = buildPosterCandidates(item);
+  const [candIdx, setCandIdx] = useState(0);
   const { state } = useApp();
   const showTitle = (state?.settings.titlePosition || 'below') !== 'hidden';
   const hoverTimerRef = useRef<number | null>(null);
-  const effectiveSrc = fallbackSrc || item.posterUrl;
+  const effectiveSrc = candidates[candIdx] || '';
+  const imgError = candIdx >= candidates.length;
 
   return (
     <article
@@ -61,20 +79,12 @@ export function MediaCard({
             loading={eager ? 'eager' : 'lazy'}
             decoding="async"
             onLoad={(e) => {
-              if (e.currentTarget.naturalWidth <= 2 && !fallbackSrc && !effectiveSrc.startsWith('/api/poster')) {
-                setFallbackSrc(
-                  `/api/poster?url=${encodeURIComponent(effectiveSrc)}&imdb=${encodeURIComponent(item.imdbId || '')}&title=${encodeURIComponent(item.title)}&year=${encodeURIComponent(String(item.year || ''))}`,
-                );
+              if (e.currentTarget.naturalWidth <= 2) {
+                setCandIdx((i) => i + 1);
               }
             }}
             onError={() => {
-              if (!fallbackSrc && !effectiveSrc.startsWith('/api/poster')) {
-                setFallbackSrc(
-                  `/api/poster?url=${encodeURIComponent(effectiveSrc)}&imdb=${encodeURIComponent(item.imdbId || '')}&title=${encodeURIComponent(item.title)}&year=${encodeURIComponent(String(item.year || ''))}`,
-                );
-              } else {
-                setImgError(true);
-              }
+              setCandIdx((i) => i + 1);
             }}
           />
         ) : (
@@ -302,12 +312,11 @@ export function MediaRow({
 }
 
 function TopTenPoster({ item }: { item: MediaItem }) {
-  const [fallbackSrc, setFallbackSrc] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  const effectiveSrc = fallbackSrc || item.posterUrl;
-  const proxyUrl = `/api/poster?url=${encodeURIComponent(item.posterUrl || '')}&imdb=${encodeURIComponent(item.imdbId || '')}&title=${encodeURIComponent(item.title)}&year=${encodeURIComponent(String(item.year || ''))}`;
+  const candidates = buildPosterCandidates(item);
+  const [candIdx, setCandIdx] = useState(0);
+  const effectiveSrc = candidates[candIdx] || '';
 
-  if (!effectiveSrc || failed) {
+  if (!effectiveSrc || candIdx >= candidates.length) {
     return (
       <div
         className="media-poster"
@@ -337,16 +346,12 @@ function TopTenPoster({ item }: { item: MediaItem }) {
       loading="eager"
       decoding="async"
       onLoad={(e) => {
-        if (e.currentTarget.naturalWidth <= 2 && !fallbackSrc && !effectiveSrc.startsWith('/api/poster')) {
-          setFallbackSrc(proxyUrl);
+        if (e.currentTarget.naturalWidth <= 2) {
+          setCandIdx((i) => i + 1);
         }
       }}
       onError={() => {
-        if (!fallbackSrc && !effectiveSrc.startsWith('/api/poster')) {
-          setFallbackSrc(proxyUrl);
-        } else {
-          setFailed(true);
-        }
+        setCandIdx((i) => i + 1);
       }}
     />
   );

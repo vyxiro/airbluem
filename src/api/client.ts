@@ -176,22 +176,16 @@ export function normalizeStremioMeta(
   const fallbackBanner = imdbId ? `https://images.metahub.space/background/medium/${imdbId}/img` : undefined;
   const fallbackLogo = imdbId ? `https://images.metahub.space/logo/medium/${imdbId}/img` : undefined;
   const titleStr = String(raw.name || raw.title || 'Untitled');
-  const rawPoster = String(raw.poster || fallbackPoster);
+  const rawPoster = String(raw.poster || fallbackPoster).replace('/poster/small/', '/poster/medium/');
   const rawBanner = raw.background ? String(raw.background) : fallbackBanner;
   const rawLogo = raw.logo ? String(raw.logo) : fallbackLogo;
-  const yearVal = raw.releaseInfo ? Number(String(raw.releaseInfo).slice(0, 4)) || undefined : undefined;
-  const wrapMetahub = (u: string | undefined, kind: 'poster' | 'banner' | 'logo') =>
-    u && u.includes('metahub.space')
-      ? `/api/poster?kind=${kind}&url=${encodeURIComponent(u)}&imdb=${encodeURIComponent(imdbId || '')}&title=${encodeURIComponent(titleStr)}&year=${encodeURIComponent(String(yearVal || ''))}`
-      : u;
-
   return {
     id: `stremio:${id}`,
     title: titleStr,
     url: id,
-    posterUrl: wrapMetahub(rawPoster, 'poster') || '',
-    bannerUrl: wrapMetahub(rawBanner, 'banner'),
-    logoUrl: wrapMetahub(rawLogo, 'logo'),
+    posterUrl: rawPoster || '',
+    bannerUrl: rawBanner,
+    logoUrl: rawLogo,
     description: raw.description ? String(raw.description) : undefined,
     type,
     year: yearMatch ? Number(yearMatch[0]) : undefined,
