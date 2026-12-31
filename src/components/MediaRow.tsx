@@ -31,6 +31,7 @@ export function MediaCard({
   eager?: boolean;
 }) {
   const [imgError, setImgError] = useState(false);
+  const [imgLoaded, setImgLoaded] = useState(eager);
   const [fallbackSrc, setFallbackSrc] = useState<string | null>(null);
   const { state } = useApp();
   const showTitle = (state?.settings.titlePosition || 'below') !== 'hidden';
@@ -57,7 +58,7 @@ export function MediaCard({
           <img
             src={effectiveSrc}
             alt={item.title}
-            className="media-poster"
+            className={`media-poster${imgLoaded ? ' loaded' : ''}`}
             loading={eager ? 'eager' : 'lazy'}
             decoding="async"
             onLoad={(e) => {
@@ -65,6 +66,8 @@ export function MediaCard({
                 setFallbackSrc(
                   `/api/poster?url=${encodeURIComponent(effectiveSrc)}&imdb=${encodeURIComponent(item.imdbId || '')}&title=${encodeURIComponent(item.title)}&year=${encodeURIComponent(String(item.year || ''))}`,
                 );
+              } else {
+                setImgLoaded(true);
               }
             }}
             onError={() => {
