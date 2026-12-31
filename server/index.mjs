@@ -1637,6 +1637,210 @@ app.get('/api/region/detect', async (req, res) => {
   res.json(data);
 });
 
+// ── Zero-Key Free Metadata & Cast Photo Enricher (Wikipedia + IMDb) ─────────
+
+const metaEnrichCache = new Map(); // key -> { data, ts }
+const META_ENRICH_TTL = 24 * 60 * 60_000;
+
+const WIKI_LANG_MAP = [
+  ['malayalam', 'ml', 'Malayalam'],
+  ['tamil', 'ta', 'Tamil'],
+  ['telugu', 'te', 'Telugu'],
+  ['hindi', 'hi', 'Hindi'],
+  ['kannada', 'kn', 'Kannada'],
+  ['bengali', 'bn', 'Bengali'],
+  ['marathi', 'mr', 'Marathi'],
+  ['punjabi', 'pa', 'Punjabi'],
+  ['gujarati', 'gu', 'Gujarati'],
+  ['korean', 'ko', 'Korean'],
+  ['japanese', 'ja', 'Japanese'],
+  ['french', 'fr', 'French'],
+  ['spanish', 'es', 'Spanish'],
+];
+
+const WIKI_GENRE_RX = [
+  ['crime thriller', ['Crime', 'Thriller']],
+  ['action thriller', ['Action', 'Thriller']],
+  ['romantic comedy', ['Romance', 'Comedy']],
+  ['science fiction', ['Sci-Fi']],
+  ['sci-fi', ['Sci-Fi']],
+  ['thriller', ['Thriller']],
+  ['mystery', ['Mystery']],
+  ['crime', ['Crime']],
+  ['horror', ['Horror']],
+  ['action', ['Action']],
+  ['drama', ['Drama']],
+  ['comedy', ['Comedy']],
+  ['romance', ['Romance']],
+  ['romantic', ['Romance']],
+  ['fantasy', ['Fantasy']],
+  ['adventure', ['Adventure']],
+  ['animation', ['Animation']],
+  ['biography', ['Biography']],
+  ['biographical', ['Biography']],
+  ['history', ['History']],
+  ['historical', ['History']],
+  ['sports', ['Sport']],
+  ['documentary', ['Documentary']],
+  ['family', ['Family']],
+];
+
+function extractFilmDetailsFromText(text = '') {
+  const low = String(text || '').toLowerCase();
+  let languageCode = '';
+  let languageName = '';
+  for (const [kw, code, label] of WIKI_LANG_MAP) {
+    if (low.includes(`${kw}-language`) || low.includes(` ${kw} film`) || low.includes(` ${kw} movie`) || low.includes(` ${kw} series`)) {
+      languageCode = code;
+      languageName = label;
+      break;
+    }
+  }
+  const genres = [];
+  for (const [kw, list] of WIKI_GENRE_RX) {
+    if (low.includes(kw)) {
+      for (const g of list) if (!genres.includes(g)) genres.push(g);
+    }
+  }
+  const country = /\bindian\b/.test(low) ? 'India' : /\bamerican\b/.test(low) ? 'United States' : /\bbritish\b/.test(low) ? 'United Kingdom' : /\bsouth korean\b/.test(low) ? 'South Korea' : /\bjapanese\b/.test(low) ? 'Japan' : '';
+  const dirMatch = text.match(/directed by ([A-Z][A-Za-z.\s-]{2,36}?)(?:\s+in his|\s+in her|,|\.| and written| starring)/);
+  const writerMatch = text.match(/screenplay (?:written )?by ([A-Z][A-Za-z.\s,&-]{2,55}?)(?:\.| The film| It | Produced)/i);
+  return {
+    languageCode,
+    languageName,
+    genres: genres.slice(0, 4),
+    country,
+    director: dirMatch ? dirMatch[1].trim() : '',
+    writer: writerMatch ? writerMatch[1].trim() : '',
+  };
+}
+
+async function fetchWikiJson(url) {
+  const r = await fetch(url, {
+    signal: AbortSignal.timeout(3000),
+    headers: { 'User-Agent': 'AirBluem/4.0 (https://github.com/vyxiro/airbluem)' },
+  });
+  if (!r.ok) return null;
+  return r.json();
+}
+
+app.post('/api/meta/enrich', async (req, res) => {
+  try {
+    const {
+      title = '',
+      year,
+      director = '',
+      cast = [],
+      type = 'movie',
+      hasDescription = false,
+      imdbId = '',
+    } = req.body || {};
+    const cleanTitle = String(title || '').trim();
+    if (!cleanTitle) {
+      res.json({});
+      return;
+    }
+    const cacheKey = `${cleanTitle.toLowerCase()}|${year || ''}|${director.toLowerCase()}|${(cast || []).slice(0, 3).map((c) => (typeof c === 'string' ? c : c?.name || '')).join(',')}`;
+    const cached = metaEnrichCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < META_ENRICH_TTL) {
+      res.json(cached.data);
+      return;
+    }
+
+    const castNames = (Array.isArray(cast) ? cast : [])
+      .map((c) => (typeof c === 'string' ? c : String(c?.name || '')))
+      .filter(Boolean)
+      .slice(0, 8);
+
+    // 1. Wikipedia film summary (only when missing synopsis/genres/country, or always for language detection)
+    const wikiFilmPromise = (async () => {
+      try {
+        const directSlug = year
+          ? `${cleanTitle.replace(/\s+/g, '_')}_(${year}_${type === 'series' ? 'TV_series' : 'film'})`
+          : cleanTitle.replace(/\s+/g, '_');
+        let summary = await fetchWikiJson(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(directSlug)}`);
+        if (!summary?.extract || summary.type === 'disambiguation' || /may refer to:/i.test(summary.extract)) {
+          const hint = [cleanTitle, year || '', castNames[0] || '', director || '', type === 'series' ? 'series' : 'film'].filter(Boolean).join(' ');
+          const search = await fetchWikiJson(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(hint)}&srlimit=3&format=json`);
+          const best = (search?.query?.search || []).find((h) =>
+            String(h.title || '').toLowerCase().includes(cleanTitle.toLowerCase().slice(0, Math.min(8, cleanTitle.length))),
+          );
+          if (best?.title) {
+            summary = await fetchWikiJson(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(String(best.title).replace(/\s+/g, '_'))}`);
+          } else {
+            summary = null;
+          }
+        }
+        return summary?.extract ? summary : null;
+      } catch {
+        return null;
+      }
+    })();
+
+    // 2. Real Cast Portrait Photos via Wikipedia REST Summary (zero API key, parallel!)
+    const castPhotosPromise = Promise.allSettled(
+      castNames.map(async (name) => {
+        const data = await fetchWikiJson(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(name.replace(/\s+/g, '_'))}`);
+        const img = data?.thumbnail?.source || '';
+        return { name, image: img };
+      }),
+    );
+
+    // 3. IMDb Suggestion fallback for missing imdbId / year / poster
+    const imdbSuggestPromise = !imdbId
+      ? fetchWikiJson(`https://v3.sg.media-imdb.com/suggestion/${encodeURIComponent(cleanTitle[0].toLowerCase())}/${encodeURIComponent(cleanTitle.toLowerCase().replace(/\s+/g, '_'))}.json`).catch(() => null)
+      : Promise.resolve(null);
+
+    const [wikiSummary, castPhotoRes, imdbSug] = await Promise.all([
+      wikiFilmPromise,
+      castPhotosPromise,
+      imdbSuggestPromise,
+    ]);
+
+    const castImages = {};
+    for (const r of castPhotoRes) {
+      if (r.status === 'fulfilled' && r.value.image) {
+        castImages[r.value.name] = r.value.image;
+      }
+    }
+
+    const extract = wikiSummary?.extract || '';
+    const parsed = extractFilmDetailsFromText(extract);
+
+    let resolvedImdbId = imdbId || '';
+    if (!resolvedImdbId && Array.isArray(imdbSug?.d)) {
+      const targetNorm = cleanTitle.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const hit = imdbSug.d.find((d) => {
+        if (!String(d?.id || '').startsWith('tt')) return false;
+        const dn = String(d?.l || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (dn !== targetNorm) return false;
+        if (year && d?.y && Math.abs(Number(d.y) - Number(year)) > 1) return false;
+        if (castNames[0] && d?.s && String(d.s).toLowerCase().includes(castNames[0].split(' ')[0].toLowerCase())) return true;
+        return true;
+      });
+      if (hit?.id) resolvedImdbId = hit.id;
+    }
+
+    const data = {
+      description: !hasDescription && extract ? extract : undefined,
+      genres: parsed.genres,
+      languageCode: parsed.languageCode,
+      languageName: parsed.languageName,
+      country: parsed.country,
+      director: parsed.director,
+      writer: parsed.writer,
+      imdbId: resolvedImdbId || undefined,
+      castImages,
+      wikiUrl: wikiSummary?.content_urls?.desktop?.page || undefined,
+    };
+    if (metaEnrichCache.size > 600) metaEnrichCache.clear();
+    metaEnrichCache.set(cacheKey, { data, ts: Date.now() });
+    res.json(data);
+  } catch (err) {
+    res.json({ error: err.message });
+  }
+});
+
 app.post('/api/recommendations', async (req, res) => {
   try {
     const {
@@ -1649,6 +1853,7 @@ app.post('/api/recommendations', async (req, res) => {
       excludeIds = [],
       limit = 16,
       region = '',
+      language = '',
     } = req.body || {};
     const stremioType = type === 'series' ? 'series' : 'movie';
     const cleanGenres = matchValidGenres(genres);
@@ -1661,26 +1866,50 @@ app.post('/api/recommendations', async (req, res) => {
 
     if (kind === 'similar') {
       const targetGenres = cleanGenres.length > 0 ? cleanGenres.slice(0, 2) : ['Action', 'Drama'];
+      const langLow = String(language || '').toLowerCase().slice(0, 2);
+      const regionalSimTasks = [];
+      if (langLow === 'ml') {
+        regionalSimTasks.push(
+          fetchCatalogSwr('https://tcl65.pythonanywhere.com/catalog/movie/ml_movies_latest.json', 45 * 60_000),
+          fetchCatalogSwr('https://indian-regional-catalog.vercel.app/catalog/movie/ml.json', 45 * 60_000),
+        );
+      } else if (['ta', 'te', 'hi', 'kn', 'bn', 'mr', 'pa'].includes(langLow)) {
+        regionalSimTasks.push(
+          fetchCatalogSwr(`https://indian-regional-catalog.vercel.app/catalog/${stremioType === 'series' ? 'series' : 'movie'}/${stremioType === 'series' ? `${langLow}_series` : langLow}.json`, 45 * 60_000),
+        );
+      } else if (langLow === 'ja') {
+        regionalSimTasks.push(
+          fetchCatalogSwr('https://anime-kitsu.strem.fun/catalog/anime/kitsu-anime-popular.json', 45 * 60_000),
+        );
+      }
+
       const tasks = [
+        ...regionalSimTasks,
         ...targetGenres.map((g) => fetchCatalogSwr(`${CINEMETA_BASE}/catalog/${stremioType}/imdbRating/genre=${encodeURIComponent(g)}.json`, 60 * 60_000)),
         fetchCatalogSwr(`${CINEMETA_BASE}/catalog/${stremioType}/top.json`, 60 * 60_000),
         fetchCatalogSwr(`${TRAKT_BASE}/catalog/trakt/${stremioType === 'series' ? 'trakt_trending_series' : 'trakt_trending_movies'}.json`, 45 * 60_000),
       ];
       const settled = await Promise.allSettled(tasks);
       const pool = new Map();
-      for (const s of settled) {
-        if (s.status !== 'fulfilled') continue;
+      settled.forEach((s, idx) => {
+        if (s.status !== 'fulfilled') return;
+        const isRegionalSource = idx < regionalSimTasks.length;
         for (const m of s.value?.metas || []) {
           const item = normalizeMetaForRec(m, stremioType);
           if (!item || excludeSet.has(item.imdbId)) continue;
           if (titleNorm && item.title.toLowerCase().replace(/[^a-z0-9]/g, '') === titleNorm) continue;
-          if (!pool.has(item.imdbId)) pool.set(item.imdbId, item);
+          if (!pool.has(item.imdbId)) {
+            pool.set(item.imdbId, { item, isRegionalSource });
+          } else if (isRegionalSource) {
+            pool.get(item.imdbId).isRegionalSource = true;
+          }
         }
-      }
+      });
       const targetGenreSet = new Set(cleanGenres.map((g) => g.toLowerCase()));
       const baseYear = Number(year) || 0;
-      const scored = Array.from(pool.values()).map((item) => {
+      const scored = Array.from(pool.values()).map(({ item, isRegionalSource }) => {
         let s = (item.score || 6.5) * 3.5;
+        if (isRegionalSource) s += 85;
         const itemGenres = (item.tags || []).map((g) => g.toLowerCase());
         let overlap = 0;
         for (const ig of itemGenres) {

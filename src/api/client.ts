@@ -501,6 +501,35 @@ export interface ForYouRecsResponse {
   forYou: MediaItem[];
 }
 
+export interface EnrichedMetaResponse {
+  description?: string;
+  genres?: string[];
+  languageCode?: string;
+  languageName?: string;
+  country?: string;
+  director?: string;
+  writer?: string;
+  imdbId?: string;
+  castImages?: Record<string, string>;
+  wikiUrl?: string;
+}
+
+export const metaEnrichApi = {
+  enrich: (payload: {
+    title: string;
+    year?: number;
+    director?: string;
+    cast?: Array<{ name: string } | string>;
+    type?: string;
+    hasDescription?: boolean;
+    imdbId?: string;
+  }) =>
+    apiJson<EnrichedMetaResponse>('/api/meta/enrich', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+};
+
 export const recommendApi = {
   similar: (payload: {
     imdbId?: string;
@@ -510,6 +539,7 @@ export const recommendApi = {
     year?: number;
     excludeIds?: string[];
     limit?: number;
+    language?: string;
   }) =>
     apiJson<{ items: MediaItem[] }>('/api/recommendations', {
       method: 'POST',

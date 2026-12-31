@@ -1166,17 +1166,17 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
     return Promise.race([Promise.allSettled(workers), new Promise((r) => setTimeout(r, capMs))]);
   };
 
-  // Launch Wave 1 cleanly
-  await runBounded(wave1, LOW_MEM_MODE ? 6000 : 5400);
+  // Fast Wave 1 emits each verified real mirror the instant it responds!
+  await runBounded(wave1, LOW_MEM_MODE ? 3600 : 3400);
 
-  // Run Wave 2 if Wave 1 didn't hit at least 5 verified fast mirrors
-  if (accumulated.length < 5 && wave2.length > 0) {
-    await runBounded(wave2, LOW_MEM_MODE ? 4600 : 4200);
+  // Only run Wave 2 briefly if Wave 1 found fewer than 3 verified fast mirrors
+  if (accumulated.length < 3 && wave2.length > 0) {
+    await runBounded(wave2, LOW_MEM_MODE ? 2800 : 2600);
   }
 
-  // Deep Wave 3 fallback if title is rare / classic & still had 0 streams
+  // Deep Wave 3 fallback ONLY if still 0 real streams found
   if (accumulated.length === 0 && wave3.length > 0) {
-    await runBounded(wave3, 4200);
+    await runBounded(wave3, 3000);
   }
 
   // Rescue unverified valid video/HLS candidates if probes timed out on strict CDNs

@@ -23,6 +23,7 @@ import {
   enrichStreamLanguages,
   extensionsApi,
   godSpeedApi,
+  metaEnrichApi,
   normalizeAnilistItem,
   normalizeExtensionItem,
   normalizeTmdbItem,
@@ -86,6 +87,15 @@ export function DetailsPage() {
   const [sources, setSources] = useState<ProviderSourceCard[]>([]);
   const [rankedStreams, setRankedStreams] = useState<StreamSource[]>([]);
   const [sourceRetryNonce, setSourceRetryNonce] = useState(0);
+  const [enrichedInfo, setEnrichedInfo] = useState<{
+    languageCode?: string;
+    languageName?: string;
+    country?: string;
+    writer?: string;
+    wikiUrl?: string;
+  }>({});
+  const enrichedForKeyRef = useRef<string>('');
+  const lastRecLangRef = useRef<string>('');
   const [resolvingSources, setResolvingSources] = useState(false);
   const [selectedLanguage, setSelectedLanguage] = useState<string>('all');
   const [showServers, setShowServers] = useState(false);
@@ -251,9 +261,63 @@ export function DetailsPage() {
     };
   }, [id, tmdbKey]);
 
-  // Zero-key IMDb/Cinemeta/Trakt "More Like This" recommendation engine for every movie & series
+  // Zero-key Wikipedia + IMDb metadata & REAL cast photo enricher (fills synopsis, genres, language, writer, country & actor portraits!)
   useEffect(() => {
-    if (!item || (item.recommendations && item.recommendations.length > 0)) return;
+    if (!item?.title) return;
+    const key = `${item.id}_${item.title}_${item.cast?.length || 0}`;
+    if (enrichedForKeyRef.current === key) return;
+    enrichedForKeyRef.current = key;
+    let cancelled = false;
+    void metaEnrichApi
+      .enrich({
+        title: item.title,
+        year: item.year,
+        director: item.director,
+        cast: item.cast || [],
+        type: item.type === 'series' ? 'series' : 'movie',
+        hasDescription: Boolean(item.description && item.description.trim().length > 20),
+        imdbId: item.imdbId,
+      })
+      .then((res) => {
+        if (cancelled || !res) return;
+        setEnrichedInfo({
+          languageCode: res.languageCode,
+          languageName: res.languageName,
+          country: res.country,
+          writer: res.writer,
+          wikiUrl: res.wikiUrl,
+        });
+        setItem((prev) => {
+          if (!prev) return prev;
+          const nextCast = (prev.cast || []).map((c) => {
+            const img = res.castImages?.[c.name];
+            return !c.image && img ? { ...c, image: img } : c;
+          });
+          const nextTags =
+            prev.tags && prev.tags.length > 0 ? prev.tags : res.genres && res.genres.length > 0 ? res.genres : prev.tags;
+          return {
+            ...prev,
+            description: prev.description && prev.description.trim().length > 20 ? prev.description : res.description || prev.description,
+            director: prev.director || res.director || prev.director,
+            imdbId: prev.imdbId || res.imdbId || prev.imdbId,
+            tags: nextTags,
+            cast: nextCast,
+          };
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [item?.id, item?.title, item?.year, item?.cast?.length]);
+
+  // Zero-key Netflix-style "More Like This" recommendation engine (region + language + genre aware!)
+  useEffect(() => {
+    if (!item?.title) return;
+    const langCode = enrichedInfo.languageCode || '';
+    const langUpgraded = Boolean(langCode && lastRecLangRef.current !== langCode);
+    if (!langUpgraded && item.recommendations && item.recommendations.length > 0) return;
+    lastRecLangRef.current = langCode;
     let cancelled = false;
     void recommendApi
       .similar({
@@ -262,12 +326,13 @@ export function DetailsPage() {
         type: item.type === 'series' ? 'series' : 'movie',
         genres: item.tags || [],
         year: item.year,
+        language: langCode,
         limit: 16,
       })
       .then((res) => {
         if (!cancelled && res.items?.length) {
           setItem((prev) =>
-            prev && (!prev.recommendations || prev.recommendations.length === 0)
+            prev && (langUpgraded || !prev.recommendations || prev.recommendations.length === 0)
               ? { ...prev, recommendations: res.items }
               : prev,
           );
@@ -277,7 +342,7 @@ export function DetailsPage() {
     return () => {
       cancelled = true;
     };
-  }, [item?.id, item?.imdbId, item?.title, item?.type, item?.year, item?.tags?.length, item?.recommendations?.length]);
+  }, [item?.id, item?.imdbId, item?.title, item?.type, item?.year, item?.tags?.length, enrichedInfo.languageCode]);
 
   const isEpisodic = Boolean(item && item.type !== 'movie' && item.episodes && item.episodes.length > 0);
 
@@ -411,8 +476,14 @@ export function DetailsPage() {
       },
     );
 
+    // Safety stop so Servers spinner never hangs on slow scrapers (real mirrors can still arrive quietly)
+    const safetyTimer = window.setTimeout(() => {
+      if (!cancelled) setResolvingSources(false);
+    }, 6500);
+
     return () => {
       cancelled = true;
+      window.clearTimeout(safetyTimer);
       unsub();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -660,6 +731,14 @@ export function DetailsPage() {
               </span>
             )}
             {item.contentRating && <span className="badge outline">{item.contentRating}</span>}
+            {enrichedInfo.languageName && (
+              <span className="badge outline" style={{ borderColor: 'rgba(255,107,157,0.45)', color: '#ffb3cd' }}>
+                {enrichedInfo.languageName}
+              </span>
+            )}
+            {enrichedInfo.country && (
+              <span className="badge outline">{enrichedInfo.country}</span>
+            )}
             {item.director && (
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 13, color: 'var(--text-muted)' }}>
                 <Clapperboard size={13} /> Director: {item.director}
@@ -840,6 +919,16 @@ export function DetailsPage() {
                         <span className="badge accent" style={{ fontSize: 10, whiteSpace: 'nowrap' }}>
                           {src.providerName}
                         </span>
+                        {src.streams[0]?.quality && (
+                          <span className="badge" style={{ fontSize: 10, whiteSpace: 'nowrap' }}>
+                            {src.streams[0].quality}
+                          </span>
+                        )}
+                        {src.streams[0]?.latencyMs ? (
+                          <span className="badge" style={{ fontSize: 10, color: '#34d399', borderColor: 'rgba(52,211,153,0.38)', whiteSpace: 'nowrap' }}>
+                            {src.streams[0].latencyMs}ms
+                          </span>
+                        ) : null}
                         {src.streams[0]?.isDualAudio && (
                           <span className="badge" style={{ fontSize: 10, color: '#fbbf24', borderColor: 'rgba(251,191,36,0.4)', whiteSpace: 'nowrap' }}>
                             Dual Audio
@@ -1113,9 +1202,56 @@ export function DetailsPage() {
           </section>
         )}
 
+        {(item.director || enrichedInfo.writer || enrichedInfo.languageName || enrichedInfo.country || item.imdbId) && (
+          <section style={{ marginBottom: 28 }}>
+            <div
+              className="settings-card"
+              style={{
+                padding: '14px 18px',
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+                gap: 12,
+                marginBottom: 0,
+              }}
+            >
+              {item.director && (
+                <div>
+                  <div style={{ fontSize: 11, color: 'var(--text-subtle)', textTransform: 'uppercase', fontWeight: 700 }}>Director</div>
+                  <div style={{ fontSize: 13.5, fontWeight: 600, marginTop: 2 }}>{item.director}</div>
+                </div>
+              )}
+              {enrichedInfo.writer && (
+                <div>
+                  <div style={{ fontSize: 11, color: 'var(--text-subtle)', textTransform: 'uppercase', fontWeight: 700 }}>Screenplay</div>
+                  <div style={{ fontSize: 13.5, fontWeight: 600, marginTop: 2 }}>{enrichedInfo.writer}</div>
+                </div>
+              )}
+              {enrichedInfo.languageName && (
+                <div>
+                  <div style={{ fontSize: 11, color: 'var(--text-subtle)', textTransform: 'uppercase', fontWeight: 700 }}>Language</div>
+                  <div style={{ fontSize: 13.5, fontWeight: 600, marginTop: 2 }}>{enrichedInfo.languageName}</div>
+                </div>
+              )}
+              {enrichedInfo.country && (
+                <div>
+                  <div style={{ fontSize: 11, color: 'var(--text-subtle)', textTransform: 'uppercase', fontWeight: 700 }}>Country</div>
+                  <div style={{ fontSize: 13.5, fontWeight: 600, marginTop: 2 }}>{enrichedInfo.country}</div>
+                </div>
+              )}
+              {item.imdbId && (
+                <div>
+                  <div style={{ fontSize: 11, color: 'var(--text-subtle)', textTransform: 'uppercase', fontWeight: 700 }}>IMDb ID</div>
+                  <div style={{ fontSize: 13.5, fontWeight: 600, marginTop: 2 }}>{item.imdbId}</div>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
         {item.recommendations && item.recommendations.length > 0 && (
           <MediaRow
             title="More Like This"
+            badge={enrichedInfo.languageName || 'IMDb'}
             items={item.recommendations}
             onSelect={(rec) => navigate(`/details/${encodeURIComponent(rec.id)}`, { state: { item: rec } })}
           />
