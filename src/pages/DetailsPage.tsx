@@ -487,10 +487,10 @@ export function DetailsPage() {
       },
     );
 
-    // Safety stop so Servers spinner never hangs on slow scrapers (real mirrors can still arrive quietly)
+    // Safety stop after full Wave 1+2+3 budget so UI never falsely flashes "No verified server yet" at 6.5s!
     const safetyTimer = window.setTimeout(() => {
       if (!cancelled) setResolvingSources(false);
-    }, 6500);
+    }, 22000);
 
     return () => {
       cancelled = true;

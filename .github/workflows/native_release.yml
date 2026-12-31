@@ -301,12 +301,16 @@ jobs:
           zip -r "../airbluem-native-ios-unsigned-${VER}.ipa" Payload
           test -s "../airbluem-native-ios-unsigned-${VER}.ipa"
           ls -lh "../airbluem-native-ios-unsigned-${VER}.ipa"
-      - uses: ncipollo/release-action@v1
-        with:
-          tag: ${{ needs.meta.outputs.version }}
-          allowUpdates: true
-          replacesArtifacts: true
-          omitBodyDuringUpdate: true
-          omitNameDuringUpdate: true
-          artifacts: "airbluem-native-ios-unsigned-${{ needs.meta.outputs.version }}.ipa"
-          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Upload Unsigned iOS IPA to GitHub Release (with retry)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.meta.outputs.version }}
+        run: |
+          FILE="airbluem-native-ios-unsigned-${TAG}.ipa"
+          ok=0
+          for attempt in 1 2 3; do
+            if gh release upload "$TAG" "$FILE" --clobber; then ok=1; break; fi
+            echo "Upload attempt $attempt failed, retrying in 8s..."
+            sleep 8
+          done
+          test "$ok" = "1"

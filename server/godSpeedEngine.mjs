@@ -1290,7 +1290,12 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
     const idx = PRIORITY_SKY_PACKAGES.indexOf(ext.packageName);
     const cats = (ext.categories || []).map((c) => String(c).toLowerCase());
     const isAnimeOnly = cats.length > 0 && cats.every((c) => c.includes('anime'));
-    if (enriched.type !== 'anime' && isAnimeOnly) continue;
+    const looksLikeAnime =
+      enriched.type === 'anime' ||
+      /attack on titan|naruto|one piece|bleach|jujutsu|demon slayer|solo leveling|my hero|dragon ball|death note|hunter x hunter|chainsaw man|frieren|anime/i.test(
+        `${enriched.title || ''} ${params.description || ''}`,
+      );
+    if (!looksLikeAnime && isAnimeOnly) continue;
     if (enriched.type === 'anime' && !isAnimeOnly && idx === -1) continue;
 
     const priority = getProviderPriorityScore(`sky:${ext.packageName}`, idx === -1 ? 999 : idx);
@@ -1426,8 +1431,48 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
     }
   };
 
-  // Fast Wave 1 (Main Tier: SkyStream + Nuvio + Stremio) emits fastest verified mirror first!
-  await runBounded(wave1, LOW_MEM_MODE ? 6500 : 4800);
+  // Fast-Lane Sprint (t=0): launch empirically fastest Movy + MovieBlast + NetMirror + Castle TV
+  // independently of bounded queue so a slow Stremio/VM plugin can NEVER delay first verified mirror!
+  const fastLane = [];
+  if (enriched.tmdbId) {
+    for (const id of ['movy', 'movieblast']) {
+      const t = tasks.find((x) => x.key === `nuvio:${id}`);
+      if (t) {
+        fastLane.push(
+          t.run().then((raw) => processBatch(raw)).catch(() => {}),
+        );
+      }
+    }
+  }
+  for (const pkg of ['com.netmirror.skystream', 'com.igris.repo.castletv']) {
+    const t = tasks.find((x) => x.key === `sky:${pkg}`);
+    if (t) {
+      fastLane.push(
+        t.run().then((raw) => processBatch(raw)).catch(() => {}),
+      );
+    }
+  }
+
+  // Wait briefly for Fast-Lane first stream (emits instantly as soon as ANY fast mirror verifies!)
+  if (fastLane.length > 0) {
+    await Promise.race([
+      Promise.allSettled(fastLane),
+      new Promise((r) => setTimeout(r, LOW_MEM_MODE ? 3800 : 2800)),
+    ]);
+  }
+
+  // Remaining Wave 1 (skip keys already launched in Fast-Lane so we never double-hit!)
+  const fastKeys = new Set(['nuvio:movy', 'nuvio:movieblast', 'sky:com.netmirror.skystream', 'sky:com.igris.repo.castletv']);
+  const wave1Remaining = wave1.filter((t) => !fastKeys.has(t.key));
+  await runBounded(wave1Remaining, LOW_MEM_MODE ? 5500 : 4200);
+
+  // Run Wave 2/3 when needed (and wait for any in-flight Fast-Lane tasks if still 0 verified)
+  if (accumulated.length === 0 && fastLane.length > 0) {
+    await Promise.race([Promise.allSettled(fastLane), new Promise((r) => setTimeout(r, 4500))]);
+    if (pendingProbes.length > 0) {
+      await Promise.race([Promise.allSettled(pendingProbes), new Promise((r) => setTimeout(r, 2600))]);
+    }
+  }
 
   // Smart Cascade Wave 2: run whenever < 5 mirrors OR < 2 distinct ecosystems responded OR deep cascade requested
   const distinctEcosystems = new Set(accumulated.map((s) => s.ecosystem || detectStreamEcosystem(s.providerKey || '')));
