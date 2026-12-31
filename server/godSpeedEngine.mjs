@@ -1406,27 +1406,28 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
 
   const runBounded = async (list, capMs) => {
     const deadline = Date.now() + capMs;
-    const workerCount = Math.min(LOW_MEM_MODE ? 8 : 12, list.length);
+    // Keep concurrency gentle on 0.5-CPU Render free tier so JS VM tasks never starve the event loop!
+    const workerCount = Math.min(LOW_MEM_MODE ? 4 : 10, list.length);
     let idx = 0;
     const workers = Array.from({ length: workerCount }, async () => {
       while (idx < list.length && Date.now() < deadline) {
         const t = list[idx++];
-        const rem = Math.max(500, deadline - Date.now());
+        const rem = Math.max(800, deadline - Date.now());
         const raw = await Promise.race([
           t.run().catch(() => []),
-          new Promise((r) => setTimeout(() => r([]), Math.min(rem, 3800))),
+          new Promise((r) => setTimeout(() => r([]), Math.min(rem, 5500))),
         ]);
         processBatch(raw);
       }
     });
     await Promise.race([Promise.allSettled(workers), new Promise((r) => setTimeout(r, capMs))]);
     if (pendingProbes.length > 0) {
-      await Promise.race([Promise.allSettled(pendingProbes), new Promise((r) => setTimeout(r, 2600))]);
+      await Promise.race([Promise.allSettled(pendingProbes), new Promise((r) => setTimeout(r, 3200))]);
     }
   };
 
   // Fast Wave 1 (Main Tier: SkyStream + Nuvio + Stremio) emits fastest verified mirror first!
-  await runBounded(wave1, LOW_MEM_MODE ? 5200 : 4200);
+  await runBounded(wave1, LOW_MEM_MODE ? 6500 : 4800);
 
   // Smart Cascade Wave 2: run whenever < 5 mirrors OR < 2 distinct ecosystems responded OR deep cascade requested
   const distinctEcosystems = new Set(accumulated.map((s) => s.ecosystem || detectStreamEcosystem(s.providerKey || '')));
