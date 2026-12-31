@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
+import 'services/api_service.dart';
 import 'services/store_service.dart';
 import 'screens/home_screen.dart';
 import 'screens/search_screen.dart';
@@ -57,6 +58,8 @@ class _SplashGateState extends State<_SplashGate> with SingleTickerProviderState
   void initState() {
     super.initState();
     _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..forward();
+    // Wake Render backend silently while the Sakura splash animation plays!
+    AirBluemApi.wakeBackend(widget.store.settings.serverUrl);
     _timer = Timer(const Duration(milliseconds: 1900), () {
       if (mounted) setState(() => _showSplash = false);
     });

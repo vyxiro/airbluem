@@ -150,6 +150,17 @@ async function synthesizeTmdbResponse(targetUrl, metaHint, mediaType, tmdbId) {
   };
 }
 
+const scriptCache = new Map(); // scraperId -> { code, script }
+
+function getCompiledScript(scraperId, code) {
+  const prev = scriptCache.get(scraperId);
+  if (prev && prev.code === code) return prev.script;
+  const script = new vm.Script(code, { filename: `nuvio_${scraperId}.js` });
+  if (scriptCache.size >= 80) scriptCache.delete(scriptCache.keys().next().value);
+  scriptCache.set(scraperId, { code, script });
+  return script;
+}
+
 export async function runNuvioScraper({
   scraperId,
   scraperName,
@@ -319,7 +330,7 @@ export async function runNuvioScraper({
   sandbox.self = sandbox;
 
   const ctx = vm.createContext(sandbox);
-  vm.runInContext(code, ctx, { timeout: 900 });
+  getCompiledScript(scraperId, code).runInContext(ctx, { timeout: 900 });
 
   const exported = moduleObj.exports || sandbox.exports;
   if (mode === 'settings') {

@@ -11,6 +11,7 @@ on:
   push:
     tags:
       - 'v5*'
+      - 'v6*'
 
 concurrency:
   group: airbluem-native-release

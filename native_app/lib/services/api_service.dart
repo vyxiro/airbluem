@@ -508,6 +508,13 @@ class AirBluemApi {
     return out.take(60).toList();
   }
 
+  static void wakeBackend(String serverUrl) {
+    final base = serverUrl.replaceAll(RegExp(r'/$'), '');
+    unawaited(
+      http.get(Uri.parse('$base/api/health')).timeout(const Duration(seconds: 6)).catchError((_) => http.Response('', 204)),
+    );
+  }
+
   static final Map<String, ({int atMs, List<StreamSource> streams})> _streamCache = {};
   static const _streamCacheTtlMs = 5 * 60 * 1000;
 

@@ -49,7 +49,8 @@ class _ResilientPosterState extends State<ResilientPoster> {
     return CachedNetworkImage(
       imageUrl: cands[_idx],
       fit: widget.fit,
-      fadeInDuration: const Duration(milliseconds: 220),
+      memCacheWidth: 360,
+      fadeInDuration: const Duration(milliseconds: 180),
       placeholder: (_, __) => Container(color: AirBluemTheme.surface),
       errorWidget: (_, __, ___) {
         WidgetsBinding.instance.addPostFrameCallback((_) {

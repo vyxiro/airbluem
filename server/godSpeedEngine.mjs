@@ -250,7 +250,59 @@ function createTtlCache(maxEntries, ttlMs) {
   };
 }
 
-export const streamResultCache = createTtlCache(120, 5 * 60_000);
+const STREAM_CACHE_FILE = path.join(DATA_DIR, 'stream-cache.json');
+const STREAM_FRESH_TTL_MS = 15 * 60_000;
+const STREAM_STALE_TTL_MS = 2 * 60 * 60_000;
+
+export const streamResultCache = createTtlCache(200, STREAM_STALE_TTL_MS);
+const streamResultMeta = new Map(); // cacheKey -> { at }
+let streamCacheLoaded = false;
+let streamCacheSaveTimer = null;
+
+async function ensureStreamCacheLoaded() {
+  if (streamCacheLoaded) return;
+  streamCacheLoaded = true;
+  try {
+    const raw = await fs.readFile(STREAM_CACHE_FILE, 'utf8');
+    const obj = JSON.parse(raw);
+    const now = Date.now();
+    for (const [k, v] of Object.entries(obj || {})) {
+      if (v && Array.isArray(v.val) && v.val.length > 0 && now - Number(v.at || 0) < STREAM_STALE_TTL_MS) {
+        streamResultCache.set(k, v.val);
+        streamResultMeta.set(k, { at: Number(v.at) });
+      }
+    }
+  } catch {
+    // first boot or empty cache
+  }
+}
+
+function saveStreamCacheEntry(key, val) {
+  streamResultCache.set(key, val);
+  streamResultMeta.set(key, { at: Date.now() });
+  if (streamCacheSaveTimer) return;
+  streamCacheSaveTimer = setTimeout(async () => {
+    streamCacheSaveTimer = null;
+    try {
+      const out = {};
+      const now = Date.now();
+      let n = 0;
+      for (const [k, meta] of streamResultMeta.entries()) {
+        if (n >= 160) break;
+        const v = streamResultCache.get(k);
+        if (v && now - meta.at < STREAM_STALE_TTL_MS) {
+          out[k] = { at: meta.at, val: v };
+          n++;
+        }
+      }
+      await fs.writeFile(STREAM_CACHE_FILE, JSON.stringify(out), 'utf8');
+    } catch {
+      // non-fatal disk write
+    }
+  }, 1500);
+  streamCacheSaveTimer.unref?.();
+}
+
 export const searchResultCache = createTtlCache(100, 3 * 60_000);
 export const genericHttpCache = createTtlCache(250, 4 * 60_000);
 
@@ -1014,6 +1066,7 @@ const activeStreamRaces = new Map();
 
 export async function runFastStreamsEngine(params, onEvent = () => {}, signal = null) {
   await ensureStatsLoaded();
+  await ensureStreamCacheLoaded();
   const state = await loadState();
   const enriched = await ensureMediaIds(params);
   if (params.language && !enriched.originalLanguage) {
@@ -1032,11 +1085,17 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
 
   const cacheKey = `${buildStreamCacheKey({ ...enriched, season, episode })}:${qualityProfile}${debrid ? ':rd' : ''}`;
   const cached = streamResultCache.get(cacheKey);
-  if (cached && cached.length > 0) {
+  if (cached && cached.length > 0 && !params._forceBgRefresh) {
+    const meta = streamResultMeta.get(cacheKey);
+    const isFresh = meta && Date.now() - meta.at < STREAM_FRESH_TTL_MS;
     void prewarmStreamUrl(cached[0].url, cached[0].headers);
     onEvent({ type: 'meta', media: enriched });
-    onEvent({ type: 'streams', streams: cached, cached: true });
+    onEvent({ type: 'streams', streams: cached, cached: true, stale: !isFresh });
     onEvent({ type: 'done', total: cached.length, cached: true });
+    // Stale-While-Revalidate: serve instant <50ms hit, refresh expiring tokens quietly in background!
+    if (!isFresh && !activeStreamRaces.has(cacheKey)) {
+      void runFastStreamsEngine({ ...params, _forceBgRefresh: true }, () => {}).catch(() => {});
+    }
     return { media: enriched, streams: cached, cached: true };
   }
 
@@ -1287,7 +1346,7 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
   }
 
   if (accumulated.length > 0) {
-    streamResultCache.set(cacheKey, accumulated);
+    saveStreamCacheEntry(cacheKey, accumulated);
   }
   broadcast({ type: 'done', total: accumulated.length });
   return { media: enriched, streams: accumulated };
@@ -1594,28 +1653,30 @@ export async function runFastSearchEngine(query, onEvent = () => {}, signal = nu
 }
 
 export async function warmOnBoot() {
-  if (LOW_MEM_MODE) {
-    // Keep 512MB cloud container boot memory near idle until first user navigation
-    await ensureStatsLoaded().catch(() => {});
-    return;
-  }
-  await new Promise((r) => setTimeout(r, 1500));
+  await ensureStatsLoaded().catch(() => {});
+  await ensureStreamCacheLoaded().catch(() => {});
+  await new Promise((r) => setTimeout(r, LOW_MEM_MODE ? 8000 : 1500));
   try {
-    await ensureStatsLoaded();
+    // Skip aggressive boot warming if container RSS is already high
+    if (LOW_MEM_MODE && process.memoryUsage().rss > 360 * 1024 * 1024) return;
     const res = await undiciFetch('https://v3-cinemeta.strem.io/catalog/movie/top.json', {
       dispatcher: probePool,
       signal: AbortSignal.timeout(4000),
     });
     if (!res.ok) return;
     const data = await res.json();
-    const topItem = data?.metas?.[0];
-    if (topItem?.name) {
-      await runFastStreamsEngine({
-        title: topItem.name,
-        imdbId: topItem.imdb_id || topItem.id,
-        tmdbId: topItem.moviedb_id ? String(topItem.moviedb_id) : undefined,
-        type: 'movie',
-      }).catch(() => {});
+    const limit = LOW_MEM_MODE ? 2 : 4;
+    for (const topItem of (data?.metas || []).slice(0, limit)) {
+      if (LOW_MEM_MODE && process.memoryUsage().rss > 360 * 1024 * 1024) break;
+      if (topItem?.name) {
+        await runFastStreamsEngine({
+          title: topItem.name,
+          imdbId: topItem.imdb_id || topItem.id,
+          tmdbId: topItem.moviedb_id ? String(topItem.moviedb_id) : undefined,
+          type: 'movie',
+        }).catch(() => {});
+      }
+      await new Promise((r) => setTimeout(r, 1200));
     }
   } catch {
     // Non-fatal boot warmup

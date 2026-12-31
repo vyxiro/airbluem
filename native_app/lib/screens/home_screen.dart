@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models.dart';
 import '../services/api_service.dart';
@@ -68,8 +70,72 @@ class _HomeScreenState extends State<HomeScreen> {
     return source.take(8).toList();
   }
 
+  static const _kHomeSwr = 'airbluem_home_swr_v6';
+
+  Future<void> _restoreSwrSnapshot() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_kHomeSwr);
+      if (raw == null || raw.isEmpty) return;
+      final j = jsonDecode(raw) as Map<String, dynamic>;
+      final top = (j['top10'] as List? ?? []).whereType<Map<String, dynamic>>().map(MediaItem.fromJson).toList();
+      final st = (j['state'] as List? ?? []).whereType<Map<String, dynamic>>().map(MediaItem.fromJson).toList();
+      final shelves = (j['shelves'] as List? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map((s) => FeedSection(
+                title: (s['title'] ?? '').toString(),
+                badge: s['badge']?.toString(),
+                items: (s['items'] as List? ?? []).whereType<Map<String, dynamic>>().map(MediaItem.fromJson).toList(),
+              ))
+          .where((s) => s.items.isNotEmpty)
+          .toList();
+      if (mounted && (top.isNotEmpty || shelves.isNotEmpty)) {
+        setState(() {
+          _dailyTop10 = top;
+          _stateTrending = st;
+          _homeShelves = shelves;
+          _stateLabel = (j['stateLabel'] ?? '').toString();
+          _loading = false;
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveSwrSnapshot() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _kHomeSwr,
+        jsonEncode({
+          'stateLabel': _stateLabel,
+          'top10': _dailyTop10.take(10).map((e) => e.toJson()).toList(),
+          'state': _stateTrending.take(18).map((e) => e.toJson()).toList(),
+          'shelves': _homeShelves
+              .take(6)
+              .map((s) => {'title': s.title, 'badge': s.badge, 'items': s.items.take(16).map((e) => e.toJson()).toList()})
+              .toList(),
+        }),
+      );
+    } catch (_) {}
+  }
+
+  void _prewarmLikelyPlays() {
+    final base = widget.store.settings.serverUrl;
+    if (widget.store.history.isNotEmpty) {
+      AirBluemApi.prewarmStreams(item: widget.store.history.first.item, serverUrl: base);
+    }
+    final slides = _currentHeroSlides();
+    if (slides.isNotEmpty) {
+      AirBluemApi.prewarmStreams(item: slides.first, serverUrl: base);
+    }
+  }
+
   Future<void> _boot() async {
-    setState(() => _loading = true);
+    // Render cached Home instantaneously (<50ms SWR), then silently refresh live!
+    await _restoreSwrSnapshot();
+    if (_dailyTop10.isEmpty && _homeShelves.isEmpty) {
+      setState(() => _loading = true);
+    }
     var regionCode = widget.store.settings.preferredRegion;
     var stateLang = widget.store.settings.preferredStateLang;
 
@@ -95,6 +161,8 @@ class _HomeScreenState extends State<HomeScreen> {
       _stateLabel = AirBluemApi.stateLabels[stateLang] ?? '';
       _loading = false;
     });
+    unawaited(_saveSwrSnapshot());
+    _prewarmLikelyPlays();
 
     if (_activeLang != 'all' && _langItems == null) {
       final l = await AirBluemApi.fetchLanguageFeed(_activeLang);

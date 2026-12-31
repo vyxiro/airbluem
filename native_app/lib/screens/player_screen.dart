@@ -351,11 +351,14 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
     try {
       final np = _player.platform as dynamic;
       final s = widget.store.settings;
-      // Smooth seeking with direct-CDN segments (no aggressive reconnect thrash!)
+      // Profile-tuned fast start & seeking (instant frame 1 + rock-solid 1GB TV RAM budget!)
+      final qp = widget.store.settings.qualityProfile;
       await np.setProperty('cache', 'yes');
-      await np.setProperty('cache-secs', '25');
+      await np.setProperty('cache-pause-wait', '1');
+      await np.setProperty('cache-secs', qp == 'data_saver' ? '12' : qp == 'tv_hq' ? '35' : '25');
+      await np.setProperty('demuxer-readahead-secs', qp == 'data_saver' ? '8' : qp == 'tv_hq' ? '30' : '20');
       await np.setProperty('demuxer-seekable-cache', 'yes');
-      await np.setProperty('demuxer-max-bytes', '67108864');
+      await np.setProperty('demuxer-max-bytes', qp == 'data_saver' ? '16777216' : qp == 'tv_hq' ? '100663296' : '67108864');
       await np.setProperty('hr-seek', 'no');
       if (s.crispEnhancer) {
         await np.setProperty('contrast', '6');
@@ -752,6 +755,9 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
   }
 
   void _showQualitySheet() {
+    final videoTracks = _player.state.tracks.video
+        .where((v) => v.id != 'no' && v.id != 'auto' && ((v.h ?? 0) > 0 || (v.w ?? 0) > 0))
+        .toList();
     showModalBottomSheet(
       context: context,
       backgroundColor: const Color(0xF508080E),
@@ -760,10 +766,44 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
         shrinkWrap: true,
         padding: const EdgeInsets.all(18),
         children: [
+          if (videoTracks.length > 1) ...[
+            const Text('INSTANT QUALITY (ZERO RELOAD)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AirBluemTheme.secondary, letterSpacing: 1)),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                ChoiceChip(
+                  label: const Text('Auto'),
+                  selected: _player.state.track.video.id == 'auto',
+                  selectedColor: AirBluemTheme.primary,
+                  backgroundColor: AirBluemTheme.surface2,
+                  onSelected: (_) {
+                    _player.setVideoTrack(VideoTrack.auto());
+                    Navigator.pop(ctx);
+                    _showOsd('Quality: Auto');
+                  },
+                ),
+                for (final vt in videoTracks)
+                  ChoiceChip(
+                    label: Text(vt.h != null && vt.h! > 0 ? '${vt.h}p' : '${vt.w}w'),
+                    selected: _player.state.track.video.id == vt.id,
+                    selectedColor: AirBluemTheme.primary,
+                    backgroundColor: AirBluemTheme.surface2,
+                    onSelected: (_) {
+                      _player.setVideoTrack(vt);
+                      Navigator.pop(ctx);
+                      _showOsd('Quality: ${vt.h ?? vt.w}p');
+                    },
+                  ),
+              ],
+            ),
+            const Divider(color: AirBluemTheme.border, height: 22),
+          ],
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text('MIRRORS & QUALITY', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AirBluemTheme.textMuted, letterSpacing: 1)),
+              const Text('MIRRORS & SERVERS', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AirBluemTheme.textMuted, letterSpacing: 1)),
               TextButton.icon(
                 onPressed: () {
                   Navigator.pop(ctx);
