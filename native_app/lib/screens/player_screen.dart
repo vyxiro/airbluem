@@ -50,6 +50,9 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
   bool _hasStartedPlayback = false;
   int _lastGoodPosSec = 0;
   int _pendingResumeSec = 0;
+  int _openEpoch = 0;
+  bool _isSwitching = false;
+  Timer? _resumeSeekTimer;
   bool _slowSeekHint = false;
   Timer? _slowSeekTimer;
   double? _dragMs;
@@ -228,7 +231,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
       }
     }));
     _subs.add(_player.stream.position.listen((pos) {
-      if (!mounted) return;
+      if (!mounted || _isSwitching) return;
       if (pos.inMilliseconds > 500) {
         _stallTimer?.cancel();
         _hasStartedPlayback = true;
@@ -245,17 +248,22 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
       }
     }));
     _subs.add(_player.stream.duration.listen((dur) {
-      if (!mounted) return;
+      if (!mounted || _isSwitching) return;
       if (dur.inSeconds > 0) {
         _stallTimer?.cancel();
-        // Reliable delayed post-open seek so HLS demuxers finish indexing before jumping
+        // ONE clean delayed post-open seek (no duplicate start:+seek collision!)
         if (_pendingResumeSec > 5 && _pendingResumeSec < dur.inSeconds - 2) {
           final targetSec = _pendingResumeSec;
+          final myEpoch = _openEpoch;
           _lastGoodPosSec = targetSec;
-          Timer(const Duration(milliseconds: 220), () {
-            if (!mounted || _pendingResumeSec != targetSec) return;
+          _resumeSeekTimer?.cancel();
+          _resumeSeekTimer = Timer(const Duration(milliseconds: 280), () {
+            if (!mounted || myEpoch != _openEpoch || _pendingResumeSec != targetSec) return;
             _pendingResumeSec = 0;
-            _player.seek(Duration(seconds: targetSec));
+            // Skip seek if the stream already landed near the target timestamp
+            if ((_player.state.position.inSeconds - targetSec).abs() > 12) {
+              _player.seek(Duration(seconds: targetSec));
+            }
           });
         } else if (dur.inSeconds > 5 && _pendingResumeSec > 0) {
           _pendingResumeSec = 0;
@@ -380,6 +388,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
   }
 
   void _onPlayerError(String rawErr) {
+    if (_isSwitching) return;
     final err = rawErr.toLowerCase();
     // Ignore benign / transient libmpv notifications triggered while scrubbing or loading subtitles
     if (err.contains('subtitle') ||
@@ -420,7 +429,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
     });
   }
 
-  void _openStream(int idx, {String? explicitTarget, int resumeSec = 0}) {
+  Future<void> _openStream(int idx, {String? explicitTarget, int resumeSec = 0, bool isManualSwitch = false}) async {
     if (_streams.isEmpty) {
       setState(() {
         _buffering = false;
@@ -428,41 +437,69 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
       });
       return;
     }
+    final myEpoch = ++_openEpoch;
     final safeIdx = idx.clamp(0, _streams.length - 1);
     final src = _streams[safeIdx];
     final candidates = src.playbackCandidates();
     var target = explicitTarget ?? (candidates.isNotEmpty ? candidates.first : src.url);
     final isProxy = target.contains('/api/proxy');
-    // Request direct open-CDN video segments (16.4x faster seeking!) on initial proxy attempt;
+    // Request direct open-CDN video segments on initial proxy attempt;
     // explicit fallback retries omit native=1 to use full proxy if user's ISP blocks the segment host.
     if (isProxy && explicitTarget == null && !target.contains('native=1')) {
       target = '$target${target.contains('?') ? '&' : '?'}native=1';
     }
     final safeResume = resumeSec > 5 ? resumeSec : _lastGoodPosSec;
+    final wasAlreadyActive = _hasStartedPlayback || _duration > Duration.zero;
 
     _triedTargets.add(target);
+    _stallTimer?.cancel();
+    _slowSeekTimer?.cancel();
+    _resumeSeekTimer?.cancel();
     _pendingResumeSec = safeResume > 5 ? safeResume : 0;
     _lastGoodPosSec = safeResume > 5 ? safeResume : 0;
     _hasStartedPlayback = false;
-    _slowSeekHint = false;
-    _slowSeekTimer?.cancel();
+    _isSwitching = wasAlreadyActive;
+
     setState(() {
       _streamIdx = safeIdx;
       _usingProxy = isProxy;
       _errorMsg = null;
       _buffering = true;
+      _slowSeekHint = false;
+      _duration = Duration.zero;
+      _buffer = Duration.zero;
+      if (safeResume > 5) _position = Duration(seconds: safeResume);
     });
+    if (isManualSwitch) _showOsd('Switching to ${src.quality}…');
 
-    // Only attach raw upstream headers on direct CDN calls (proxy injects exact headers server-side)
-    // Actual precise seek also fires once duration > 0 so HLS mirrors NEVER restart from 00:00!
-    _player.open(
+    // Cleanly stop active hardware decoder (VideoToolbox / MediaCodec) before opening the new mirror
+    // so switching quality never leaves a frozen black video texture!
+    if (wasAlreadyActive) {
+      try {
+        await _player.stop().timeout(const Duration(milliseconds: 900));
+      } catch (_) {}
+      if (!mounted || myEpoch != _openEpoch) return;
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      if (!mounted || myEpoch != _openEpoch) return;
+    }
+
+    _isSwitching = false;
+    // Never pass start: AND run duration.listen seek together — pick ONE clean resume path!
+    final useInitialStart = !isProxy && safeResume > 5;
+    if (useInitialStart) _pendingResumeSec = 0;
+
+    await _player.open(
       Media(
         target,
         httpHeaders: isProxy ? const {} : src.headers,
-        start: safeResume > 5 ? Duration(seconds: safeResume) : null,
+        start: useInitialStart ? Duration(seconds: safeResume) : null,
       ),
+      play: true,
     );
-    if (_speed != 1.0) _player.setRate(_speed);
+    if (!mounted || myEpoch != _openEpoch) return;
+    if (_speed != 1.0) await _player.setRate(_speed);
+    // Re-apply Crisp Mode & subtitle preferences on fresh decoder open
+    unawaited(_applyMpvPreferences());
     _armStallFailover();
   }
 
@@ -738,7 +775,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
                 final cur = _lastGoodPosSec > 5 ? _lastGoodPosSec : _position.inSeconds;
                 Navigator.pop(ctx);
                 _triedTargets.clear();
-                _openStream(i, resumeSec: cur);
+                _openStream(i, resumeSec: cur, isManualSwitch: true);
               },
             ),
         ],
@@ -776,6 +813,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
     _osdTimer?.cancel();
     _stallTimer?.cancel();
     _slowSeekTimer?.cancel();
+    _resumeSeekTimer?.cancel();
     _nextEpTimer?.cancel();
     _seekDebounceTimer?.cancel();
     _focusNode.dispose();
@@ -1030,7 +1068,8 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
                     const SizedBox(height: 12),
                     _pillAction(Icons.swap_horiz_rounded, 'Slow? Switch Mirror', () {
                       setState(() => _slowSeekHint = false);
-                      _openStream((_streamIdx + 1) % _streams.length, resumeSec: _lastGoodPosSec);
+                      _triedTargets.clear();
+                      _openStream((_streamIdx + 1) % _streams.length, resumeSec: _lastGoodPosSec, isManualSwitch: true);
                     }),
                   ],
                 ],
