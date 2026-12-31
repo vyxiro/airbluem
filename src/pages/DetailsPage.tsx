@@ -86,6 +86,7 @@ export function DetailsPage() {
   const [selectedEpisode, setSelectedEpisode] = useState<Episode | undefined>(undefined);
   const [sources, setSources] = useState<ProviderSourceCard[]>([]);
   const [rankedStreams, setRankedStreams] = useState<StreamSource[]>([]);
+  const [failedCastImgs, setFailedCastImgs] = useState<Record<string, boolean>>({});
   const [sourceRetryNonce, setSourceRetryNonce] = useState(0);
   const [enrichedInfo, setEnrichedInfo] = useState<{
     languageCode?: string;
@@ -112,6 +113,10 @@ export function DetailsPage() {
     setSelectedLanguage('all');
     setSources([]);
     setRankedStreams([]);
+    setEnrichedInfo({});
+    setFailedCastImgs({});
+    enrichedForKeyRef.current = '';
+    lastRecLangRef.current = '';
   }, [id]);
 
   // Close modals cleanly with Escape key
@@ -790,6 +795,15 @@ export function DetailsPage() {
               <span>{showServers ? 'Hide Servers' : `Servers${filteredSources.length > 0 ? ` (${filteredSources.length})` : ''}`}</span>
               {resolvingSources && <Loader2 size={13} className="spin" />}
             </button>
+            <span style={{ fontSize: 12, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              {resolvingSources
+                ? filteredSources.length > 0
+                  ? `${filteredSources.length} verified · checking faster…`
+                  : 'Checking real servers…'
+                : rankedStreams[0]
+                  ? `${filteredSources.length} verified${rankedStreams[0].quality ? ` · ${rankedStreams[0].quality}` : ''}${rankedStreams[0].latencyMs ? ` · ${rankedStreams[0].latencyMs}ms` : ''}`
+                  : 'No verified server yet'}
+            </span>
           </div>
 
           {availableLanguages.length > 1 && (
@@ -1126,8 +1140,15 @@ export function DetailsPage() {
                       fontSize: 20,
                     }}
                   >
-                    {actor.image ? (
-                      <img src={actor.image} alt={actor.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    {actor.image && !failedCastImgs[actor.name] ? (
+                      <img
+                        src={actor.image}
+                        alt={actor.name}
+                        loading="lazy"
+                        decoding="async"
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        onError={() => setFailedCastImgs((prev) => ({ ...prev, [actor.name]: true }))}
+                      />
                     ) : (
                       actor.name.slice(0, 1)
                     )}

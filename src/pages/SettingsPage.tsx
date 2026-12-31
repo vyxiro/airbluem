@@ -14,7 +14,7 @@ import {
   Tv,
   Zap,
 } from 'lucide-react';
-import { cloudstreamApi, dohApi, regionApi, REGION_OPTIONS, type DetectedRegion } from '../api/client';
+import { cloudstreamApi, dohApi, regionApi, REGION_OPTIONS, STATE_LANG_OPTIONS, type DetectedRegion } from '../api/client';
 import { useApp } from '../context/AppContext';
 import type { CloudStreamRepo, DebridProvider, DohProvider, QualityProfile } from '../types';
 
@@ -335,6 +335,25 @@ export function SettingsPage() {
             {REGION_OPTIONS.map((r) => (
               <option key={r.code} value={r.code}>
                 {r.name} ({r.code})
+              </option>
+            ))}
+          </select>
+          <select
+            className="input"
+            style={{ maxWidth: 230 }}
+            value={settings.preferredStateLang || ''}
+            onChange={(e) => {
+              const code = e.target.value;
+              const match = STATE_LANG_OPTIONS.find((r) => r.code === code);
+              void updateSettings({
+                preferredStateLang: code,
+              });
+              notify('State Priority Updated', match?.name || 'Auto', 'success');
+            }}
+          >
+            {STATE_LANG_OPTIONS.map((r) => (
+              <option key={r.code || 'auto'} value={r.code}>
+                {r.name}
               </option>
             ))}
           </select>

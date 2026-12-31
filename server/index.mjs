@@ -300,6 +300,7 @@ app.put('/api/state', async (req, res) => {
           'preferredCatalogLang',
           'regionMode',
           'preferredRegion',
+          'preferredStateLang',
           'detectedRegion',
           'detectedRegionName',
           'detectedState',
@@ -1854,6 +1855,7 @@ app.post('/api/recommendations', async (req, res) => {
       limit = 16,
       region = '',
       language = '',
+      stateLang = '',
     } = req.body || {};
     const stremioType = type === 'series' ? 'series' : 'movie';
     const cleanGenres = matchValidGenres(genres);
@@ -1929,8 +1931,30 @@ app.post('/api/recommendations', async (req, res) => {
       return;
     }
 
-    // kind === 'forYou' — IMDb Daily Top 10 + Top Rated + Region Trending + Personalized Picks
+    // kind === 'forYou' — IMDb Daily Top 10 + State-Level Priority + Region Trending + Personalized Picks
     const regionCode = String(region || '').toUpperCase();
+    const effStateLang = String(stateLang || '').toLowerCase().slice(0, 2);
+    const STATE_LABELS = {
+      ml: 'Malayalam · Kerala',
+      ta: 'Tamil · Tamil Nadu',
+      te: 'Telugu · Telangana/AP',
+      kn: 'Kannada · Karnataka',
+      bn: 'Bengali · West Bengal',
+      mr: 'Marathi · Maharashtra',
+      gu: 'Gujarati · Gujarat',
+      pa: 'Punjabi · Punjab',
+      hi: 'Hindi · India',
+      ja: 'Anime · Japan',
+      ko: 'Korean · South Korea',
+    };
+    const stateTask =
+      effStateLang === 'ml'
+        ? fetchCatalogSwr('https://tcl65.pythonanywhere.com/catalog/movie/ml_movies_latest.json', 45 * 60_000)
+        : ['ta', 'te', 'hi', 'kn', 'bn', 'mr', 'gu', 'pa'].includes(effStateLang)
+          ? fetchCatalogSwr(`https://indian-regional-catalog.vercel.app/catalog/movie/${effStateLang}.json`, 45 * 60_000)
+          : effStateLang === 'ja'
+            ? fetchCatalogSwr('https://anime-kitsu.strem.fun/catalog/anime/kitsu-anime-trending.json', 45 * 60_000)
+            : Promise.resolve({ metas: [] });
     const regionalTask =
       regionCode === 'IN'
         ? fetchCatalogSwr(`${INDIASTREAMS_BASE}/catalog/movie/trendingmovies.json`, 45 * 60_000)
@@ -1938,13 +1962,14 @@ app.post('/api/recommendations', async (req, res) => {
           ? fetchCatalogSwr('https://anime-kitsu.strem.fun/catalog/anime/kitsu-anime-trending.json', 45 * 60_000)
           : Promise.resolve({ metas: [] });
 
-    const [traktMov, traktSer, imdbTopMov, imdbTopSer, indiaRec, regionalRes] = await Promise.allSettled([
+    const [traktMov, traktSer, imdbTopMov, imdbTopSer, indiaRec, regionalRes, stateRes] = await Promise.allSettled([
       fetchCatalogSwr(`${TRAKT_BASE}/catalog/trakt/trakt_trending_movies.json`, 30 * 60_000),
       fetchCatalogSwr(`${TRAKT_BASE}/catalog/trakt/trakt_trending_series.json`, 30 * 60_000),
       fetchCatalogSwr(`${CINEMETA_BASE}/catalog/movie/imdbRating.json`, 60 * 60_000),
       fetchCatalogSwr(`${CINEMETA_BASE}/catalog/series/imdbRating.json`, 60 * 60_000),
       fetchCatalogSwr(`${INDIASTREAMS_BASE}/catalog/movie/recmov.json`, 60 * 60_000),
       regionalTask,
+      stateTask,
     ]);
 
     const collect = (settledRes, fallbackType, maxN = 24) => {
@@ -1967,11 +1992,14 @@ app.post('/api/recommendations', async (req, res) => {
     const topRatedSeries = collect(imdbTopSer, 'series', 24).sort((a, b) => (b.score || 0) - (a.score || 0));
     const curRec = collect(indiaRec, 'movie', 24);
     const regionalTrending = collect(regionalRes, 'movie', 20);
+    const stateTrending = collect(stateRes, 'movie', 20);
+    const stateLabel = stateTrending.length > 0 ? STATE_LABELS[effStateLang] || '' : '';
 
-    // Personalize Recommended For You using user's history/bookmark genres
+    // Personalize Recommended For You using user's history/bookmark genres + gentle state boost
     const userGenres = new Set(cleanGenres.map((g) => g.toLowerCase()));
+    const stateIdSet = new Set(stateTrending.map((x) => x.imdbId));
     const combinedMap = new Map();
-    for (const item of [...dailyMovies, ...dailySeries, ...topRatedMovies, ...topRatedSeries, ...curRec, ...regionalTrending]) {
+    for (const item of [...dailyMovies, ...dailySeries, ...topRatedMovies, ...topRatedSeries, ...curRec, ...regionalTrending, ...stateTrending.slice(0, 6)]) {
       if (!excludeSet.has(item.imdbId) && !combinedMap.has(item.imdbId)) {
         combinedMap.set(item.imdbId, item);
       }
@@ -1984,6 +2012,7 @@ app.post('/api/recommendations', async (req, res) => {
             if (userGenres.has(g.toLowerCase())) s += 26;
           }
         }
+        if (stateIdSet.has(item.imdbId)) s += 8;
         if (item.year && item.year >= 2024) s += 8;
         return { item, score: s };
       })
@@ -2010,6 +2039,9 @@ app.post('/api/recommendations', async (req, res) => {
       topRatedMovies,
       topRatedSeries,
       regionalTrending,
+      stateTrending,
+      stateLabel,
+      stateLang: effStateLang,
       region: regionCode || 'GLOBAL',
       forYou,
     });

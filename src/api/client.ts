@@ -485,6 +485,20 @@ export const REGION_OPTIONS = [
   { code: 'PH', name: 'Philippines' },
 ] as const;
 
+export const STATE_LANG_OPTIONS = [
+  { code: '', name: 'Auto (From IP State)' },
+  { code: 'ml', name: 'Kerala · Malayalam' },
+  { code: 'ta', name: 'Tamil Nadu · Tamil' },
+  { code: 'te', name: 'Telangana/AP · Telugu' },
+  { code: 'kn', name: 'Karnataka · Kannada' },
+  { code: 'hi', name: 'All India · Hindi' },
+  { code: 'bn', name: 'West Bengal · Bengali' },
+  { code: 'mr', name: 'Maharashtra · Marathi' },
+  { code: 'gu', name: 'Gujarat · Gujarati' },
+  { code: 'pa', name: 'Punjab · Punjabi' },
+  { code: 'ja', name: 'Japan · Anime' },
+] as const;
+
 export const regionApi = {
   detect: (refresh = false) =>
     apiJson<DetectedRegion>(`/api/region/detect${refresh ? '?refresh=1' : ''}`),
@@ -497,6 +511,9 @@ export interface ForYouRecsResponse {
   topRatedMovies: MediaItem[];
   topRatedSeries: MediaItem[];
   regionalTrending?: MediaItem[];
+  stateTrending?: MediaItem[];
+  stateLabel?: string;
+  stateLang?: string;
   region?: string;
   forYou: MediaItem[];
 }
@@ -545,7 +562,7 @@ export const recommendApi = {
       method: 'POST',
       body: JSON.stringify({ kind: 'similar', ...payload }),
     }),
-  forYou: (payload: { genres?: string[]; excludeIds?: string[]; region?: string } = {}) =>
+  forYou: (payload: { genres?: string[]; excludeIds?: string[]; region?: string; stateLang?: string } = {}) =>
     apiJson<ForYouRecsResponse>('/api/recommendations', {
       method: 'POST',
       body: JSON.stringify({ kind: 'forYou', ...payload }),

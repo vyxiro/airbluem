@@ -181,6 +181,9 @@ export function HomePage() {
   const [dailyTop10, setDailyTop10] = useState<MediaItem[]>([]);
   const [forYouItems, setForYouItems] = useState<MediaItem[]>([]);
   const [regionalTrending, setRegionalTrending] = useState<MediaItem[]>([]);
+  const [stateTrending, setStateTrending] = useState<MediaItem[]>([]);
+  const [stateLabel, setStateLabel] = useState<string>('');
+  const [activeStateLang, setActiveStateLang] = useState<string>('');
   const [activeRegionCode, setActiveRegionCode] = useState<string>('');
   const [regionLabel, setRegionLabel] = useState<string>('');
   const [regionSuggestedBanner, setRegionSuggestedBanner] = useState<{
@@ -216,6 +219,7 @@ export function HomePage() {
     if (mode === 'manual' && state.settings.preferredRegion) {
       setActiveRegionCode(state.settings.preferredRegion);
       setRegionLabel(state.settings.preferredRegion === 'IN' ? 'India' : state.settings.preferredRegion);
+      setActiveStateLang(state.settings.preferredStateLang || '');
       return;
     }
     void regionApi
@@ -224,6 +228,7 @@ export function HomePage() {
         if (cancelled || !info?.countryCode) return;
         setActiveRegionCode(info.countryCode);
         setRegionLabel(info.countryName || info.countryCode);
+        setActiveStateLang(state.settings.preferredStateLang || (info.suggestedLang !== 'en' ? info.suggestedLang : ''));
         if (
           state.settings.detectedRegion !== info.countryCode ||
           state.settings.detectedState !== info.regionName ||
@@ -262,21 +267,29 @@ export function HomePage() {
     const taste = getUserTaste();
     const effRegion =
       activeRegionCode || state.settings.preferredRegion || state.settings.detectedRegion || '';
+    const effStateLang = state.settings.preferredStateLang || activeStateLang || '';
     void recommendApi
-      .forYou({ ...taste, region: effRegion })
+      .forYou({ ...taste, region: effRegion, stateLang: effStateLang })
       .then((res) => {
         if (cancelled) return;
         if (res.dailyTop10?.length) setDailyTop10(res.dailyTop10);
         if (res.forYou?.length) setForYouItems(res.forYou);
         if (res.regionalTrending?.length) setRegionalTrending(res.regionalTrending);
         else setRegionalTrending([]);
+        if (res.stateTrending?.length) {
+          setStateTrending(res.stateTrending);
+          setStateLabel(res.stateLabel || '');
+        } else {
+          setStateTrending([]);
+          setStateLabel('');
+        }
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [Boolean(state), activeRegionCode, state?.settings.preferredRegion, state?.history.length, state?.bookmarks.length]);
+  }, [Boolean(state), activeRegionCode, activeStateLang, state?.settings.preferredRegion, state?.settings.preferredStateLang, state?.history.length, state?.bookmarks.length]);
 
   // Ensure selected language (e.g. Malayalam) ALWAYS reloads on page refresh / cold reload!
   useEffect(() => {
@@ -984,6 +997,16 @@ export function HomePage() {
                 </>
               );
             })()}
+
+            {activeOtt === 'all' && activeLang === 'all' && stateTrending.length >= 4 && (
+              <MediaRow
+                title={`Trending in ${stateLabel || 'Your State'}`}
+                badge="STATE"
+                items={stateTrending}
+                onSelect={openDetails}
+                onViewAll={() => setViewAll({ title: `Trending in ${stateLabel || 'Your State'}`, items: stateTrending })}
+              />
+            )}
 
             {activeOtt === 'all' && activeLang === 'all' && regionalTrending.length >= 4 && (
               <MediaRow

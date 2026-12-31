@@ -18,7 +18,7 @@ import { installSkyPackage, resolveRepoUrl } from './skyJsEngine.mjs';
 import { invalidateNuvioCodeCache } from './nuvioEngine.mjs';
 import { isAllowedPublicUrl } from './proxy.mjs';
 
-const BOOTSTRAP_VERSION = 11;
+const BOOTSTRAP_VERSION = 12;
 
 async function mapPool(items, limit, worker) {
   const results = [];
@@ -219,7 +219,10 @@ export async function ensureAllLibrariesBootstrapped(force = false) {
 
   const finalState = await updateState((s) => {
     s.addons = (s.addons || []).filter(isAllowedAddon);
-    const aMap = new Map(s.addons.map((a) => [a.id, a]));
+    const aMap = new Map(s.addons.filter((a) => a?.id !== 'community.PMW').map((a) => [a.id, a]));
+    if (aMap.has('com.comet.elfhosted') && (s.bootstrapVersion || 0) < 12) {
+      aMap.set('com.comet.elfhosted', { ...aMap.get('com.comet.elfhosted'), enabled: false });
+    }
     for (const pre of PREINSTALLED_ADDONS) {
       const existing = aMap.get(pre.id);
       if (!existing && isAllowedAddon(pre)) {

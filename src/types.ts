@@ -183,6 +183,7 @@ export interface AppSettings {
   preferredCatalogLang?: string;
   regionMode?: 'auto' | 'manual';
   preferredRegion?: string;
+  preferredStateLang?: string;
   detectedRegion?: string;
   detectedRegionName?: string;
   detectedState?: string;

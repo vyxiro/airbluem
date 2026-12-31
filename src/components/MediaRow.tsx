@@ -31,7 +31,6 @@ export function MediaCard({
   eager?: boolean;
 }) {
   const [imgError, setImgError] = useState(false);
-  const [imgLoaded, setImgLoaded] = useState(eager);
   const [fallbackSrc, setFallbackSrc] = useState<string | null>(null);
   const { state } = useApp();
   const showTitle = (state?.settings.titlePosition || 'below') !== 'hidden';
@@ -58,7 +57,7 @@ export function MediaCard({
           <img
             src={effectiveSrc}
             alt={item.title}
-            className={`media-poster${imgLoaded ? ' loaded' : ''}`}
+            className={`media-poster${eager ? '' : ' fade-in'}`}
             loading={eager ? 'eager' : 'lazy'}
             decoding="async"
             onLoad={(e) => {
@@ -66,8 +65,6 @@ export function MediaCard({
                 setFallbackSrc(
                   `/api/poster?url=${encodeURIComponent(effectiveSrc)}&imdb=${encodeURIComponent(item.imdbId || '')}&title=${encodeURIComponent(item.title)}&year=${encodeURIComponent(String(item.year || ''))}`,
                 );
-              } else {
-                setImgLoaded(true);
               }
             }}
             onError={() => {
@@ -304,6 +301,57 @@ export function MediaRow({
   );
 }
 
+function TopTenPoster({ item }: { item: MediaItem }) {
+  const [fallbackSrc, setFallbackSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const effectiveSrc = fallbackSrc || item.posterUrl;
+  const proxyUrl = `/api/poster?url=${encodeURIComponent(item.posterUrl || '')}&imdb=${encodeURIComponent(item.imdbId || '')}&title=${encodeURIComponent(item.title)}&year=${encodeURIComponent(String(item.year || ''))}`;
+
+  if (!effectiveSrc || failed) {
+    return (
+      <div
+        className="media-poster"
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 6,
+          padding: 10,
+          textAlign: 'center',
+          background: 'var(--surface-glass)',
+          color: 'var(--text-muted)',
+        }}
+      >
+        <Film size={22} />
+        <span style={{ fontSize: 11, fontWeight: 600 }}>{item.title}</span>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={effectiveSrc}
+      alt={item.title}
+      className="media-poster fade-in"
+      loading="eager"
+      decoding="async"
+      onLoad={(e) => {
+        if (e.currentTarget.naturalWidth <= 2 && !fallbackSrc && !effectiveSrc.startsWith('/api/poster')) {
+          setFallbackSrc(proxyUrl);
+        }
+      }}
+      onError={() => {
+        if (!fallbackSrc && !effectiveSrc.startsWith('/api/poster')) {
+          setFallbackSrc(proxyUrl);
+        } else {
+          setFailed(true);
+        }
+      }}
+    />
+  );
+}
+
 export function TopTenRow({
   title = 'Top 10 Today',
   items,
@@ -357,13 +405,7 @@ export function TopTenRow({
                 {idx + 1}
               </span>
               <div className="top10-poster-wrap">
-                {item.posterUrl ? (
-                  <img src={item.posterUrl} alt={item.title} className="media-poster" loading="lazy" decoding="async" />
-                ) : (
-                  <div className="media-poster" style={{ display: 'grid', placeItems: 'center', background: 'var(--surface)' }}>
-                    <Film size={24} />
-                  </div>
-                )}
+                <TopTenPoster item={item} />
               </div>
             </div>
           ))}
