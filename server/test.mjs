@@ -15,7 +15,7 @@ import {
 } from './storage.mjs';
 import { applyDohSettings, getDohStatus } from './dohResolver.mjs';
 import { invokeSkyPlugin, resolveRepoUrl } from './skyJsEngine.mjs';
-import { isAllowedPublicUrl, resolveMagicStreamUrl, srtToVtt, getInlineM3u8 } from './proxy.mjs';
+import { isAllowedPublicUrl, resolveMagicStreamUrl, srtToVtt, shiftVttTimestamps, getInlineM3u8 } from './proxy.mjs';
 import { ensureMediaIds, rankStreamsList, detectStreamLanguages, scoreTitleMatch } from './godSpeedEngine.mjs';
 import { findFfmpegBins, inspectMediaStream } from './vlcEngine.mjs';
 import { handlePosterProxy } from './posterProxy.mjs';
@@ -73,8 +73,16 @@ async function run() {
   assert.equal(isAllowedPublicUrl('http://192.168.1.1/a'), false);
   assert.equal(isAllowedPublicUrl('file:///etc/passwd'), false);
 
-  const vtt = srtToVtt('1\r\n00:00:01,500 --> 00:00:04,000\r\nHello AirBluem\r\n');
+  const vtt = srtToVtt('1\r\n0:00:01,500 --> 0:00:04,000\r\nHello AirBluem\r\n');
   assert.ok(vtt.startsWith('WEBVTT') && vtt.includes('00:00:01.500 --> 00:00:04.000'), 'SRT->VTT conversion failed');
+  const cleanedNotice = srtToVtt(
+    '1\n00:00:00,500 --> 00:00:06,500\nRosettaSubs moved — reinstall from Community Addons\n\n2\n00:00:10,000 --> 00:00:12,500\nReal Cue\n',
+  );
+  assert.ok(!cleanedNotice.includes('RosettaSubs moved') && cleanedNotice.includes('Real Cue'), 'Legacy RosettaSubs warning cue should be stripped');
+  const shifted = shiftVttTimestamps('WEBVTT\n\n00:00:02.000 --> 00:00:04.000\nEarly\n\n00:00:10.000 --> 00:00:12.500\nMain\n', -5);
+  assert.ok(!shifted.includes('Early') && shifted.includes('00:00:05.000 --> 00:00:07.500'), 'VTT timestamp shifting failed');
+  const rosetta = PREINSTALLED_ADDONS.find((a) => a.id === 'org.stremio.rosettasubs');
+  assert.ok(rosetta && rosetta.manifestUrl.includes('rosettasubs.mwatney.com'), 'RosettaSubs must use rosettasubs.mwatney.com');
 
   const m3u8Url = resolveMagicStreamUrl(`magic_m3u8:${Buffer.from('#EXTM3U\n').toString('base64')}`);
   assert.ok(m3u8Url.startsWith('/api/inline-m3u8/'));

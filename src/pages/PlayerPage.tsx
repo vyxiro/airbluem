@@ -177,6 +177,12 @@ export function PlayerPage() {
   const failedUrlsRef = useRef<Set<string>>(new Set());
   const nextEpWarmedRef = useRef<string>('');
   const remuxOffsetRef = useRef<number>(0);
+  const [remuxOffsetSec, setRemuxOffsetSec] = useState<number>(0);
+  const setRemuxOffsetBoth = (val: number) => {
+    const clean = Math.max(0, Number(val) || 0);
+    remuxOffsetRef.current = clean;
+    setRemuxOffsetSec(clean);
+  };
   const switchResumeSecRef = useRef<number | null>(null);
   const lastSeekAtRef = useRef<number>(0);
 
@@ -213,6 +219,7 @@ export function PlayerPage() {
   const [subRetryNonce, setSubRetryNonce] = useState(0);
   const [activeSubIdx, setActiveSubIdx] = useState<number>(-1);
   const [subOffsetSec, setSubOffsetSec] = useState<number>(0);
+  const selectedSubUrlRef = useRef<string>('');
   const [realVideoSize, setRealVideoSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [realBitrateMbps, setRealBitrateMbps] = useState<number>(0);
   const [showMoreQuality, setShowMoreQuality] = useState(false);
@@ -346,7 +353,7 @@ export function PlayerPage() {
   const switchToStream = (nextStream: StreamSource, osdMsg?: string) => {
     const cur = Math.floor(currentTime);
     if (cur > 3) switchResumeSecRef.current = cur;
-    remuxOffsetRef.current = 0;
+    setRemuxOffsetBoth(0);
     setPlayerError(null);
     setBuffering(true);
     setRemuxTrigger(null);
@@ -549,7 +556,7 @@ export function PlayerPage() {
     // Prefer switching instantly to another clean H.264/HLS mirror before heavy FFmpeg remux
     if (nextBackup) {
       godSpeedApi.prewarm({ url: nextBackup.url, headers: nextBackup.headers });
-      remuxOffsetRef.current = 0;
+      setRemuxOffsetBoth(0);
       setRemuxTrigger(null);
       setActiveStream(nextBackup);
       return true;
@@ -937,7 +944,7 @@ export function PlayerPage() {
             return;
           }
           vlcSessionIdRef.current = res.sessionId;
-          remuxOffsetRef.current = res.startSec || 0;
+          setRemuxOffsetBoth(res.startSec || 0);
           if (res.durationSec > 0) setDuration(res.durationSec);
           if (res.audioTracks?.length) {
             setAudioTracks(res.audioTracks);
@@ -974,7 +981,7 @@ export function PlayerPage() {
       // Path B: Adaptive HLS (.m3u8)
       const desiredResume = switchResumeSecRef.current ?? (effectiveState?.resumeSec || 0);
       if (looksLikeHls) {
-        remuxOffsetRef.current = 0;
+        setRemuxOffsetBoth(0);
         startPlayWithHls(playbackUrl, desiredResume, false);
         // Inspect muxed TS segments in background (essential for hls_mps multi-audio playlists without #EXT-X-MEDIA tags!)
         setAudioProbeStatus('scanning');
@@ -1019,7 +1026,7 @@ export function PlayerPage() {
 
       // Path C: MPEG-TS / FLV native MSE Engine (mpegts.js)
       if (looksLikeTsOrFlv && mpegts.isSupported()) {
-        remuxOffsetRef.current = 0;
+        setRemuxOffsetBoth(0);
         setEngineMode('mpegts');
         const tsPlayer = mpegts.createPlayer(
           { type: /\.flv(\?|$)/i.test(rawUrl) ? 'flv' : 'mpegts', url: rawOrProxy, cors: true },
@@ -1108,7 +1115,7 @@ export function PlayerPage() {
       }
 
       // Path E: Direct Hardware MP4 / Native MKV via AirBluem VLC Parallel Range Cache
-      remuxOffsetRef.current = 0;
+      setRemuxOffsetBoth(0);
       setEngineMode('direct');
       video.src = playbackUrl;
       video.onloadedmetadata = () => {
@@ -1183,8 +1190,13 @@ export function PlayerPage() {
     };
 
     const baseSubs = sanitizeSubs(activeStream?.subtitles, 'stream_sub');
+    const prevSelectedUrl = selectedSubUrlRef.current;
     setSubtitles(baseSubs);
-    setActiveSubIdx(-1);
+    setActiveSubIdx(() => {
+      if (!prevSelectedUrl) return -1;
+      const found = baseSubs.findIndex((s) => s.url === prevSelectedUrl);
+      return found >= 0 ? found : -1;
+    });
     setSubsLoading(true);
 
     const mergeDedupedSubs = (incoming: SubtitleTrack[]) => {
@@ -1197,11 +1209,18 @@ export function PlayerPage() {
           seen.add(s.url);
           next.push(s);
         }
+        if (selectedSubUrlRef.current) {
+          const matchIdx = next.findIndex((x) => x.url === selectedSubUrlRef.current);
+          if (matchIdx >= 0) {
+            setActiveSubIdx(matchIdx);
+          }
+        }
         return next;
       });
     };
 
     const prefSubLang = state?.settings.preferredSubtitleLang || 'en';
+    const releaseHint = `${activeStream?.source || ''} ${activeStream?.description || ''} ${activeStream?.rawUrl || ''}`.trim();
     const imdb = item.imdbId || (item.url?.startsWith('tt') ? item.url : undefined);
     if (imdb && activeEpisode) {
       void skipApi.getSegments(imdb, activeEpisode.season, activeEpisode.episode).then((r) => {
@@ -1218,7 +1237,7 @@ export function PlayerPage() {
     if (stremioId && enabledAddons.length > 0) {
       pending.push(
         addonsApi
-          .subtitles(enabledAddons, stremioType, stremioId, prefSubLang)
+          .subtitles(enabledAddons, stremioType, stremioId, prefSubLang, releaseHint)
           .then((r) => mergeDedupedSubs(sanitizeSubs(r?.subtitles, 'addon_sub')))
           .catch(() => {}),
       );
@@ -1480,31 +1499,66 @@ export function PlayerPage() {
     }
   };
 
-  const adjustSubOffset = (deltaSec: number) => {
+  const buildSubtitleTrackUrl = (rawUrl: string, offsetSec: number) => {
+    if (!rawUrl) return '';
+    const rounded = Math.round(offsetSec * 10) / 10;
+    if (Math.abs(rounded) < 0.05) return rawUrl;
+    if (rawUrl.startsWith('/api/subtitle/vtt?')) {
+      const clean = rawUrl.replace(/([?&])offset=[^&]*&?/g, '$1').replace(/[?&]$/, '');
+      return `${clean}${clean.includes('?') ? '&' : '?'}offset=${encodeURIComponent(String(rounded))}`;
+    }
+    return `/api/subtitle/vtt?url=${encodeURIComponent(rawUrl)}&offset=${encodeURIComponent(String(rounded))}`;
+  };
+
+  const forceActiveTrackShowing = () => {
     const v = videoRef.current;
     if (!v) return;
     const tracks = Array.from(v.textTracks || []);
-    const track = tracks.find((t) => t.mode === 'showing') || tracks[0];
-    if (track?.cues) {
-      for (let i = 0; i < track.cues.length; i++) {
-        const c = track.cues[i];
-        c.startTime = Math.max(0, c.startTime + deltaSec);
-        c.endTime = Math.max(c.startTime + 0.2, c.endTime + deltaSec);
+    tracks.forEach((t, i) => {
+      if (activeSubIdx >= 0 && i === tracks.length - 1) {
+        t.mode = 'showing';
+      } else {
+        t.mode = 'disabled';
       }
-    }
+    });
+  };
+
+  useEffect(() => {
+    const t = window.setTimeout(forceActiveTrackShowing, 80);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSubIdx, subOffsetSec, remuxOffsetSec, activeStream?.url]);
+
+  const adjustSubOffset = (deltaSec: number) => {
     const nextOffset = Math.round((subOffsetSec + deltaSec) * 10) / 10;
     setSubOffsetSec(nextOffset);
-    showOsd(`Subtitle Sync ${nextOffset >= 0 ? '+' : ''}${nextOffset}s`);
+    showOsd(`Subtitle Sync ${nextOffset >= 0 ? '+' : ''}${nextOffset.toFixed(1)}s`);
+  };
+
+  const resetSubOffset = () => {
+    setSubOffsetSec(0);
+    showOsd('Subtitle Sync Reset (0.0s)');
   };
 
   const selectSubtitle = async (idx: number) => {
     setActiveSubIdx(idx);
     setSubOffsetSec(0);
-    if (idx < 0) return;
+    if (idx < 0) {
+      selectedSubUrlRef.current = '';
+      const v = videoRef.current;
+      if (v) {
+        Array.from(v.textTracks || []).forEach((t) => {
+          t.mode = 'disabled';
+        });
+      }
+      return;
+    }
     const sub = subtitles[idx];
+    selectedSubUrlRef.current = sub?.url || '';
     if (!sub.url && sub.fileId) {
       try {
         const res = await subtitleApi.downloadOpenSubtitles(sub.fileId);
+        selectedSubUrlRef.current = res.url;
         setSubtitles((prev) => prev.map((s, i) => (i === idx ? { ...s, url: res.url } : s)));
       } catch (err) {
         notify('Subtitle Error', (err as Error).message, 'error');
@@ -1710,6 +1764,8 @@ export function PlayerPage() {
 
   const activeSkip = skipSegments.find((seg) => currentTime >= seg.startSec && currentTime < seg.endSec - 1);
   const selectedSub = activeSubIdx >= 0 ? subtitles[activeSubIdx] : null;
+  const effectiveSubOffsetSec = Math.round((subOffsetSec - remuxOffsetSec) * 10) / 10;
+  const selectedSubSrc = selectedSub?.url ? buildSubtitleTrackUrl(selectedSub.url, effectiveSubOffsetSec) : '';
   const maxDur = duration || 100;
   const playPct = Math.min(100, Math.max(0, (currentTime / maxDur) * 100));
   const bufPct = Math.min(100, Math.max(playPct, (bufferedEnd / maxDur) * 100));
@@ -1719,7 +1775,9 @@ export function PlayerPage() {
   const droppedFrames = rawVideo?.getVideoPlaybackQuality?.()?.droppedVideoFrames ?? 0;
 
   const switchEpisodeInPlayer = (ep: Episode) => {
-    remuxOffsetRef.current = 0;
+    setRemuxOffsetBoth(0);
+    selectedSubUrlRef.current = '';
+    setSubOffsetSec(0);
     setRemuxTrigger(null);
     setActiveEpisode(ep);
     setDrawer('none');
@@ -1897,14 +1955,20 @@ export function PlayerPage() {
           if (!isLocked) void toggleFullscreen();
         }}
       >
-        {selectedSub?.url && (
+        {selectedSubSrc && selectedSub && (
           <track
-            key={selectedSub.url}
+            key={selectedSubSrc}
             kind="subtitles"
-            src={selectedSub.url}
+            src={selectedSubSrc}
             srcLang={selectedSub.lang}
             label={selectedSub.label}
             default
+            onLoad={(e) => {
+              const el = e.currentTarget;
+              if (el?.track) {
+                el.track.mode = 'showing';
+              }
+            }}
           />
         )}
       </video>
@@ -2499,24 +2563,41 @@ export function PlayerPage() {
                       <div
                         style={{
                           display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          padding: '7px 10px',
+                          flexDirection: 'column',
+                          gap: 6,
+                          padding: '8px 10px',
                           borderRadius: 10,
                           background: 'rgba(255,255,255,0.06)',
-                          marginBottom: 4,
+                          marginBottom: 6,
                         }}
                       >
-                        <span style={{ fontSize: 12 }}>
-                          Sync: <strong>{subOffsetSec >= 0 ? '+' : ''}{subOffsetSec}s</strong>
-                        </span>
-                        <div style={{ display: 'flex', gap: 5 }}>
-                          <button type="button" className="pill-btn" style={{ padding: '3px 9px', fontSize: 11.5 }} onClick={() => adjustSubOffset(-0.5)}>
-                            -0.5s
-                          </button>
-                          <button type="button" className="pill-btn" style={{ padding: '3px 9px', fontSize: 11.5 }} onClick={() => adjustSubOffset(0.5)}>
-                            +0.5s
-                          </button>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12 }}>
+                          <span>
+                            Sync: <strong>{subOffsetSec >= 0 ? '+' : ''}{subOffsetSec.toFixed(1)}s</strong>
+                            {remuxOffsetSec > 0 ? <span style={{ opacity: 0.65, fontSize: 10.5 }}> · Auto-locked</span> : null}
+                          </span>
+                          {Math.abs(subOffsetSec) >= 0.05 && (
+                            <button
+                              type="button"
+                              onClick={resetSubOffset}
+                              style={{ background: 'transparent', border: 'none', color: 'var(--primary)', fontSize: 11, fontWeight: 700, cursor: 'pointer', padding: 0 }}
+                            >
+                              Reset
+                            </button>
+                          )}
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                          {[-2, -0.5, -0.1, 0.1, 0.5, 2].map((delta) => (
+                            <button
+                              key={delta}
+                              type="button"
+                              className="pill-btn"
+                              style={{ padding: '3px 7px', fontSize: 11, flex: 1, minWidth: 38, justifyContent: 'center' }}
+                              onClick={() => adjustSubOffset(delta)}
+                            >
+                              {delta > 0 ? `+${delta}` : delta}s
+                            </button>
+                          ))}
                         </div>
                       </div>
                     )}

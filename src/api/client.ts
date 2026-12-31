@@ -396,10 +396,10 @@ export const addonsApi = {
       method: 'POST',
       body: JSON.stringify({ addons, type, id }),
     }),
-  subtitles: (addons: StremioAddon[], type: string, id: string, preferredLang = 'en') =>
+  subtitles: (addons: StremioAddon[], type: string, id: string, preferredLang = 'en', releaseHint = '') =>
     apiJson<{ subtitles: SubtitleTrack[] }>('/api/addons/subtitles', {
       method: 'POST',
-      body: JSON.stringify({ addons, type, id, preferredLang }),
+      body: JSON.stringify({ addons, type, id, preferredLang, releaseHint }),
     }),
 };
 

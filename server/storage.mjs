@@ -198,9 +198,9 @@ export const PREINSTALLED_ADDONS = [
   {
     id: 'org.stremio.rosettasubs',
     name: 'RosettaSubs',
-    version: '1.0.0',
-    description: 'Multi-language community subtitle provider',
-    manifestUrl: 'https://rosettasubs.onrender.com/manifest.json',
+    version: '1.3.0',
+    description: 'Multi-language synced community subtitle provider (OpenSubtitles, SubDL, Wyzie)',
+    manifestUrl: 'https://rosettasubs.mwatney.com/manifest.json',
     enabled: true,
     types: ['movie', 'series'],
     resources: ['subtitles'],

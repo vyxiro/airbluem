@@ -18,7 +18,7 @@ import { installSkyPackage, resolveRepoUrl } from './skyJsEngine.mjs';
 import { invalidateNuvioCodeCache } from './nuvioEngine.mjs';
 import { isAllowedPublicUrl } from './proxy.mjs';
 
-const BOOTSTRAP_VERSION = 8;
+const BOOTSTRAP_VERSION = 9;
 
 async function mapPool(items, limit, worker) {
   const results = [];
@@ -221,7 +221,16 @@ export async function ensureAllLibrariesBootstrapped(force = false) {
     s.addons = (s.addons || []).filter(isAllowedAddon);
     const aMap = new Map(s.addons.map((a) => [a.id, a]));
     for (const pre of PREINSTALLED_ADDONS) {
-      if (!aMap.has(pre.id) && isAllowedAddon(pre)) aMap.set(pre.id, pre);
+      const existing = aMap.get(pre.id);
+      if (!existing && isAllowedAddon(pre)) {
+        aMap.set(pre.id, pre);
+      } else if (
+        existing &&
+        pre.id === 'org.stremio.rosettasubs' &&
+        /rosettasubs\.onrender\.com/i.test(existing.manifestUrl || '')
+      ) {
+        aMap.set(pre.id, { ...existing, manifestUrl: pre.manifestUrl, version: pre.version, description: pre.description });
+      }
     }
     s.addons = Array.from(aMap.values());
     s.extensions = (s.extensions || []).filter(isAllowedExtension);

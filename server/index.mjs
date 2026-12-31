@@ -697,14 +697,52 @@ function prettySubLang(code) {
   return SUB_LANG_LABELS[k] || String(code || 'Sub').toUpperCase();
 }
 
+function compactReleaseTag(sub) {
+  const raw = String(sub?.movieReleaseName || sub?.subtitleFileName || sub?.release || sub?.label || '')
+    .replace(/\.(srt|vtt|ass|ssa|sub)$/i, '')
+    .trim();
+  if (!raw) return '';
+  const tags = [];
+  if (/top\s*pick/i.test(raw)) tags.push('Top Pick');
+  const fmt = /(web[-.\s]?dl|web[-.\s]?rip|blu[-.\s]?ray|bdrip|brrip|hdrip|dvdrip|hdtv|remux|cam|ts)/i.exec(raw);
+  if (fmt) tags.push(fmt[1].replace(/[._]/g, '').toUpperCase().replace('WEBDL', 'WEB-DL').replace('WEBRIP', 'WEBRip').replace('BLURAY', 'BluRay'));
+  const grp = /\b(yts(?:\.mx)?|yify|psa|galaxyrg|rarbg|amzn|nf|dsnp|atvp|hmax|etrg|evo|ntg|ion10|flux|sparks|framestor)\b/i.exec(raw);
+  if (grp) tags.push(grp[1].toUpperCase().replace('.MX', ''));
+  if (tags.length > 0) return tags.join(' ');
+  const short = raw.replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return short.length <= 28 ? short : `${short.slice(0, 26)}…`;
+}
+
+function scoreSubtitleReleaseMatch(sub, releaseHint = '') {
+  let score = 0;
+  const hay = `${sub.release || ''} ${sub.label || ''}`.toLowerCase();
+  const hint = String(releaseHint || '').toLowerCase();
+  if (/top\s*pick/i.test(hay)) score += 45;
+  if (/rosettasubs/i.test(hay)) score += 20;
+  if (/web[-.\s]?dl|web[-.\s]?rip/i.test(hay)) score += 14;
+  if (/blu[-.\s]?ray|bdrip|brrip/i.test(hay)) score += 10;
+  if (/cam|ts\b|telesync/i.test(hay)) score -= 25;
+  if (hint) {
+    const tokens = [
+      'web-dl', 'webdl', 'webrip', 'bluray', 'blu-ray', 'bdrip', 'brrip', 'hdrip', 'dvdrip', 'hdtv', 'remux',
+      'yts', 'yify', 'psa', 'galaxyrg', 'rarbg', 'amzn', 'netflix', 'nf', 'dsnp', 'atvp', 'hmax', 'flux', 'ntg', 'ion10',
+      '2160p', '1080p', '720p', '480p', 'x265', 'hevc', 'x264', 'extended', 'directors cut', 'remastered',
+    ];
+    for (const tok of tokens) {
+      if (hint.includes(tok) && hay.includes(tok)) score += 28;
+    }
+  }
+  return score;
+}
+
 app.post('/api/addons/subtitles', async (req, res) => {
   try {
-    const { addons = [], type = 'movie', id, preferredLang = 'en' } = req.body || {};
+    const { addons = [], type = 'movie', id, preferredLang = 'en', releaseHint = '' } = req.body || {};
     if (!id) {
       res.json({ subtitles: [] });
       return;
     }
-    const cacheKey = `subs:${type}:${id}`;
+    const cacheKey = `subs:v2:${type}:${id}`;
     let merged = getCached(cacheKey);
     if (!merged) {
       const seen = new Set();
@@ -719,13 +757,13 @@ app.post('/api/addons/subtitles', async (req, res) => {
             return resList.length === 0 || resList.includes('subtitles');
           })
           .map(async (addon) => {
-            const base = addonBaseUrl(addon.manifestUrl);
+            const base = addonBaseUrl(addon.manifestUrl).replace('rosettasubs.onrender.com', 'rosettasubs.mwatney.com');
             if (!isAllowedPublicUrl(base)) return;
             const url = `${base}/subtitles/${encodeURIComponent(type)}/${encodeURIComponent(id)}.json`;
             try {
               const r = await fetch(url, {
                 headers: { Accept: 'application/json', 'User-Agent': DEFAULT_UA },
-                signal: AbortSignal.timeout(5000),
+                signal: AbortSignal.timeout(5500),
               });
               if (!r.ok) return;
               const data = await r.json();
@@ -735,12 +773,22 @@ app.post('/api/addons/subtitles', async (req, res) => {
                 if (seen.has(key)) continue;
                 seen.add(key);
                 const langCode = String(sub.lang || 'en');
+                const releaseTag = compactReleaseTag(sub);
+                const fpsVal = Number(sub.fpsMilli || 0);
+                const fpsStr = fpsVal > 20000 && fpsVal < 61000 ? `${(fpsVal / 1000).toFixed(fpsVal % 1000 === 0 ? 0 : 2)}fps` : '';
+                const details = [releaseTag, fpsStr].filter(Boolean).join(' · ');
+                const addonLabel = details
+                  ? `${prettySubLang(langCode)} · ${details} · ${addon.name}`
+                  : `${prettySubLang(langCode)} (${addon.name})`;
                 out.push({
                   id: `${addon.id}_${sub.id || out.length}`,
                   url: `/api/subtitle/vtt?url=${encodeURIComponent(key)}`,
                   rawUrl: key,
                   lang: langCode,
-                  label: `${prettySubLang(langCode)} (${addon.name})`,
+                  label: addonLabel,
+                  release: String(sub.movieReleaseName || sub.subtitleFileName || sub.label || ''),
+                  fps: fpsVal > 0 ? fpsVal / 1000 : undefined,
+                  provider: addon.name,
                 });
               }
             } catch {
@@ -759,7 +807,11 @@ app.post('/api/addons/subtitles', async (req, res) => {
       if (l.startsWith('en')) return 1;
       return 2;
     };
-    const sorted = [...merged].sort((a, b) => rankSub(a) - rankSub(b));
+    const sorted = [...merged].sort((a, b) => {
+      const langDiff = rankSub(a) - rankSub(b);
+      if (langDiff !== 0) return langDiff;
+      return scoreSubtitleReleaseMatch(b, releaseHint) - scoreSubtitleReleaseMatch(a, releaseHint);
+    });
     res.json({ subtitles: sorted });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1338,7 +1390,7 @@ app.get('/api/subtitles/search', async (req, res) => {
 
   if (wyzieKey && imdbId) {
     try {
-      const url = new URL('https://sub.wyzie.ru/search');
+      const url = new URL('https://sub.wyzie.io/search');
       url.searchParams.set('id', String(imdbId));
       if (language) url.searchParams.set('language', String(language).slice(0, 2));
       if (Number(season) > 0) url.searchParams.set('season', String(season));

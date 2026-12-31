@@ -1,5 +1,6 @@
 import net from 'node:net';
 import os from 'node:os';
+import zlib from 'node:zlib';
 import { Agent, fetch as undiciFetch } from 'undici';
 import { airbluemDnsLookup } from './dohResolver.mjs';
 
@@ -404,15 +405,122 @@ export async function prewarmStreamUrl(maybeProxiedUrl, customHeaders = null) {
   }
 }
 
+const subVttCache = new Map(); // normalizedUrl -> { vtt, createdAt }
+const MAX_SUB_CACHE = 60;
+const SUB_CACHE_TTL_MS = 15 * 60_000;
+
+function decodeSubtitleBytes(buf) {
+  let raw = buf;
+  if (raw.length >= 2 && raw[0] === 0x1f && raw[1] === 0x8b) {
+    try {
+      raw = zlib.gunzipSync(raw);
+    } catch {
+      // Fall through if not actually gzip
+    }
+  }
+  const utf8 = raw.toString('utf8');
+  const badChars = (utf8.match(/\uFFFD/g) || []).length;
+  if (badChars > 3 && badChars / Math.max(1, utf8.length) > 0.005) {
+    try {
+      return new TextDecoder('windows-1252').decode(raw);
+    } catch {
+      return utf8;
+    }
+  }
+  return utf8;
+}
+
+function stripLegacyNoticeCues(vttText) {
+  const blocks = vttText.split(/\n{2,}/);
+  const kept = blocks.filter((b, i) => {
+    if (i === 0 && /^WEBVTT/i.test(b.trim())) return true;
+    return !/RosettaSubs moved\s*[—–-]\s*reinstall/i.test(b);
+  });
+  return kept.join('\n\n').trim() + '\n';
+}
+
+function parseVttTime(ts) {
+  const m = String(ts).trim().match(/^(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})$/);
+  if (!m) return null;
+  const h = Number(m[1] || 0);
+  const min = Number(m[2]);
+  const sec = Number(m[3]);
+  const ms = Number(m[4].padEnd(3, '0'));
+  return h * 3600 + min * 60 + sec + ms / 1000;
+}
+
+function formatVttTime(totalSec) {
+  const clamped = Math.max(0, totalSec);
+  const totalMs = Math.round(clamped * 1000);
+  const h = Math.floor(totalMs / 3600000);
+  const m = Math.floor((totalMs % 3600000) / 60000);
+  const s = Math.floor((totalMs % 60000) / 1000);
+  const ms = totalMs % 1000;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(ms).padStart(3, '0')}`;
+}
+
+export function shiftVttTimestamps(vttText, offsetSec = 0) {
+  const offset = Number(offsetSec);
+  if (!Number.isFinite(offset) || Math.abs(offset) < 0.001) return vttText;
+  const normalized = String(vttText || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const blocks = normalized.split(/\n{2,}/);
+  const out = [];
+  for (const block of blocks) {
+    const trimmed = block.trim();
+    if (!trimmed) continue;
+    if (/^WEBVTT/i.test(trimmed) || /^NOTE\b/i.test(trimmed) || /^STYLE\b/i.test(trimmed)) {
+      out.push(trimmed);
+      continue;
+    }
+    const lines = trimmed.split('\n');
+    const timeIdx = lines.findIndex((l) => l.includes('-->'));
+    if (timeIdx === -1) continue;
+    const m = lines[timeIdx].match(/^(\S+)\s*-->\s*(\S+)(.*)$/);
+    if (!m) {
+      out.push(trimmed);
+      continue;
+    }
+    const start = parseVttTime(m[1]);
+    const end = parseVttTime(m[2]);
+    if (start === null || end === null) {
+      out.push(trimmed);
+      continue;
+    }
+    const nextEnd = end + offset;
+    if (nextEnd <= 0.05) continue;
+    const nextStart = Math.max(0, start + offset);
+    if (nextEnd <= nextStart + 0.05) continue;
+    const nextLines = [...lines];
+    nextLines[timeIdx] = `${formatVttTime(nextStart)} --> ${formatVttTime(nextEnd)}${m[3] || ''}`;
+    out.push(nextLines.join('\n'));
+  }
+  if (out.length === 0 || !/^WEBVTT/i.test(out[0])) {
+    out.unshift('WEBVTT');
+  }
+  return `${out.join('\n\n')}\n`;
+}
+
 export function srtToVtt(srtText) {
   const normalized = String(srtText || '')
     .replace(/^\uFEFF/, '')
     .replace(/\r\n/g, '\n')
-    .replace(/\r/g, '\n');
+    .replace(/\r/g, '\n')
+    .replace(/^[ \t]+$/gm, '');
+  if (/^WEBVTT\b/i.test(normalized.trimStart())) {
+    return stripLegacyNoticeCues(normalized.trim());
+  }
   const converted = normalized
-    .replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2')
-    .replace(/^\d+\n(?=\d{2}:\d{2}:\d{2}\.\d{3})/gm, '');
-  return `WEBVTT\n\n${converted.trim()}\n`;
+    .replace(/(\d{1,2}:\d{2}:\d{2}),(\d{1,3})/g, (_, hms, ms) => {
+      const parts = hms.split(':');
+      return `${parts[0].padStart(2, '0')}:${parts[1]}:${parts[2]}.${ms.padEnd(3, '0')}`;
+    })
+    .replace(/(\d{1,2}:\d{2}:\d{2})\.(\d{1,3})/g, (_, hms, ms) => {
+      const parts = hms.split(':');
+      return `${parts[0].padStart(2, '0')}:${parts[1]}:${parts[2]}.${ms.padEnd(3, '0')}`;
+    })
+    .replace(/^\d+[ \t]*\n(?=\d{2}:\d{2}:\d{2}\.\d{3}[ \t]*-->)/gm, '')
+    .trim();
+  return stripLegacyNoticeCues(`WEBVTT\n\n${converted}\n`);
 }
 
 function sendBufferEntry(res, entry, rangeHeader) {
@@ -618,24 +726,55 @@ export async function handleSubtitleVtt(req, res) {
     res.status(400).send('Invalid subtitle URL');
     return;
   }
+  const offsetRaw = Number(req.query.offset || 0);
+  const offsetSec = Number.isFinite(offsetRaw) ? Math.max(-7200, Math.min(7200, offsetRaw)) : 0;
   const hParam = typeof req.query.h === 'string' ? req.query.h : '';
   const customHeaders = decodeBase64UrlJson(hParam) || {};
+
   try {
-    const upstream = await fetchWithSafeRedirects(targetUrl, {
-      dispatcher: proxyHttpAgent,
-      headers: buildUpstreamHeaders(customHeaders),
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!upstream.ok) {
-      res.status(upstream.status).send('Subtitle unavailable');
-      return;
+    let baseVtt = null;
+    const cached = subVttCache.get(targetUrl);
+    if (cached && Date.now() - cached.createdAt < SUB_CACHE_TTL_MS) {
+      baseVtt = cached.vtt;
+    } else {
+      const upstream = await fetchWithSafeRedirects(targetUrl, {
+        dispatcher: proxyHttpAgent,
+        headers: buildUpstreamHeaders(customHeaders),
+        signal: AbortSignal.timeout(9000),
+      });
+      if (!upstream.ok) {
+        res.status(upstream.status).send('Subtitle unavailable');
+        return;
+      }
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      if (buf.length === 0) {
+        res.status(502).send('Empty subtitle file');
+        return;
+      }
+      // Reject zipped archives cleanly with clear status instead of feeding binary to <track>
+      if (buf.length >= 4 && buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04) {
+        res.status(415).send('Zipped subtitle archive not supported');
+        return;
+      }
+      const text = decodeSubtitleBytes(buf);
+      if (/^\s*<(?:!doctype\s+html|html)\b/i.test(text)) {
+        res.status(502).send('Upstream returned HTML instead of subtitle');
+        return;
+      }
+      baseVtt = srtToVtt(text);
+      if (subVttCache.size >= MAX_SUB_CACHE) {
+        const oldestKey = subVttCache.keys().next().value;
+        subVttCache.delete(oldestKey);
+      }
+      subVttCache.set(targetUrl, { vtt: baseVtt, createdAt: Date.now() });
     }
-    const text = await upstream.text();
-    const vtt = text.trimStart().startsWith('WEBVTT') ? text : srtToVtt(text);
+
+    const finalVtt = Math.abs(offsetSec) >= 0.001 ? shiftVttTimestamps(baseVtt, offsetSec) : baseVtt;
     res.setHeader('Content-Type', 'text/vtt; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
-    res.send(vtt);
+    res.send(finalVtt);
   } catch (err) {
     res.status(502).send(`Subtitle error: ${err?.message || err}`);
   }
