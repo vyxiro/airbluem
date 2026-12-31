@@ -248,22 +248,25 @@ function buildUpstreamHeaders(customHeaders = {}, extraRange = null) {
   return headers;
 }
 
-// Verified open-CDN segment hosts (206 with zero headers — bypasses Render proxy for 16x faster seeking!)
-const directHostCache = new Map([
-  ['stormhive.top', { ok: true, at: Number.MAX_SAFE_INTEGER }],
-]);
+// Dynamic open-CDN segment host cache (keyed by hostname + path prefix so /vd/ vs /vdb/ never collide!)
+const directHostCache = new Map();
 const DIRECT_HOST_TTL_MS = 10 * 60_000;
 
-async function canServeSegmentDirect(sampleUrl) {
-  let host = '';
+function directCacheKey(sampleUrl) {
   try {
-    host = new URL(sampleUrl).hostname.toLowerCase();
+    const u = new URL(sampleUrl);
+    const prefix = u.pathname.split('/').slice(0, 2).join('/');
+    return `${u.hostname.toLowerCase()}${prefix}`;
   } catch {
-    return false;
+    return '';
   }
-  if (!host) return false;
-  const cached = directHostCache.get(host);
-  if (cached && (cached.at === Number.MAX_SAFE_INTEGER || Date.now() - cached.at < DIRECT_HOST_TTL_MS)) {
+}
+
+async function canServeSegmentDirect(sampleUrl) {
+  const key = directCacheKey(sampleUrl);
+  if (!key) return false;
+  const cached = directHostCache.get(key);
+  if (cached && Date.now() - cached.at < DIRECT_HOST_TTL_MS) {
     return cached.ok;
   }
   try {
@@ -276,10 +279,10 @@ async function canServeSegmentDirect(sampleUrl) {
     const ok = r.status === 200 || r.status === 206;
     await r.body?.cancel?.().catch(() => {});
     if (directHostCache.size >= 200) directHostCache.delete(directHostCache.keys().next().value);
-    directHostCache.set(host, { ok, at: Date.now() });
+    directHostCache.set(key, { ok, at: Date.now() });
     return ok;
   } catch {
-    directHostCache.set(host, { ok: false, at: Date.now() });
+    directHostCache.set(key, { ok: false, at: Date.now() });
     return false;
   }
 }
@@ -292,12 +295,8 @@ function rewriteM3u8Content(content, baseUrl, headersParam, { directSegs = false
 
   const isHostDirect = (absUrl) => {
     if (!directSegs) return false;
-    try {
-      const h = new URL(absUrl).hostname.toLowerCase();
-      return directAllowedHosts.has(h) || directHostCache.get(h)?.ok === true;
-    } catch {
-      return false;
-    }
+    const key = directCacheKey(absUrl);
+    return key ? (directAllowedHosts.has(key) || directHostCache.get(key)?.ok === true) : false;
   };
 
   const resolveAndWrap = (uri, trackAs = 'seg') => {
@@ -703,7 +702,8 @@ export async function handleMediaProxy(req, res) {
           try {
             const sampleAbs = new URL(sampleLine, upstream.url || targetUrl).toString();
             if (await canServeSegmentDirect(sampleAbs)) {
-              directAllowedHosts.add(new URL(sampleAbs).hostname.toLowerCase());
+              const dk = directCacheKey(sampleAbs);
+              if (dk) directAllowedHosts.add(dk);
             }
           } catch {
             // fallback to full proxy
