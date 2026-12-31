@@ -271,8 +271,8 @@ export function DetailsPage() {
     if (!item?.title) return;
     const key = `${item.id}_${item.title}_${item.cast?.length || 0}`;
     if (enrichedForKeyRef.current === key) return;
-    enrichedForKeyRef.current = key;
     let cancelled = false;
+    let committed = false;
     void metaEnrichApi
       .enrich({
         title: item.title,
@@ -285,6 +285,8 @@ export function DetailsPage() {
       })
       .then((res) => {
         if (cancelled || !res) return;
+        committed = true;
+        enrichedForKeyRef.current = key;
         setEnrichedInfo({
           languageCode: res.languageCode,
           languageName: res.languageName,
@@ -310,7 +312,11 @@ export function DetailsPage() {
           };
         });
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled && !committed && enrichedForKeyRef.current === key) {
+          enrichedForKeyRef.current = '';
+        }
+      });
     return () => {
       cancelled = true;
     };
@@ -322,7 +328,6 @@ export function DetailsPage() {
     const langCode = enrichedInfo.languageCode || '';
     const langUpgraded = Boolean(langCode && lastRecLangRef.current !== langCode);
     if (!langUpgraded && item.recommendations && item.recommendations.length > 0) return;
-    lastRecLangRef.current = langCode;
     let cancelled = false;
     void recommendApi
       .similar({
@@ -336,6 +341,7 @@ export function DetailsPage() {
       })
       .then((res) => {
         if (!cancelled && res.items?.length) {
+          lastRecLangRef.current = langCode;
           setItem((prev) =>
             prev && (langUpgraded || !prev.recommendations || prev.recommendations.length === 0)
               ? { ...prev, recommendations: res.items }
@@ -1146,6 +1152,7 @@ export function DetailsPage() {
                         alt={actor.name}
                         loading="lazy"
                         decoding="async"
+                        referrerPolicy="no-referrer"
                         style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                         onError={() => setFailedCastImgs((prev) => ({ ...prev, [actor.name]: true }))}
                       />

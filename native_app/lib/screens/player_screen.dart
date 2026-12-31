@@ -222,7 +222,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
       });
       if (b && _hasStartedPlayback) {
         _slowSeekTimer?.cancel();
-        _slowSeekTimer = Timer(const Duration(seconds: 12), () {
+        _slowSeekTimer = Timer(const Duration(seconds: 7), () {
           if (mounted && _buffering && _errorMsg == null && _streams.length > 1) {
             setState(() => _slowSeekHint = true);
           }
@@ -852,7 +852,11 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
   String _displayTitle() {
     if (widget.episode != null) {
       final ep = widget.episode!;
-      return '${widget.item.title} · S${ep.season} E${ep.episode}${ep.name.isNotEmpty ? ' · ${ep.name}' : ''}';
+      final rawName = ep.name.trim();
+      final isGeneric = rawName.isEmpty ||
+          RegExp(r'^(?:s\d+\s*)?e(?:p(?:isode)?)?\s*\d+$', caseSensitive: false).hasMatch(rawName) ||
+          rawName.toLowerCase() == 's${ep.season} e${ep.episode}';
+      return '${widget.item.title} · S${ep.season} E${ep.episode}${isGeneric ? '' : ' · $rawName'}';
     }
     return widget.item.title;
   }
