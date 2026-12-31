@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check, ChevronDown, Github, Globe, Loader2, Search as SearchIcon, X, Trash2 } from 'lucide-react';
-import { addonsApi, extensionsApi, normalizeExtensionItem, recommendApi } from '../api/client';
+import { addonsApi, extensionsApi, normalizeExtensionItem, recommendApi, regionApi } from '../api/client';
 import { useApp } from '../context/AppContext';
 import type { MediaItem } from '../types';
 import { HeroCarousel } from '../components/HeroCarousel';
@@ -180,6 +180,15 @@ export function HomePage() {
   const [ottLoading, setOttLoading] = useState(false);
   const [dailyTop10, setDailyTop10] = useState<MediaItem[]>([]);
   const [forYouItems, setForYouItems] = useState<MediaItem[]>([]);
+  const [regionalTrending, setRegionalTrending] = useState<MediaItem[]>([]);
+  const [activeRegionCode, setActiveRegionCode] = useState<string>('');
+  const [regionLabel, setRegionLabel] = useState<string>('');
+  const [regionSuggestedBanner, setRegionSuggestedBanner] = useState<{
+    region: string;
+    lang: string;
+    audio: string;
+    sub: string;
+  } | null>(null);
 
   // Collect user's taste genres from watch history & bookmarks (strictly per-profile)
   const getUserTaste = () => {
@@ -199,24 +208,75 @@ export function HomePage() {
     return { genres, excludeIds: excludeIds.slice(0, 20) };
   };
 
-  // Load IMDb Daily Top 10 & Personalized Recommendations for Home
+  // IP-based region auto-detection (default 'auto', respects manual Settings override)
   useEffect(() => {
     if (!state) return;
     let cancelled = false;
-    const taste = getUserTaste();
-    void recommendApi
-      .forYou(taste)
-      .then((res) => {
-        if (cancelled) return;
-        if (res.dailyTop10?.length) setDailyTop10(res.dailyTop10);
-        if (res.forYou?.length) setForYouItems(res.forYou);
+    const mode = state.settings.regionMode || 'auto';
+    if (mode === 'manual' && state.settings.preferredRegion) {
+      setActiveRegionCode(state.settings.preferredRegion);
+      setRegionLabel(state.settings.preferredRegion === 'IN' ? 'India' : state.settings.preferredRegion);
+      return;
+    }
+    void regionApi
+      .detect(false)
+      .then((info) => {
+        if (cancelled || !info?.countryCode) return;
+        setActiveRegionCode(info.countryCode);
+        setRegionLabel(info.countryName || info.countryCode);
+        if (
+          state.settings.detectedRegion !== info.countryCode ||
+          state.settings.detectedState !== info.regionName ||
+          !state.settings.preferredRegion
+        ) {
+          void updateSettings({
+            regionMode: 'auto',
+            preferredRegion: info.countryCode,
+            detectedRegion: info.countryCode,
+            detectedRegionName: info.countryName,
+            detectedState: info.regionName,
+          });
+        }
+        // Offer clean 1-tap regional suggestion when user hasn't manually chosen a language
+        const savedLang = readSavedHomeLang();
+        if (savedLang === 'all' && info.suggestedLang && info.suggestedLang !== 'en') {
+          setRegionSuggestedBanner({
+            region: info.regionName ? `${info.regionName}, ${info.countryName}` : info.countryName,
+            lang: info.suggestedLang,
+            audio: info.suggestedAudio,
+            sub: info.suggestedSub,
+          });
+        }
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [Boolean(state), state?.history.length, state?.bookmarks.length]);
+  }, [Boolean(state), state?.settings.regionMode, state?.settings.preferredRegion]);
+
+  // Load IMDb Daily Top 10, Region Trending & Personalized Recommendations for Home
+  useEffect(() => {
+    if (!state) return;
+    let cancelled = false;
+    const taste = getUserTaste();
+    const effRegion =
+      activeRegionCode || state.settings.preferredRegion || state.settings.detectedRegion || '';
+    void recommendApi
+      .forYou({ ...taste, region: effRegion })
+      .then((res) => {
+        if (cancelled) return;
+        if (res.dailyTop10?.length) setDailyTop10(res.dailyTop10);
+        if (res.forYou?.length) setForYouItems(res.forYou);
+        if (res.regionalTrending?.length) setRegionalTrending(res.regionalTrending);
+        else setRegionalTrending([]);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Boolean(state), activeRegionCode, state?.settings.preferredRegion, state?.history.length, state?.bookmarks.length]);
 
   // Ensure selected language (e.g. Malayalam) ALWAYS reloads on page refresh / cold reload!
   useEffect(() => {
@@ -834,6 +894,55 @@ export function HomePage() {
               </div>
             )}
 
+            {regionSuggestedBanner && activeLang === 'all' && activeOtt === 'all' && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 10,
+                  padding: '9px 14px',
+                  borderRadius: 14,
+                  marginBottom: 18,
+                  background: 'linear-gradient(135deg, rgba(255,107,157,0.14), rgba(76,168,255,0.1))',
+                  border: '1px solid rgba(255,107,157,0.28)',
+                  fontSize: 12.5,
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                  <Globe size={14} style={{ color: 'var(--primary)' }} />
+                  <span>
+                    Detected <strong>{regionSuggestedBanner.region}</strong> — explore{' '}
+                    <strong>{regionSuggestedBanner.audio}</strong> picks?
+                  </span>
+                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="pill-btn primary tv-focusable"
+                    style={{ padding: '4px 12px', fontSize: 11.5 }}
+                    onClick={() => {
+                      const s = regionSuggestedBanner;
+                      setRegionSuggestedBanner(null);
+                      void loadLanguageFeed(s.lang, true, false);
+                    }}
+                  >
+                    Switch to {regionSuggestedBanner.audio}
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-circle tv-focusable"
+                    style={{ width: 26, height: 26 }}
+                    onClick={() => setRegionSuggestedBanner(null)}
+                    aria-label="Dismiss region suggestion"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              </div>
+            )}
+
             {activeOtt === 'all' && activeLang === 'all' && (dailyTop10.length >= 3 || heroItems.length >= 3) && (
               <TopTenRow
                 title="IMDb Daily Top 10"
@@ -875,6 +984,16 @@ export function HomePage() {
                 </>
               );
             })()}
+
+            {activeOtt === 'all' && activeLang === 'all' && regionalTrending.length >= 4 && (
+              <MediaRow
+                title={`Trending in ${regionLabel || activeRegionCode || 'Your Region'}`}
+                badge={activeRegionCode || 'REGION'}
+                items={regionalTrending}
+                onSelect={openDetails}
+                onViewAll={() => setViewAll({ title: `Trending in ${regionLabel || activeRegionCode}`, items: regionalTrending })}
+              />
+            )}
 
             {activeOtt === 'all' && activeLang === 'all' && forYouItems.length >= 4 && (
               <MediaRow

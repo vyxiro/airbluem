@@ -298,6 +298,11 @@ app.put('/api/state', async (req, res) => {
           'preferredSubtitleLang',
           'preferredAudioLang',
           'preferredCatalogLang',
+          'regionMode',
+          'preferredRegion',
+          'detectedRegion',
+          'detectedRegionName',
+          'detectedState',
           'qualityProfile',
           'crispEnhancer',
           'openSubtitlesApiKey',
@@ -1507,6 +1512,131 @@ function matchValidGenres(rawGenres = []) {
   return out;
 }
 
+// ── IP-Based Region Detection (24h cached, private, zero-config) ────────────
+
+const regionIpCache = new Map(); // cacheKey -> { data, ts }
+const REGION_CACHE_TTL_MS = 24 * 60 * 60_000;
+
+const COUNTRY_NAMES = {
+  IN: 'India', US: 'United States', GB: 'United Kingdom', CA: 'Canada', AU: 'Australia',
+  AE: 'UAE', SG: 'Singapore', MY: 'Malaysia', BD: 'Bangladesh', PK: 'Pakistan',
+  LK: 'Sri Lanka', NP: 'Nepal', JP: 'Japan', KR: 'South Korea', DE: 'Germany',
+  FR: 'France', ES: 'Spain', IT: 'Italy', BR: 'Brazil', ID: 'Indonesia', PH: 'Philippines',
+  SA: 'Saudi Arabia', QA: 'Qatar', KW: 'Kuwait', GLOBAL: 'Global',
+};
+
+function mapRegionToLanguage(countryCode, regionName = '') {
+  const cc = String(countryCode || '').toUpperCase();
+  const st = String(regionName || '').toLowerCase();
+  if (cc === 'IN') {
+    if (st.includes('kerala') || st.includes('lakshadweep')) return { suggestedLang: 'ml', suggestedAudio: 'Malayalam', suggestedSub: 'en' };
+    if (st.includes('tamil nadu') || st.includes('puducherry')) return { suggestedLang: 'ta', suggestedAudio: 'Tamil', suggestedSub: 'en' };
+    if (st.includes('telangana') || st.includes('andhra')) return { suggestedLang: 'te', suggestedAudio: 'Telugu', suggestedSub: 'en' };
+    if (st.includes('karnataka')) return { suggestedLang: 'kn', suggestedAudio: 'Kannada', suggestedSub: 'en' };
+    if (st.includes('west bengal') || st.includes('tripura')) return { suggestedLang: 'bn', suggestedAudio: 'Bengali', suggestedSub: 'en' };
+    if (st.includes('maharashtra') || st.includes('goa')) return { suggestedLang: 'mr', suggestedAudio: 'Marathi', suggestedSub: 'en' };
+    if (st.includes('gujarat')) return { suggestedLang: 'gu', suggestedAudio: 'Gujarati', suggestedSub: 'en' };
+    if (st.includes('punjab') || st.includes('chandigarh')) return { suggestedLang: 'pa', suggestedAudio: 'Punjabi', suggestedSub: 'en' };
+    return { suggestedLang: 'hi', suggestedAudio: 'Hindi', suggestedSub: 'en' };
+  }
+  if (cc === 'JP') return { suggestedLang: 'ja', suggestedAudio: 'Japanese', suggestedSub: 'en' };
+  if (cc === 'KR') return { suggestedLang: 'ko', suggestedAudio: 'Korean', suggestedSub: 'en' };
+  return { suggestedLang: 'en', suggestedAudio: 'English', suggestedSub: 'en' };
+}
+
+function getClientIp(req) {
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  const raw = fwd || String(req.headers['x-real-ip'] || req.socket?.remoteAddress || '').trim();
+  const clean = raw.replace(/^::ffff:/, '');
+  if (!clean || clean === '127.0.0.1' || clean === '::1' || /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(clean)) {
+    return '';
+  }
+  return clean;
+}
+
+app.get('/api/region/detect', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const edgeCc = String(
+    req.headers['cf-ipcountry'] || req.headers['x-vercel-ip-country'] || req.headers['x-geo-country'] || '',
+  )
+    .trim()
+    .toUpperCase();
+  const edgeState = String(req.headers['x-vercel-ip-country-region'] || req.headers['cf-region'] || '').trim();
+
+  const clientIp = getClientIp(req);
+  const cacheKey = clientIp || (edgeCc ? `edge:${edgeCc}:${edgeState}` : 'server-self');
+  const cached = regionIpCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < REGION_CACHE_TTL_MS && !req.query.refresh) {
+    res.json(cached.data);
+    return;
+  }
+
+  let countryCode = /^[A-Z]{2}$/.test(edgeCc) && edgeCc !== 'XX' ? edgeCc : '';
+  let countryName = COUNTRY_NAMES[countryCode] || '';
+  let regionName = edgeState;
+  let source = countryCode ? 'edge' : 'fallback';
+
+  // Use ipwho.is (fast, free, includes Indian state for accurate Malayalam/Tamil/etc. suggestions!)
+  if (!countryCode || !regionName) {
+    const ipPath = clientIp ? encodeURIComponent(clientIp) : '';
+    try {
+      const r = await fetch(`https://ipwho.is/${ipPath}`, {
+        signal: AbortSignal.timeout(2500),
+        headers: { 'User-Agent': DEFAULT_UA },
+      });
+      if (r.ok) {
+        const j = await r.json();
+        if (j?.success !== false && j?.country_code) {
+          countryCode = String(j.country_code).toUpperCase();
+          countryName = String(j.country || COUNTRY_NAMES[countryCode] || countryCode);
+          regionName = String(j.region || '');
+          source = 'ipwho';
+        }
+      }
+    } catch {
+      // fallback below
+    }
+  }
+
+  if (!countryCode) {
+    try {
+      const geoUrl = clientIp
+        ? `https://get.geojs.io/v1/ip/geo/${encodeURIComponent(clientIp)}.json`
+        : 'https://get.geojs.io/v1/ip/geo.json';
+      const r = await fetch(geoUrl, { signal: AbortSignal.timeout(2500), headers: { 'User-Agent': DEFAULT_UA } });
+      if (r.ok) {
+        const j = await r.json();
+        if (j?.country_code) {
+          countryCode = String(j.country_code).toUpperCase();
+          countryName = String(j.country || COUNTRY_NAMES[countryCode] || countryCode);
+          regionName = String(j.region || '');
+          source = 'geojs';
+        }
+      }
+    } catch {
+      // fallback global
+    }
+  }
+
+  if (!countryCode) {
+    countryCode = 'GLOBAL';
+    countryName = 'Global';
+    regionName = '';
+  }
+  const langSuggest = mapRegionToLanguage(countryCode, regionName);
+  const data = {
+    countryCode,
+    countryName: countryName || COUNTRY_NAMES[countryCode] || countryCode,
+    regionName,
+    ...langSuggest,
+    source,
+    detectedAt: Date.now(),
+  };
+  if (regionIpCache.size > 1500) regionIpCache.clear();
+  regionIpCache.set(cacheKey, { data, ts: Date.now() });
+  res.json(data);
+});
+
 app.post('/api/recommendations', async (req, res) => {
   try {
     const {
@@ -1518,6 +1648,7 @@ app.post('/api/recommendations', async (req, res) => {
       year,
       excludeIds = [],
       limit = 16,
+      region = '',
     } = req.body || {};
     const stremioType = type === 'series' ? 'series' : 'movie';
     const cleanGenres = matchValidGenres(genres);
@@ -1569,13 +1700,22 @@ app.post('/api/recommendations', async (req, res) => {
       return;
     }
 
-    // kind === 'forYou' — IMDb Daily Top 10 + Top Rated + Personalized Picks
-    const [traktMov, traktSer, imdbTopMov, imdbTopSer, indiaRec] = await Promise.allSettled([
+    // kind === 'forYou' — IMDb Daily Top 10 + Top Rated + Region Trending + Personalized Picks
+    const regionCode = String(region || '').toUpperCase();
+    const regionalTask =
+      regionCode === 'IN'
+        ? fetchCatalogSwr(`${INDIASTREAMS_BASE}/catalog/movie/trendingmovies.json`, 45 * 60_000)
+        : regionCode === 'JP'
+          ? fetchCatalogSwr('https://anime-kitsu.strem.fun/catalog/anime/kitsu-anime-trending.json', 45 * 60_000)
+          : Promise.resolve({ metas: [] });
+
+    const [traktMov, traktSer, imdbTopMov, imdbTopSer, indiaRec, regionalRes] = await Promise.allSettled([
       fetchCatalogSwr(`${TRAKT_BASE}/catalog/trakt/trakt_trending_movies.json`, 30 * 60_000),
       fetchCatalogSwr(`${TRAKT_BASE}/catalog/trakt/trakt_trending_series.json`, 30 * 60_000),
       fetchCatalogSwr(`${CINEMETA_BASE}/catalog/movie/imdbRating.json`, 60 * 60_000),
       fetchCatalogSwr(`${CINEMETA_BASE}/catalog/series/imdbRating.json`, 60 * 60_000),
       fetchCatalogSwr(`${INDIASTREAMS_BASE}/catalog/movie/recmov.json`, 60 * 60_000),
+      regionalTask,
     ]);
 
     const collect = (settledRes, fallbackType, maxN = 24) => {
@@ -1597,11 +1737,12 @@ app.post('/api/recommendations', async (req, res) => {
     const topRatedMovies = collect(imdbTopMov, 'movie', 24).sort((a, b) => (b.score || 0) - (a.score || 0));
     const topRatedSeries = collect(imdbTopSer, 'series', 24).sort((a, b) => (b.score || 0) - (a.score || 0));
     const curRec = collect(indiaRec, 'movie', 24);
+    const regionalTrending = collect(regionalRes, 'movie', 20);
 
     // Personalize Recommended For You using user's history/bookmark genres
     const userGenres = new Set(cleanGenres.map((g) => g.toLowerCase()));
     const combinedMap = new Map();
-    for (const item of [...dailyMovies, ...dailySeries, ...topRatedMovies, ...topRatedSeries, ...curRec]) {
+    for (const item of [...dailyMovies, ...dailySeries, ...topRatedMovies, ...topRatedSeries, ...curRec, ...regionalTrending]) {
       if (!excludeSet.has(item.imdbId) && !combinedMap.has(item.imdbId)) {
         combinedMap.set(item.imdbId, item);
       }
@@ -1639,6 +1780,8 @@ app.post('/api/recommendations', async (req, res) => {
       dailySeries,
       topRatedMovies,
       topRatedSeries,
+      regionalTrending,
+      region: regionCode || 'GLOBAL',
       forYou,
     });
   } catch (err) {

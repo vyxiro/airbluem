@@ -450,12 +450,54 @@ export const skipApi = {
   },
 };
 
+export interface DetectedRegion {
+  countryCode: string;
+  countryName: string;
+  regionName: string;
+  suggestedLang: string;
+  suggestedAudio: string;
+  suggestedSub: string;
+  source: string;
+  detectedAt: number;
+}
+
+export const REGION_OPTIONS = [
+  { code: 'GLOBAL', name: 'Global (Worldwide)' },
+  { code: 'IN', name: 'India' },
+  { code: 'US', name: 'United States' },
+  { code: 'GB', name: 'United Kingdom' },
+  { code: 'CA', name: 'Canada' },
+  { code: 'AU', name: 'Australia' },
+  { code: 'AE', name: 'United Arab Emirates' },
+  { code: 'SG', name: 'Singapore' },
+  { code: 'MY', name: 'Malaysia' },
+  { code: 'BD', name: 'Bangladesh' },
+  { code: 'PK', name: 'Pakistan' },
+  { code: 'LK', name: 'Sri Lanka' },
+  { code: 'JP', name: 'Japan' },
+  { code: 'KR', name: 'South Korea' },
+  { code: 'DE', name: 'Germany' },
+  { code: 'FR', name: 'France' },
+  { code: 'ES', name: 'Spain' },
+  { code: 'IT', name: 'Italy' },
+  { code: 'BR', name: 'Brazil' },
+  { code: 'ID', name: 'Indonesia' },
+  { code: 'PH', name: 'Philippines' },
+] as const;
+
+export const regionApi = {
+  detect: (refresh = false) =>
+    apiJson<DetectedRegion>(`/api/region/detect${refresh ? '?refresh=1' : ''}`),
+};
+
 export interface ForYouRecsResponse {
   dailyTop10: MediaItem[];
   dailyMovies: MediaItem[];
   dailySeries: MediaItem[];
   topRatedMovies: MediaItem[];
   topRatedSeries: MediaItem[];
+  regionalTrending?: MediaItem[];
+  region?: string;
   forYou: MediaItem[];
 }
 
@@ -473,7 +515,7 @@ export const recommendApi = {
       method: 'POST',
       body: JSON.stringify({ kind: 'similar', ...payload }),
     }),
-  forYou: (payload: { genres?: string[]; excludeIds?: string[] } = {}) =>
+  forYou: (payload: { genres?: string[]; excludeIds?: string[]; region?: string } = {}) =>
     apiJson<ForYouRecsResponse>('/api/recommendations', {
       method: 'POST',
       body: JSON.stringify({ kind: 'forYou', ...payload }),

@@ -85,6 +85,7 @@ async function run() {
   const rosetta = PREINSTALLED_ADDONS.find((a) => a.id === 'org.stremio.rosettasubs');
   assert.ok(rosetta && rosetta.manifestUrl.includes('rosettasubs.mwatney.com'), 'RosettaSubs must use rosettasubs.mwatney.com');
   assert.ok(PREINSTALLED_ADDONS.some((a) => a.id === 'community.trakt.tv'), 'Trakt Daily Trending addon missing');
+  assert.equal(state.settings.regionMode || 'auto', 'auto', 'Default regionMode should be auto');
   assert.ok(CLOUDSTREAM_REPOS.some((r) => r.id === 'hexated-ml'), 'Hexated ML/TA CloudStream repo missing');
   assert.ok(!PREINSTALLED_NUVIO_REPOS.some((r) => /Ashishsri2018\/nuvio-plugin/i.test(r?.url || '')), 'Dead Eclipsia repo should be removed');
 

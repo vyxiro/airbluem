@@ -14,7 +14,7 @@ import {
   Tv,
   Zap,
 } from 'lucide-react';
-import { cloudstreamApi, dohApi } from '../api/client';
+import { cloudstreamApi, dohApi, regionApi, REGION_OPTIONS, type DetectedRegion } from '../api/client';
 import { useApp } from '../context/AppContext';
 import type { CloudStreamRepo, DebridProvider, DohProvider, QualityProfile } from '../types';
 
@@ -94,6 +94,35 @@ export function SettingsPage() {
       window.setTimeout(() => setCopiedId(''), 1800);
     } catch {
       notify('Copy failed', text, 'info');
+    }
+  };
+
+  const [detectingRegion, setDetectingRegion] = useState(false);
+  const [lastDetected, setLastDetected] = useState<DetectedRegion | null>(null);
+
+  const runRegionDetect = async (applyAuto = true) => {
+    setDetectingRegion(true);
+    try {
+      const info = await regionApi.detect(true);
+      setLastDetected(info);
+      if (applyAuto) {
+        await updateSettings({
+          regionMode: 'auto',
+          preferredRegion: info.countryCode,
+          detectedRegion: info.countryCode,
+          detectedRegionName: info.countryName,
+          detectedState: info.regionName,
+        });
+        notify(
+          'Region Detected',
+          `${info.regionName ? `${info.regionName}, ` : ''}${info.countryName} (${info.countryCode})`,
+          'success',
+        );
+      }
+    } catch (err) {
+      notify('Region Error', (err as Error).message, 'error');
+    } finally {
+      setDetectingRegion(false);
     }
   };
 
@@ -256,6 +285,111 @@ export function SettingsPage() {
             </select>
           </label>
         </div>
+      </div>
+
+      {/* 2b. Region & IP Auto-Detection */}
+      <h2 className="settings-group-title">Region &amp; Recommendations</h2>
+      <div className="settings-card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <Globe size={18} style={{ color: 'var(--primary)' }} />
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 14 }}>Auto-Detect Region from IP</div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                {(settings.regionMode || 'auto') === 'auto'
+                  ? 'Automatically tailors IMDb Daily Top & regional recommendations to your location.'
+                  : 'Manual region selected — turn Auto back on anytime.'}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            className={`pill-btn tv-focusable${(settings.regionMode || 'auto') === 'auto' ? ' primary' : ''}`}
+            onClick={() => {
+              if ((settings.regionMode || 'auto') === 'auto') {
+                void updateSettings({ regionMode: 'manual' });
+              } else {
+                void runRegionDetect(true);
+              }
+            }}
+          >
+            {(settings.regionMode || 'auto') === 'auto' ? 'Auto' : 'Manual'}
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <select
+            className="input"
+            style={{ maxWidth: 230 }}
+            value={settings.preferredRegion || settings.detectedRegion || 'GLOBAL'}
+            onChange={(e) => {
+              const code = e.target.value;
+              const match = REGION_OPTIONS.find((r) => r.code === code);
+              void updateSettings({
+                regionMode: 'manual',
+                preferredRegion: code,
+              });
+              notify('Region Updated', `Recommendations set to ${match?.name || code}`, 'success');
+            }}
+          >
+            {REGION_OPTIONS.map((r) => (
+              <option key={r.code} value={r.code}>
+                {r.name} ({r.code})
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="pill-btn tv-focusable"
+            disabled={detectingRegion}
+            onClick={() => void runRegionDetect(true)}
+          >
+            <Globe size={14} /> {detectingRegion ? 'Detecting...' : 'Detect My Region'}
+          </button>
+          {(settings.detectedRegion || lastDetected) && (
+            <span className="badge" style={{ fontSize: 11.5 }}>
+              Detected: {settings.detectedState || lastDetected?.regionName ? `${settings.detectedState || lastDetected?.regionName}, ` : ''}
+              {settings.detectedRegionName || lastDetected?.countryName} ({settings.detectedRegion || lastDetected?.countryCode})
+            </span>
+          )}
+        </div>
+
+        {lastDetected?.suggestedLang && lastDetected.suggestedLang !== 'en' && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 8,
+              padding: '8px 12px',
+              borderRadius: 10,
+              background: 'rgba(255,107,157,0.1)',
+              border: '1px solid rgba(255,107,157,0.28)',
+              fontSize: 12.5,
+            }}
+          >
+            <span>
+              Suggested language for {lastDetected.regionName || lastDetected.countryName}:{' '}
+              <strong>{lastDetected.suggestedAudio}</strong>
+            </span>
+            <button
+              type="button"
+              className="pill-btn primary tv-focusable"
+              style={{ padding: '4px 12px', fontSize: 11.5 }}
+              onClick={() => {
+                void updateSettings({
+                  preferredCatalogLang: lastDetected.suggestedLang,
+                  preferredAudioLang: lastDetected.suggestedAudio,
+                  preferredSubtitleLang: lastDetected.suggestedSub,
+                });
+                notify('Language Applied', `${lastDetected.suggestedAudio} set as default`, 'success');
+              }}
+            >
+              Apply {lastDetected.suggestedAudio}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* 3. Network & ISP Fix (Simple Toggle) */}

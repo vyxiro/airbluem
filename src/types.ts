@@ -181,6 +181,11 @@ export interface AppSettings {
   preferredSubtitleLang: string;
   preferredAudioLang?: string;
   preferredCatalogLang?: string;
+  regionMode?: 'auto' | 'manual';
+  preferredRegion?: string;
+  detectedRegion?: string;
+  detectedRegionName?: string;
+  detectedState?: string;
   qualityProfile?: QualityProfile;
   crispEnhancer?: boolean;
   dohEnabled?: boolean;
