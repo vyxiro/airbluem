@@ -18,7 +18,7 @@ import { installSkyPackage, resolveRepoUrl } from './skyJsEngine.mjs';
 import { invalidateNuvioCodeCache } from './nuvioEngine.mjs';
 import { isAllowedPublicUrl } from './proxy.mjs';
 
-const BOOTSTRAP_VERSION = 9;
+const BOOTSTRAP_VERSION = 10;
 
 async function mapPool(items, limit, worker) {
   const results = [];
@@ -233,6 +233,8 @@ export async function ensureAllLibrariesBootstrapped(force = false) {
       }
     }
     s.addons = Array.from(aMap.values());
+    s.nuvioRepos = (s.nuvioRepos || []).filter((r) => !/Ashishsri2018\/nuvio-plugin/i.test(r?.url || ''));
+    s.repositories = (s.repositories || []).filter((r) => !/senkuboy0-cyber\/kaleo-extensions/i.test(r?.url || ''));
     s.extensions = (s.extensions || []).filter(isAllowedExtension);
     s.bootstrapVersion = BOOTSTRAP_VERSION;
   });

@@ -304,6 +304,16 @@ export const CLOUDSTREAM_REPOS = [
     runtime: 'cs3-native',
     priority: 5,
   },
+  {
+    id: 'hexated-ml',
+    name: 'Hexated ML/TA',
+    shortcode: 'malayalam',
+    url: 'https://raw.githubusercontent.com/JoeTinnySpace/cloudstream-extensions-hexated/builds/repo.json',
+    description: 'Malayalam & Tamil prioritized Hexated fork (MovieRulzHD, Bolly2Tolly, MultiMovies & regional catalogs).',
+    languages: ['Malayalam', 'Tamil', 'Telugu', 'Hindi'],
+    runtime: 'cs3-native',
+    priority: 6,
+  },
 ];
 
 export const ARCHIVED_REPO_REDIRECTS = [
@@ -348,8 +358,8 @@ export const ARCHIVE_PLUGIN_MANIFEST = {
 
 export const PREINSTALLED_SKY_REPOS = [
   'universe',
+  'https://raw.githubusercontent.com/akashdh11/skystream-plugins/main/repo.json',
   'https://raw.githubusercontent.com/redowan99/Redowan-SkyStream/main/repo.json',
-  'https://raw.githubusercontent.com/senkuboy0-cyber/kaleo-extensions/main/repo.json',
   'https://raw.githubusercontent.com/laichm1219-design/skystream-repo/main/repo.json',
   'https://raw.githubusercontent.com/ADMIN9526/skystream-dropdrive/main/repo.json',
   'https://raw.githubusercontent.com/Niloy-Sarker/skystream-bdix-plugins/main/repo.json',
@@ -363,7 +373,6 @@ export const PREINSTALLED_NUVIO_REPOS = [
   { name: "Gowaru's Repo", url: 'https://raw.githubusercontent.com/Gowaru/gowaru-nuvio-providers/main/manifest.json' },
   { name: 'NiakVIO', url: 'https://raw.githubusercontent.com/niakw/NiakVIO/main/manifest.json' },
   { name: 'Ivadz Nuvio Repo', url: 'https://raw.githubusercontent.com/Ivadzf/ivadz-nuvio-repo/main/manifest.json' },
-  { name: 'Eclipsia (Ashishsri)', url: 'https://raw.githubusercontent.com/Ashishsri2018/nuvio-plugin/pages/manifest.json' },
   { name: 'Hans Mega', url: 'https://raw.githubusercontent.com/pnthancyb/hans-mega/main/manifest.json' },
   { name: 'TJ Nuvio Plugins', url: 'https://raw.githubusercontent.com/Skywave22/Plugins-TJ/main/manifest.json' },
   { name: 'KhooLy Nuvio', url: 'https://raw.githubusercontent.com/KhooLy/nuvio-providers/master/manifest.json' },

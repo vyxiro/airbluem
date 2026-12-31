@@ -52,7 +52,7 @@ export function initNativeShell(): void {
   try {
     void plugins.StatusBar?.setOverlaysWebView?.({ overlay: true }).catch(() => {});
     void plugins.StatusBar?.setStyle?.({ style: 'DARK' }).catch(() => {});
-    void plugins.StatusBar?.setBackgroundColor?.({ color: '#050507' }).catch(() => {});
+    void plugins.StatusBar?.setBackgroundColor?.({ color: '#000000' }).catch(() => {});
     // Smoothly dismiss native splash screen right as AirBluem mounts
     window.setTimeout(() => {
       void plugins.SplashScreen?.hide?.({ fadeOutDuration: 280 }).catch(() => {});

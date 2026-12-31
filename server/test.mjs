@@ -4,6 +4,7 @@ import JSZip from 'jszip';
 import {
   loadState,
   PREINSTALLED_ADDONS,
+  PREINSTALLED_NUVIO_REPOS,
   CLOUDSTREAM_REPOS,
   ARCHIVED_REPO_REDIRECTS,
   deletePluginScript,
@@ -83,6 +84,8 @@ async function run() {
   assert.ok(!shifted.includes('Early') && shifted.includes('00:00:05.000 --> 00:00:07.500'), 'VTT timestamp shifting failed');
   const rosetta = PREINSTALLED_ADDONS.find((a) => a.id === 'org.stremio.rosettasubs');
   assert.ok(rosetta && rosetta.manifestUrl.includes('rosettasubs.mwatney.com'), 'RosettaSubs must use rosettasubs.mwatney.com');
+  assert.ok(CLOUDSTREAM_REPOS.some((r) => r.id === 'hexated-ml'), 'Hexated ML/TA CloudStream repo missing');
+  assert.ok(!PREINSTALLED_NUVIO_REPOS.some((r) => /Ashishsri2018\/nuvio-plugin/i.test(r?.url || '')), 'Dead Eclipsia repo should be removed');
 
   const m3u8Url = resolveMagicStreamUrl(`magic_m3u8:${Buffer.from('#EXTM3U\n').toString('base64')}`);
   assert.ok(m3u8Url.startsWith('/api/inline-m3u8/'));
