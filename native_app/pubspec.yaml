@@ -1,7 +1,7 @@
 name: airbluem
 description: AirBluem Native 4K HDR Streaming App (Sakura Glass OLED + libmpv/FFmpeg)
 publish_to: 'none'
-version: 5.2.0+520
+version: 5.3.0+530
 
 environment:
   sdk: '>=3.4.0 <4.0.0'

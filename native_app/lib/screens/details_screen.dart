@@ -28,6 +28,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
   bool _loadingServers = true;
   bool _showServers = false;
   bool _showAllEpisodes = false;
+  bool _episodesDesc = false;
   String? _loadingEpisodeId;
   String _audioFilter = 'all';
   List<StreamSource> _streams = [];
@@ -432,35 +433,232 @@ class _DetailsScreenState extends State<DetailsScreen> {
                     ),
                   ],
                   if (seasons.isNotEmpty) ...[
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 22),
+                    // Horizontal Season Selector Pills (matching reference screenshot!)
+                    SizedBox(
+                      height: 38,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        physics: const BouncingScrollPhysics(),
+                        itemCount: seasons.length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 8),
+                        itemBuilder: (_, i) {
+                          final sn = seasons[i];
+                          final active = sn == _selectedSeason;
+                          return GestureDetector(
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              setState(() {
+                                _selectedSeason = sn;
+                                _showAllEpisodes = false;
+                              });
+                            },
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 180),
+                              padding: const EdgeInsets.symmetric(horizontal: 14),
+                              decoration: BoxDecoration(
+                                color: active ? const Color(0xFF282B36) : const Color(0xFF101116),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: active ? AirBluemTheme.borderStrong : AirBluemTheme.border,
+                                ),
+                              ),
+                              alignment: Alignment.center,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (active) ...[
+                                    const Icon(Icons.check_rounded, size: 15, color: Colors.white),
+                                    const SizedBox(width: 5),
+                                  ],
+                                  Text(
+                                    'Season $sn',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                                      color: active ? Colors.white : AirBluemTheme.textMuted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 16),
                     Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Episodes', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white)),
-                        const SizedBox(width: 12),
-                        DropdownButton<int>(
-                          value: _selectedSeason,
-                          dropdownColor: AirBluemTheme.surface,
-                          items: seasons.map((s) => DropdownMenuItem(value: s, child: Text('Season $s'))).toList(),
-                          onChanged: (v) {
-                            if (v != null) setState(() => _selectedSeason = v);
+                        const Text('Episodes', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: Colors.white)),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setState(() => _episodesDesc = !_episodesDesc);
                           },
+                          child: Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF14151B),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: AirBluemTheme.border),
+                            ),
+                            child: Icon(
+                              Icons.swap_vert_rounded,
+                              size: 18,
+                              color: _episodesDesc ? AirBluemTheme.primary : Colors.white,
+                            ),
+                          ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    for (final ep in (_showAllEpisodes ? seasonEps : seasonEps.take(30)))
-                      ListTile(
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                        title: Text('E${ep.episode} · ${ep.name}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13.5)),
-                        subtitle: ep.description != null ? Text(ep.description!, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: AirBluemTheme.textSubtle)) : null,
-                        trailing: _loadingEpisodeId == ep.id
-                            ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: AirBluemTheme.primary))
-                            : const Icon(Icons.play_arrow_rounded, color: AirBluemTheme.primary),
-                        onTap: () {
-                          setState(() => _selectedEpisode = ep);
-                          _startStreamRace(episode: ep, forceRefresh: false, playOnFirst: true);
-                        },
-                      ),
+                    const SizedBox(height: 12),
+                    ...(() {
+                      final ordered = _episodesDesc ? seasonEps.reversed.toList() : seasonEps;
+                      final visible = _showAllEpisodes ? ordered : ordered.take(30).toList();
+                      final lastShowHist = widget.store.getHistory(_item.id);
+                      return visible.map((ep) {
+                        final epKey = '${_item.id}:s${ep.season}:e${ep.episode}';
+                        final epHist = widget.store.getHistory(_item.id, episodeKey: epKey);
+                        final isLastWatched = lastShowHist?.episodeKey == epKey;
+                        final progress = (epHist != null && epHist.durationSec > 10)
+                            ? (epHist.positionSec / epHist.durationSec).clamp(0.0, 1.0)
+                            : 0.0;
+                        final thumbUrl = (ep.posterUrl != null && ep.posterUrl!.isNotEmpty)
+                            ? ep.posterUrl!
+                            : (_item.bannerUrl.isNotEmpty ? _item.bannerUrl : _item.posterUrl);
+                        final isLoadingThis = _loadingEpisodeId == ep.id;
+
+                        return GestureDetector(
+                          onTap: () {
+                            setState(() => _selectedEpisode = ep);
+                            _startStreamRace(episode: ep, forceRefresh: false, playOnFirst: true);
+                          },
+                          child: Container(
+                            margin: const EdgeInsets.only(bottom: 12),
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF101116),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: isLastWatched
+                                    ? AirBluemTheme.primary.withValues(alpha: 0.65)
+                                    : AirBluemTheme.border,
+                              ),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                // Crisp 16:9 Episode Preview Thumbnail
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: SizedBox(
+                                    width: 138,
+                                    height: 82,
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        if (thumbUrl.isNotEmpty)
+                                          CachedNetworkImage(
+                                            imageUrl: thumbUrl,
+                                            fit: BoxFit.cover,
+                                            placeholder: (_, __) => Container(color: const Color(0xFF181A22)),
+                                            errorWidget: (_, __, ___) => Container(
+                                              color: const Color(0xFF181A22),
+                                              child: const Icon(Icons.movie_outlined, color: Colors.white24, size: 28),
+                                            ),
+                                          )
+                                        else
+                                          Container(color: const Color(0xFF181A22)),
+                                        Container(color: Colors.black.withValues(alpha: 0.28)),
+                                        if (isLastWatched)
+                                          Positioned(
+                                            top: 6,
+                                            left: 6,
+                                            child: Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                              decoration: BoxDecoration(
+                                                color: Colors.black.withValues(alpha: 0.72),
+                                                borderRadius: BorderRadius.circular(5),
+                                                border: Border.all(color: Colors.white24),
+                                              ),
+                                              child: const Text(
+                                                'LAST WATCHED',
+                                                style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: 0.4),
+                                              ),
+                                            ),
+                                          ),
+                                        Center(
+                                          child: Container(
+                                            width: 34,
+                                            height: 34,
+                                            decoration: BoxDecoration(
+                                              color: Colors.black.withValues(alpha: 0.58),
+                                              shape: BoxShape.circle,
+                                              border: Border.all(color: Colors.white24),
+                                            ),
+                                            child: isLoadingThis
+                                                ? const Padding(
+                                                    padding: EdgeInsets.all(8),
+                                                    child: CircularProgressIndicator(strokeWidth: 2, color: AirBluemTheme.primary),
+                                                  )
+                                                : const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 20),
+                                          ),
+                                        ),
+                                        if (progress > 0.02)
+                                          Positioned(
+                                            left: 0,
+                                            right: 0,
+                                            bottom: 0,
+                                            child: LinearProgressIndicator(
+                                              value: progress,
+                                              minHeight: 3,
+                                              backgroundColor: Colors.white24,
+                                              valueColor: const AlwaysStoppedAnimation<Color>(AirBluemTheme.primary),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        '${ep.episode}. ${ep.name.isNotEmpty ? ep.name : 'E${ep.episode}'}',
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: Colors.white, height: 1.2),
+                                      ),
+                                      if (ep.description != null && ep.description!.trim().isNotEmpty) ...[
+                                        const SizedBox(height: 5),
+                                        Text(
+                                          ep.description!.trim(),
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(fontSize: 11.5, color: AirBluemTheme.textMuted, height: 1.3),
+                                        ),
+                                      ],
+                                      if (epHist != null && epHist.durationSec > 10) ...[
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          '${((epHist.durationSec - epHist.positionSec) / 60).ceil()}m left',
+                                          style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AirBluemTheme.primary),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }).toList();
+                    })(),
                     if (seasonEps.length > 30)
                       Padding(
                         padding: const EdgeInsets.only(top: 6),

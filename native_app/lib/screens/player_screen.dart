@@ -47,6 +47,14 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
   bool _playing = true;
   bool _showStats = false;
   bool _retryingFresh = false;
+  bool _hasStartedPlayback = false;
+  int _lastGoodPosSec = 0;
+  int _pendingResumeSec = 0;
+  int _lastSeekAtMs = 0;
+  int _consecutiveErrors = 0;
+  double? _dragMs;
+  int _pendingSeekDeltaSec = 0;
+  Timer? _seekDebounceTimer;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
   Duration _buffer = Duration.zero;
@@ -158,16 +166,12 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowLeft && !_locked) {
-      HapticFeedback.lightImpact();
-      _player.seek(_position - const Duration(seconds: 10));
-      _showOsd('-10s');
+      _queueRelativeSeek(-10);
       _wakeHud();
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowRight && !_locked) {
-      HapticFeedback.lightImpact();
-      _player.seek(_position + const Duration(seconds: 10));
-      _showOsd('+10s');
+      _queueRelativeSeek(10);
       _wakeHud();
       return KeyEventResult.handled;
     }
@@ -206,26 +210,49 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
     _subs.add(_player.stream.buffering.listen((b) {
       if (!mounted) return;
       setState(() => _buffering = b);
-      if (!b && _duration.inSeconds > 0) _stallTimer?.cancel();
+      if (!b && _duration.inSeconds > 0) {
+        _stallTimer?.cancel();
+        _consecutiveErrors = 0;
+      }
     }));
     _subs.add(_player.stream.position.listen((pos) {
-      if (mounted) {
-        if (pos.inMilliseconds > 500) _stallTimer?.cancel();
+      if (!mounted) return;
+      if (pos.inMilliseconds > 500) {
+        _stallTimer?.cancel();
+        _hasStartedPlayback = true;
+        _consecutiveErrors = 0;
+        // Only advance saved good position when NOT in the middle of a mirror reload/pending seek
+        if (_pendingResumeSec <= 0 && pos.inSeconds > 0) {
+          _lastGoodPosSec = pos.inSeconds;
+        }
+      }
+      if (_dragMs == null) {
         setState(() => _position = pos);
       }
     }));
     _subs.add(_player.stream.duration.listen((dur) {
-      if (mounted) {
-        if (dur.inSeconds > 0) _stallTimer?.cancel();
-        setState(() => _duration = dur);
+      if (!mounted) return;
+      if (dur.inSeconds > 0) {
+        _stallTimer?.cancel();
+        // Reliable post-open seek for HLS/MP4 streams that ignore Media(start:)
+        if (_pendingResumeSec > 5 && _pendingResumeSec < dur.inSeconds - 2) {
+          final targetSec = _pendingResumeSec;
+          _pendingResumeSec = 0;
+          _lastSeekAtMs = DateTime.now().millisecondsSinceEpoch;
+          _lastGoodPosSec = targetSec;
+          _player.seek(Duration(seconds: targetSec));
+        } else if (dur.inSeconds > 5 && _pendingResumeSec > 0) {
+          _pendingResumeSec = 0;
+        }
       }
+      setState(() => _duration = dur);
     }));
     _subs.add(_player.stream.buffer.listen((buf) {
       if (mounted) setState(() => _buffer = buf);
     }));
     _subs.add(_player.stream.error.listen((err) {
       if (!mounted || err.isEmpty) return;
-      _handleOpenFailure(err);
+      _onPlayerError(err);
     }));
     _subs.add(_player.stream.completed.listen((done) {
       if (mounted && done) _startNextEpisodeCountdown();
@@ -284,6 +311,13 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
     try {
       final np = _player.platform as dynamic;
       final s = widget.store.settings;
+      // Smooth seeking & automatic HTTP reconnect on transient drops (prevents false mirror switching!)
+      await np.setProperty('cache', 'yes');
+      await np.setProperty('cache-secs', '30');
+      await np.setProperty('demuxer-seekable-cache', 'yes');
+      await np.setProperty('demuxer-max-bytes', '67108864');
+      await np.setProperty('hr-seek', 'no');
+      await np.setProperty('stream-lavf-o', 'reconnect=1,reconnect_streamed=1,reconnect_delay_max=2');
       if (s.crispEnhancer) {
         await np.setProperty('contrast', '6');
         await np.setProperty('saturation', '7');
@@ -298,6 +332,66 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
     }
   }
 
+  void _performSeek(Duration target) {
+    final maxSec = _duration.inSeconds;
+    var sec = target.inSeconds;
+    if (sec < 0) sec = 0;
+    if (maxSec > 2 && sec > maxSec - 1) sec = maxSec - 1;
+    _lastSeekAtMs = DateTime.now().millisecondsSinceEpoch;
+    _lastGoodPosSec = sec;
+    _pendingResumeSec = 0;
+    _consecutiveErrors = 0;
+    _stallTimer?.cancel();
+    setState(() {
+      _position = Duration(seconds: sec);
+      _errorMsg = null;
+    });
+    _player.seek(Duration(seconds: sec));
+    _scheduleHideHud();
+  }
+
+  void _queueRelativeSeek(int deltaSec) {
+    HapticFeedback.lightImpact();
+    _pendingSeekDeltaSec += deltaSec;
+    final sign = _pendingSeekDeltaSec >= 0 ? '+' : '';
+    _showOsd('$sign${_pendingSeekDeltaSec}s');
+    _seekDebounceTimer?.cancel();
+    _seekDebounceTimer = Timer(const Duration(milliseconds: 240), () {
+      if (!mounted) return;
+      final d = _pendingSeekDeltaSec;
+      _pendingSeekDeltaSec = 0;
+      if (d == 0) return;
+      final baseSec = _lastGoodPosSec > 0 ? _lastGoodPosSec : _position.inSeconds;
+      _performSeek(Duration(seconds: baseSec + d));
+    });
+  }
+
+  void _onPlayerError(String rawErr) {
+    final err = rawErr.toLowerCase();
+    // Ignore benign / transient libmpv notifications triggered while scrubbing or loading subtitles
+    if (err.contains('subtitle') ||
+        err.contains('sub-add') ||
+        err.contains('font') ||
+        err.contains('demuxer') ||
+        err.contains('seek') ||
+        err.contains('interrupted') ||
+        err.contains('eof')) {
+      return;
+    }
+    // Grace window right after any seek so cancelled HTTP range requests NEVER trigger mirror switching!
+    final msSinceSeek = DateTime.now().millisecondsSinceEpoch - _lastSeekAtMs;
+    if (_hasStartedPlayback && msSinceSeek < 4000) {
+      return;
+    }
+    // Once playback has started, require 3 consecutive genuine failures before failing over
+    _consecutiveErrors++;
+    if (_hasStartedPlayback && _consecutiveErrors < 3) {
+      return;
+    }
+    _consecutiveErrors = 0;
+    _handleOpenFailure(rawErr);
+  }
+
   void _showOsd(String text) {
     _osdTimer?.cancel();
     if (!mounted) return;
@@ -309,9 +403,10 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
 
   void _armStallFailover() {
     _stallTimer?.cancel();
-    _stallTimer = Timer(const Duration(seconds: 10), () {
+    _stallTimer = Timer(const Duration(seconds: 14), () {
       if (!mounted) return;
-      if (_duration == Duration.zero && _buffering && _errorMsg == null) {
+      // Only auto-switch during initial open (never interrupt an already-playing video after a seek!)
+      if (!_hasStartedPlayback && _duration == Duration.zero && _buffering && _errorMsg == null) {
         _handleOpenFailure('timeout');
       }
     });
@@ -330,8 +425,13 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
     final candidates = src.playbackCandidates();
     final target = explicitTarget ?? (candidates.isNotEmpty ? candidates.first : src.url);
     final isProxy = target.contains('/api/proxy');
+    final safeResume = resumeSec > 5 ? resumeSec : _lastGoodPosSec;
 
     _triedTargets.add(target);
+    _pendingResumeSec = safeResume > 5 ? safeResume : 0;
+    _lastGoodPosSec = safeResume > 5 ? safeResume : 0;
+    _consecutiveErrors = 0;
+    _hasStartedPlayback = false;
     setState(() {
       _streamIdx = safeIdx;
       _usingProxy = isProxy;
@@ -340,11 +440,12 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
     });
 
     // Only attach raw upstream headers on direct CDN calls (proxy injects exact headers server-side)
+    // Actual precise seek also fires once duration > 0 so HLS mirrors NEVER restart from 00:00!
     _player.open(
       Media(
         target,
         httpHeaders: isProxy ? const {} : src.headers,
-        start: resumeSec > 5 ? Duration(seconds: resumeSec) : null,
+        start: safeResume > 5 ? Duration(seconds: safeResume) : null,
       ),
     );
     if (_speed != 1.0) _player.setRate(_speed);
@@ -354,24 +455,25 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
   void _handleOpenFailure(String reason) {
     _stallTimer?.cancel();
     if (_streams.isEmpty) return;
+    final resumeAt = _lastGoodPosSec > 5 ? _lastGoodPosSec : _position.inSeconds;
 
     // 1. Try alternate route (Direct <-> Proxy) on the current mirror first
     final cur = _streams[_streamIdx];
     for (final alt in cur.playbackCandidates()) {
       if (!_triedTargets.contains(alt)) {
         final nextProxy = alt.contains('/api/proxy');
-        _showOsd(nextProxy ? 'Retrying via secure proxy…' : 'Retrying direct route…');
-        _openStream(_streamIdx, explicitTarget: alt, resumeSec: _position.inSeconds);
+        _showOsd(nextProxy ? 'Using Proxy Shield…' : 'Trying direct route…');
+        _openStream(_streamIdx, explicitTarget: alt, resumeSec: resumeAt);
         return;
       }
     }
 
-    // 2. Silently auto-failover to the next untried mirror/candidate
+    // 2. Silently auto-failover to the next untried mirror/candidate (preserving exact timestamp!)
     for (var i = 0; i < _streams.length; i++) {
       for (final candidate in _streams[i].playbackCandidates()) {
         if (!_triedTargets.contains(candidate)) {
           _showOsd('Switching to ${_streams[i].quality} mirror…');
-          _openStream(i, explicitTarget: candidate, resumeSec: _position.inSeconds);
+          _openStream(i, explicitTarget: candidate, resumeSec: resumeAt);
           return;
         }
       }
@@ -408,7 +510,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
       if (fresh.isNotEmpty) _streams = fresh;
     });
     if (fresh.isNotEmpty) {
-      _openStream(0, resumeSec: _position.inSeconds);
+      _openStream(0, resumeSec: _lastGoodPosSec > 5 ? _lastGoodPosSec : _position.inSeconds);
     } else {
       setState(() {
         _buffering = false;
@@ -619,7 +721,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
                 style: const TextStyle(color: AirBluemTheme.textSubtle, fontSize: 12),
               ),
               onTap: () {
-                final cur = _position.inSeconds;
+                final cur = _lastGoodPosSec > 5 ? _lastGoodPosSec : _position.inSeconds;
                 Navigator.pop(ctx);
                 _triedTargets.clear();
                 _openStream(i, resumeSec: cur);
@@ -660,6 +762,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
     _osdTimer?.cancel();
     _stallTimer?.cancel();
     _nextEpTimer?.cancel();
+    _seekDebounceTimer?.cancel();
     _focusNode.dispose();
     for (final s in _subs) {
       s.cancel();
@@ -703,22 +806,29 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
               ),
             ),
           ),
-        // Crisp minimal seek bar (matching reference screenshot)
+        // Crisp seek bar: previews locally during drag, fires ONE clean seek on release (zero mirror thrash!)
         SliderTheme(
           data: SliderTheme.of(context).copyWith(
             trackHeight: 4,
-            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-            overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6.5),
+            overlayShape: const RoundSliderOverlayShape(overlayRadius: 13),
             activeTrackColor: Colors.white,
             inactiveTrackColor: Colors.white24,
             thumbColor: AirBluemTheme.primary,
           ),
           child: Slider(
-            value: posMs,
+            value: (_dragMs ?? posMs).clamp(0.0, maxMs),
             max: maxMs,
+            onChangeStart: (v) {
+              _hideTimer?.cancel();
+              setState(() => _dragMs = v);
+            },
             onChanged: (v) {
-              _player.seek(Duration(milliseconds: v.toInt()));
-              _scheduleHideHud();
+              setState(() => _dragMs = v);
+            },
+            onChangeEnd: (v) {
+              setState(() => _dragMs = null);
+              _performSeek(Duration(milliseconds: v.toInt()));
             },
           ),
         ),
@@ -746,7 +856,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
             ),
             const SizedBox(width: 10),
             Text(
-              '${_fmt(_position)} / ${_fmt(_duration)}',
+              '${_fmt(_dragMs != null ? Duration(milliseconds: _dragMs!.toInt()) : _position)} / ${_fmt(_duration)}',
               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white, fontFeatures: [FontFeature.tabularFigures()]),
             ),
             const Spacer(),
@@ -886,13 +996,9 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
         if (_locked) return;
         final w = MediaQuery.of(context).size.width;
         if (d.localPosition.dx < w * 0.4) {
-          HapticFeedback.lightImpact();
-          _player.seek(_position - const Duration(seconds: 10));
-          _showOsd('-10s');
+          _queueRelativeSeek(-10);
         } else if (d.localPosition.dx > w * 0.6) {
-          HapticFeedback.lightImpact();
-          _player.seek(_position + const Duration(seconds: 10));
-          _showOsd('+10s');
+          _queueRelativeSeek(10);
         }
       },
       child: Stack(
@@ -1021,11 +1127,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
                             IconButton(
                               iconSize: 34,
                               color: Colors.white,
-                              onPressed: () {
-                                HapticFeedback.lightImpact();
-                                _player.seek(_position - const Duration(seconds: 10));
-                                _showOsd('-10s');
-                              },
+                              onPressed: () => _queueRelativeSeek(-10),
                               icon: const Icon(Icons.replay_10_rounded),
                             ),
                             const SizedBox(width: 28),
@@ -1045,11 +1147,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
                             IconButton(
                               iconSize: 34,
                               color: Colors.white,
-                              onPressed: () {
-                                HapticFeedback.lightImpact();
-                                _player.seek(_position + const Duration(seconds: 10));
-                                _showOsd('+10s');
-                              },
+                              onPressed: () => _queueRelativeSeek(10),
                               icon: const Icon(Icons.forward_10_rounded),
                             ),
                           ],
