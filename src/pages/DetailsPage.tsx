@@ -939,6 +939,29 @@ export function DetailsPage() {
                         <span className="badge accent" style={{ fontSize: 10, whiteSpace: 'nowrap' }}>
                           {src.providerName}
                         </span>
+                        {src.streams[0]?.ecosystem && (
+                          <span
+                            className="badge outline"
+                            style={{
+                              fontSize: 9.5,
+                              whiteSpace: 'nowrap',
+                              borderColor:
+                                src.streams[0].ecosystem === 'skystream'
+                                  ? 'rgba(56,189,248,0.55)'
+                                  : src.streams[0].ecosystem === 'stremio'
+                                    ? 'rgba(167,139,250,0.55)'
+                                    : 'rgba(255,107,157,0.45)',
+                              color:
+                                src.streams[0].ecosystem === 'skystream'
+                                  ? '#7dd3fc'
+                                  : src.streams[0].ecosystem === 'stremio'
+                                    ? '#c4b5fd'
+                                    : '#ffb3cd',
+                            }}
+                          >
+                            {src.streams[0].ecosystem === 'skystream' ? 'SKY' : src.streams[0].ecosystem.toUpperCase()}
+                          </span>
+                        )}
                         {src.streams[0]?.quality && (
                           <span className="badge" style={{ fontSize: 10, whiteSpace: 'nowrap' }}>
                             {src.streams[0].quality}

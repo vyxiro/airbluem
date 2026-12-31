@@ -696,6 +696,7 @@ class AirBluemApi {
     String debridProvider = 'none',
     String debridApiKey = '',
     bool forceRefresh = false,
+    String cascade = 'default',
   }) {
     final controller = StreamController<List<StreamSource>>();
     http.Client? activeSseClient;
@@ -765,6 +766,7 @@ class AirBluemApi {
             if (episode != null) 'episode': episode.episode.toString(),
             if (item.languageName != null && item.languageName!.isNotEmpty) 'language': item.languageName!,
             'qualityProfile': qualityProfile,
+            if (cascade == 'deep') 'cascade': 'deep',
           };
           final uri = Uri.parse('$base/api/streams/live').replace(queryParameters: qp);
           final req = http.Request('GET', uri);
@@ -1222,6 +1224,32 @@ class AirBluemApi {
     } catch (_) {
       return [];
     }
+  }
+
+  /// Live SkyStream featured shelves for Home (Castle TV, NetMirror, HiCine).
+  static Future<List<FeedSection>> fetchSkyHomeShelves(String serverUrl) async {
+    final base = serverUrl.replaceAll(RegExp(r'/$'), '');
+    final d = await _getJson('$base/api/home/sky-shelves', timeoutSec: 8);
+    final raw = d?['shelves'];
+    if (raw is! List) return [];
+    final out = <FeedSection>[];
+    for (final s in raw) {
+      if (s is! Map<String, dynamic>) continue;
+      final pkg = (s['packageName'] ?? '').toString();
+      final title = (s['title'] ?? 'SkyStream').toString();
+      final badge = (s['badge'] ?? 'SKY').toString();
+      final itemsRaw = s['items'];
+      if (itemsRaw is! List) continue;
+      final items = <MediaItem>[];
+      for (final it in itemsRaw) {
+        if (it is Map<String, dynamic>) {
+          final parsed = MediaItem.fromExtensionMeta(it, pkg);
+          if (parsed.title.isNotEmpty) items.add(parsed);
+        }
+      }
+      if (items.length >= 2) out.add(FeedSection(title: title, badge: badge, items: items));
+    }
+    return out;
   }
 
   /// Pull live installed repository & extension counts from GET /api/state

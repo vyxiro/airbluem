@@ -7,6 +7,7 @@ import '../models.dart';
 import '../services/api_service.dart';
 import '../services/store_service.dart';
 import '../theme.dart';
+import '../tv/app_focus.dart';
 import '../widgets/poster_card.dart';
 import 'player_screen.dart';
 
@@ -96,7 +97,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
     if (mounted) setState(() => _similar = list);
   }
 
-  Future<void> _startStreamRace({EpisodeItem? episode, bool forceRefresh = false, bool playOnFirst = false}) async {
+  Future<void> _startStreamRace({EpisodeItem? episode, bool forceRefresh = false, bool playOnFirst = false, String cascade = 'default'}) async {
     await _streamSub?.cancel();
     if (!mounted) return;
     setState(() {
@@ -143,6 +144,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
       debridProvider: widget.store.settings.debridProvider,
       debridApiKey: widget.store.settings.debridApiKey,
       forceRefresh: forceRefresh,
+      cascade: cascade,
     ).listen(
       (list) {
         if (!mounted) return;
@@ -315,31 +317,57 @@ class _DetailsScreenState extends State<DetailsScreen> {
                     runSpacing: 10,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AirBluemTheme.primary,
-                          foregroundColor: Colors.white,
+                      AirBluemFocusable(
+                        borderRadius: BorderRadius.circular(999),
+                        autofocus: true,
+                        sakuraGlow: true,
+                        onTap: () => _play(),
+                        child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                          shape: const StadiumBorder(),
-                        ),
-                        onPressed: () => _play(),
-                        icon: const Icon(Icons.play_arrow_rounded),
-                        label: Text(
-                          hist != null && hist.positionSec > 10 ? 'Resume Now' : 'Play Now',
-                          style: const TextStyle(fontWeight: FontWeight.w800),
+                          decoration: BoxDecoration(
+                            gradient: AirBluemTheme.brandGradient,
+                            borderRadius: BorderRadius.circular(999),
+                            boxShadow: AirBluemFocus.sakuraGlow(focused: false, active: true),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 20),
+                              const SizedBox(width: 6),
+                              Text(
+                                hist != null && hist.positionSec > 10 ? 'Resume Now' : 'Play Now',
+                                style: const TextStyle(fontWeight: FontWeight.w800, color: Colors.white),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          side: const BorderSide(color: AirBluemTheme.borderStrong),
-                          foregroundColor: Colors.white,
-                          shape: const StadiumBorder(),
+                      AirBluemFocusable(
+                        borderRadius: BorderRadius.circular(999),
+                        sakuraGlow: true,
+                        onTap: () => setState(() => _showServers = !_showServers),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: AirBluemTheme.surface,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: _showServers ? AirBluemTheme.primary : AirBluemTheme.borderStrong),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (_loadingServers)
+                                const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: AirBluemTheme.primary))
+                              else
+                                const Icon(Icons.dns_rounded, size: 16, color: Colors.white),
+                              const SizedBox(width: 7),
+                              Text(
+                                _showServers ? 'Hide Servers' : 'Servers (${filtered.length})',
+                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13),
+                              ),
+                            ],
+                          ),
                         ),
-                        onPressed: () => setState(() => _showServers = !_showServers),
-                        icon: _loadingServers
-                            ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: AirBluemTheme.primary))
-                            : const Icon(Icons.dns_rounded, size: 16),
-                        label: Text(_showServers ? 'Hide Servers' : 'Servers (${filtered.length})'),
                       ),
                       Text(
                         _loadingServers
@@ -369,29 +397,103 @@ class _DetailsScreenState extends State<DetailsScreen> {
                   ],
                   if (_showServers) ...[
                     const SizedBox(height: 14),
-                    if (filtered.isEmpty && !_loadingServers)
-                      OutlinedButton.icon(
-                        onPressed: () => _startStreamRace(episode: _selectedEpisode, forceRefresh: true),
-                        icon: const Icon(Icons.refresh_rounded),
-                        label: const Text('Retry Real Server Scan'),
-                      ),
-                    for (var i = 0; i < filtered.length; i++)
-                      Container(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        decoration: AirBluemTheme.glassCard(radius: 12, borderColor: i == 0 ? AirBluemTheme.primary : AirBluemTheme.border),
-                        child: ListTile(
-                          title: Text('${filtered[i].quality} · ${filtered[i].provider}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13.5)),
-                          subtitle: Text(
-                            [
-                              if (filtered[i].latencyMs != null) '${filtered[i].latencyMs}ms',
-                              if (filtered[i].isDualAudio) 'Dual Audio',
-                              if (filtered[i].languages.isNotEmpty) filtered[i].languages.join('/'),
-                              if (filtered[i].prefersProxy) 'Proxy Shield',
-                            ].join(' · '),
-                            style: const TextStyle(color: AirBluemTheme.success, fontSize: 11.5),
+                    Row(
+                      children: [
+                        if (!_loadingServers)
+                          AirBluemFocusable(
+                            borderRadius: BorderRadius.circular(999),
+                            sakuraGlow: true,
+                            onTap: () => _startStreamRace(episode: _selectedEpisode, forceRefresh: true, cascade: 'deep'),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                              decoration: BoxDecoration(
+                                color: AirBluemTheme.surface,
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(color: AirBluemTheme.primary.withValues(alpha: 0.55)),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.travel_explore_rounded, size: 15, color: AirBluemTheme.primary),
+                                  SizedBox(width: 6),
+                                  Text('Check More Repos', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white)),
+                                ],
+                              ),
+                            ),
                           ),
-                          trailing: const Icon(Icons.play_circle_fill_rounded, color: AirBluemTheme.primary, size: 28),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    for (var i = 0; i < filtered.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: AirBluemFocusable(
+                          borderRadius: BorderRadius.circular(12),
                           onTap: () => _play(streamIdx: i),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            decoration: AirBluemTheme.glassCard(radius: 12, borderColor: i == 0 ? AirBluemTheme.primary : AirBluemTheme.border),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              '${filtered[i].quality} · ${filtered[i].provider}',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13.5),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              borderRadius: BorderRadius.circular(5),
+                                              border: Border.all(
+                                                color: filtered[i].ecosystem == 'skystream'
+                                                    ? const Color(0xFF38BDF8)
+                                                    : filtered[i].ecosystem == 'stremio'
+                                                        ? const Color(0xFFA78BFA)
+                                                        : AirBluemTheme.primary,
+                                              ),
+                                            ),
+                                            child: Text(
+                                              filtered[i].ecosystemLabel,
+                                              style: TextStyle(
+                                                fontSize: 9,
+                                                fontWeight: FontWeight.w800,
+                                                color: filtered[i].ecosystem == 'skystream'
+                                                    ? const Color(0xFF7DD3FC)
+                                                    : filtered[i].ecosystem == 'stremio'
+                                                        ? const Color(0xFFC4B5FD)
+                                                        : AirBluemTheme.primary,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        [
+                                          if (filtered[i].latencyMs != null) '${filtered[i].latencyMs}ms',
+                                          if (filtered[i].isDualAudio) 'Dual Audio',
+                                          if (filtered[i].languages.isNotEmpty) filtered[i].languages.join('/'),
+                                          if (filtered[i].prefersProxy) 'Proxy Shield',
+                                        ].join(' · '),
+                                        style: const TextStyle(color: AirBluemTheme.success, fontSize: 11.5),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const Icon(Icons.play_circle_fill_rounded, color: AirBluemTheme.primary, size: 28),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                   ],
@@ -579,23 +681,25 @@ class _DetailsScreenState extends State<DetailsScreen> {
                         final isLoadingThis = _loadingEpisodeId == ep.id;
                         final isUpcoming = ep.isUpcoming;
 
-                        return GestureDetector(
-                          onTap: () {
-                            setState(() => _selectedEpisode = ep);
-                            _startStreamRace(episode: ep, forceRefresh: false, playOnFirst: true);
-                          },
-                          child: Container(
-                            margin: const EdgeInsets.only(bottom: 12),
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF101116),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                color: isLastWatched
-                                    ? AirBluemTheme.primary.withValues(alpha: 0.65)
-                                    : AirBluemTheme.border,
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: AirBluemFocusable(
+                            borderRadius: BorderRadius.circular(16),
+                            onTap: () {
+                              setState(() => _selectedEpisode = ep);
+                              _startStreamRace(episode: ep, forceRefresh: false, playOnFirst: true);
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF101116),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: isLastWatched
+                                      ? AirBluemTheme.primary.withValues(alpha: 0.65)
+                                      : AirBluemTheme.border,
+                                ),
                               ),
-                            ),
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
@@ -707,7 +811,8 @@ class _DetailsScreenState extends State<DetailsScreen> {
                                     ],
                                   ),
                                 ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         );

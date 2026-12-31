@@ -75,16 +75,29 @@
 }
 
 .tv-focusable:focus-visible,
-.rail-item:focus-visible,
 .media-card:focus-visible,
-.pill-btn:focus-visible,
-.icon-circle:focus-visible,
 .source-card:focus-visible,
-.cw-card:focus-visible,
-.bottom-nav-btn:focus-visible {
-  outline: 3px solid var(--primary);
+.cw-card:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.94);
   outline-offset: 2px;
-  transform: scale(1.03);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.85);
+}
+
+.rail-item:focus-visible,
+.bottom-nav-btn:focus-visible,
+.pill-btn:focus-visible,
+.icon-circle:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.92);
+  outline-offset: 2px;
+  box-shadow: 0 0 22px rgba(255, 107, 157, 0.55), 0 10px 24px rgba(0, 0, 0, 0.78);
+  transform: scale(1.04);
+}
+
+.pill-btn:active,
+.rail-item:active,
+.bottom-nav-btn:active,
+.icon-circle:active {
+  transform: scale(0.95);
 }
 
 html,

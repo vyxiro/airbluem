@@ -18,7 +18,7 @@ import {
 import { applyDohSettings, getDohStatus } from './dohResolver.mjs';
 import { invokeSkyPlugin, resolveRepoUrl } from './skyJsEngine.mjs';
 import { isAllowedPublicUrl, resolveMagicStreamUrl, srtToVtt, shiftVttTimestamps, getInlineM3u8 } from './proxy.mjs';
-import { ensureMediaIds, rankStreamsList, detectStreamLanguages, scoreTitleMatch, shouldCacheSearchSections, getSkySearchPriorityScore, planSearchExtensions } from './godSpeedEngine.mjs';
+import { ensureMediaIds, rankStreamsList, detectStreamLanguages, scoreTitleMatch, shouldCacheSearchSections, getSkySearchPriorityScore, planSearchExtensions, interleaveEcosystemTasks, detectStreamEcosystem } from './godSpeedEngine.mjs';
 import { findFfmpegBins, inspectMediaStream } from './vlcEngine.mjs';
 import { handlePosterProxy } from './posterProxy.mjs';
 
@@ -273,6 +273,21 @@ async function run() {
   assert.equal(new Set(defaultPlan.wave1.map((x) => x.brand)).size, defaultPlan.wave1.length, 'Wave 1 must show at most 1 shelf per brand');
   assert.ok(![...defaultPlan.wave1, ...defaultPlan.wave2].some((x) => x.ext.packageName === 'com.igris.repo.netmirror'), 'Dead duplicate com.igris.repo.netmirror must be excluded from search');
   assert.ok(allPlan.wave1.length + allPlan.wave2.length >= defaultPlan.wave1.length + defaultPlan.wave2.length, 'mode=all must cover at least as many extensions as default');
+
+  // Verify balanced 1:1:1 Wave-1 ecosystem interleaving (no Nuvio-only dominance)
+  const mixed = interleaveEcosystemTasks([
+    { key: 'nuvio:a', priority: 1000 },
+    { key: 'nuvio:b', priority: 900 },
+    { key: 'nuvio:c', priority: 800 },
+    { key: 'sky:netmirror', priority: 950 },
+    { key: 'sky:castletv', priority: 850 },
+    { key: 'stremio:mediafusion', priority: 700 },
+  ]);
+  assert.deepEqual(
+    mixed.slice(0, 3).map((t) => detectStreamEcosystem(t.key)),
+    ['skystream', 'nuvio', 'stremio'],
+    'Wave 1 must interleave 1 SkyStream : 1 Nuvio : 1 Stremio',
+  );
 
   console.log(
     `All AirBluem v3.9 tests passed! (ext: ${state.extensions.length}, nuvio: ${state.nuvioPlugins.length} across ${state.nuvioRepos.length} repos, addons: ${state.addons.length}, cs3Repos: ${CLOUDSTREAM_REPOS.length})`,

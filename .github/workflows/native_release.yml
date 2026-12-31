@@ -70,22 +70,96 @@ jobs:
           cd native_app
           flutter create --platforms=android --org app.airbluem --project-name airbluem .
           rm -f test/widget_test.dart
-          # Patch AndroidManifest for internet, cleartext HTTP streams, hardware acceleration & Android TV Leanback
+          # Patch AndroidManifest for internet, cleartext HTTP streams, hardware acceleration & full Android TV Leanback
           python3 - <<'PY'
-          import pathlib
+          import pathlib, shutil
           p = pathlib.Path("android/app/src/main/AndroidManifest.xml")
           xml = p.read_text()
           if "android.permission.INTERNET" not in xml:
-              xml = xml.replace("<application", '<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <uses-feature android:name="android.software.leanback" android:required="false" />\n    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />\n    <application')
+              xml = xml.replace(
+                  "<application",
+                  '<uses-permission android:name="android.permission.INTERNET" />\n'
+                  '    <uses-permission android:name="android.permission.WAKE_LOCK" />\n'
+                  '    <uses-feature android:name="android.software.leanback" android:required="false" />\n'
+                  '    <uses-feature android:name="android.hardware.type.television" android:required="false" />\n'
+                  '    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />\n'
+                  '    <application',
+              )
           xml = xml.replace('android:label="airbluem"', 'android:label="AirBluem"')
           if "usesCleartextTraffic" not in xml:
-              xml = xml.replace("<application", '<application android:usesCleartextTraffic="true" android:hardwareAccelerated="true"')
+              xml = xml.replace("<application", '<application android:usesCleartextTraffic="true" android:hardwareAccelerated="true" android:banner="@drawable/banner"')
+          elif "android:banner" not in xml:
+              xml = xml.replace("<application", '<application android:banner="@drawable/banner"')
+          if 'android:supportsPictureInPicture="true"' not in xml:
+              xml = xml.replace("<activity", '<activity android:supportsPictureInPicture="true" android:banner="@drawable/banner"')
+          if "uiMode" not in xml:
+              xml = xml.replace('android:configChanges="', 'android:configChanges="uiMode|')
           if "LEANBACK_LAUNCHER" not in xml:
               xml = xml.replace(
                   '<category android:name="android.intent.category.LAUNCHER"/>',
                   '<category android:name="android.intent.category.LAUNCHER"/>\n                <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>'
               )
+          if "EnableImpeller" not in xml:
+              xml = xml.replace(
+                  "</application>",
+                  '        <meta-data android:name="io.flutter.embedding.android.EnableImpeller" android:value="true" />\n    </application>'
+              )
+          if "<queries>" not in xml:
+              xml = xml.replace(
+                  "</manifest>",
+                  '    <queries>\n'
+                  '        <package android:name="org.videolan.vlc" />\n'
+                  '        <package android:name="com.mxtech.videoplayer.ad" />\n'
+                  '        <package android:name="is.xyz.mpv" />\n'
+                  '    </queries>\n</manifest>'
+              )
           p.write_text(xml)
+
+          # Copy crisp 320x180 AirBluem Android TV launcher banner
+          banner_src = pathlib.Path("assets/tv_banner_320x180.png")
+          if banner_src.exists():
+              for folder in ("drawable", "drawable-xhdpi"):
+                  d = pathlib.Path("android/app/src/main/res") / folder
+                  d.mkdir(parents=True, exist_ok=True)
+                  shutil.copy2(banner_src, d / "banner.png")
+              print("Installed 320x180 AirBluem TV banner")
+
+          # Add lightweight native MethodChannel('app.airbluem/device') in MainActivity.kt (leanback/television/isLowRam)
+          for kt in pathlib.Path("android/app/src/main/kotlin").rglob("MainActivity.kt"):
+              kt.write_text(
+                  'package app.airbluem.airbluem\n\n'
+                  'import android.app.ActivityManager\n'
+                  'import android.content.Context\n'
+                  'import android.content.pm.PackageManager\n'
+                  'import io.flutter.embedding.android.FlutterActivity\n'
+                  'import io.flutter.embedding.engine.FlutterEngine\n'
+                  'import io.flutter.plugin.common.MethodChannel\n\n'
+                  'class MainActivity : FlutterActivity() {\n'
+                  '    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {\n'
+                  '        super.configureFlutterEngine(flutterEngine)\n'
+                  '        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.airbluem/device")\n'
+                  '            .setMethodCallHandler { call, result ->\n'
+                  '                if (call.method == "getDeviceInfo") {\n'
+                  '                    val pm = packageManager\n'
+                  '                    val isTv = pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||\n'
+                  '                        pm.hasSystemFeature("android.hardware.type.television")\n'
+                  '                    val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager\n'
+                  '                    val mi = ActivityManager.MemoryInfo()\n'
+                  '                    am.getMemoryInfo(mi)\n'
+                  '                    val ramMb = (mi.totalMem / (1024L * 1024L)).toInt()\n'
+                  '                    result.success(mapOf(\n'
+                  '                        "isTv" to isTv,\n'
+                  '                        "isLowRam" to am.isLowRamDevice,\n'
+                  '                        "physicalRamMb" to ramMb\n'
+                  '                    ))\n'
+                  '                } else {\n'
+                  '                    result.notImplemented()\n'
+                  '                }\n'
+                  '            }\n'
+                  '    }\n'
+                  '}\n'
+              )
+              print("Patched", kt)
           PY
           # Install AirBluem Sakura Prism launcher icon across ALL Android densities (replace Flutter default!)
           python3 - <<'PY'

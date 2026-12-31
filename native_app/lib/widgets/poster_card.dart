@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../models.dart';
 import '../theme.dart';
+import '../tv/app_focus.dart';
 
 class ResilientPoster extends StatefulWidget {
   final MediaItem item;
@@ -82,7 +83,7 @@ class PosterCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox(
       width: width,
-      child: InkWell(
+      child: AirBluemFocusable(
         borderRadius: BorderRadius.circular(13),
         onTap: onTap,
         child: Column(
@@ -175,7 +176,8 @@ class ContinueWatchingCard extends StatelessWidget {
     final pct = entry.durationSec > 0 ? (entry.positionSec / entry.durationSec).clamp(0.04, 1.0) : 0.1;
     final minsLeft = entry.durationSec > entry.positionSec ? ((entry.durationSec - entry.positionSec) ~/ 60) : 0;
 
-    return GestureDetector(
+    return AirBluemFocusable(
+      borderRadius: BorderRadius.circular(14),
       onTap: onTap,
       child: Container(
         width: 264,
@@ -291,7 +293,8 @@ class TopTenShelf extends StatelessWidget {
             separatorBuilder: (_, __) => const SizedBox(width: 14),
             itemBuilder: (context, idx) {
               final item = top[idx];
-              return GestureDetector(
+              return AirBluemFocusable(
+                borderRadius: BorderRadius.circular(13),
                 onTap: () => onSelect(item),
                 child: SizedBox(
                   width: 168,

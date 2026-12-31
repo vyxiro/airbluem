@@ -12,6 +12,7 @@ import '../theme.dart';
 import '../widgets/airbluem_branding.dart';
 import '../widgets/ott_logos.dart';
 import '../widgets/poster_card.dart';
+import '../tv/app_focus.dart';
 import 'details_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -36,6 +37,7 @@ class _HomeScreenState extends State<HomeScreen> {
   List<MediaItem> _dailyTop10 = [];
   List<MediaItem> _stateTrending = [];
   List<FeedSection> _homeShelves = [];
+  List<FeedSection> _skyHomeShelves = [];
   List<FeedSection>? _ottShelves;
   List<MediaItem>? _langItems;
   RegionInfo? _detected;
@@ -163,6 +165,11 @@ class _HomeScreenState extends State<HomeScreen> {
     });
     unawaited(_saveSwrSnapshot());
     _prewarmLikelyPlays();
+
+    // Load live SkyStream Main shelves (Castle TV, NetMirror, HiCine) asynchronously so Home isn't catalog/Nuvio only!
+    unawaited(AirBluemApi.fetchSkyHomeShelves(widget.store.settings.serverUrl).then((shelves) {
+      if (mounted && shelves.isNotEmpty) setState(() => _skyHomeShelves = shelves);
+    }));
 
     if (_activeLang != 'all' && _langItems == null) {
       final l = await AirBluemApi.fetchLanguageFeed(_activeLang);
@@ -374,6 +381,17 @@ class _HomeScreenState extends State<HomeScreen> {
                     SliverToBoxAdapter(
                       child: TopTenShelf(title: 'IMDb Daily Top 10', items: _dailyTop10, onSelect: _openDetails),
                     ),
+                  for (final skyShelf in _skyHomeShelves)
+                    SliverToBoxAdapter(
+                      child: MediaShelf(
+                        title: skyShelf.title,
+                        badge: skyShelf.badge ?? 'SKY',
+                        items: skyShelf.items,
+                        showTitle: showTitles,
+                        onSelect: _openDetails,
+                        onViewAll: () => showViewAllGridModal(context, title: skyShelf.title, items: skyShelf.items, onSelect: _openDetails),
+                      ),
+                    ),
                   if (_stateTrending.isNotEmpty)
                     SliverToBoxAdapter(
                       child: MediaShelf(
@@ -530,9 +548,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   children: [
                     const AirBluemWordmark(fontSize: 20),
                     const Spacer(),
-                    InkWell(
-                      onTap: _openLanguagePicker,
+                    AirBluemFocusable(
                       borderRadius: BorderRadius.circular(999),
+                      sakuraGlow: true,
+                      onTap: _openLanguagePicker,
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
                         decoration: BoxDecoration(
@@ -549,14 +568,25 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ),
                     ),
-                    IconButton(
-                      onPressed: () => launchUrl(Uri.parse('https://github.com/vyxiro/airbluem'), mode: LaunchMode.externalApplication),
-                      icon: const Icon(Icons.code_rounded, color: Colors.white),
-                      tooltip: 'GitHub',
+                    const SizedBox(width: 6),
+                    AirBluemFocusable(
+                      circle: true,
+                      sakuraGlow: true,
+                      onTap: () => launchUrl(Uri.parse('https://github.com/vyxiro/airbluem'), mode: LaunchMode.externalApplication),
+                      child: const Padding(
+                        padding: EdgeInsets.all(8),
+                        child: Icon(Icons.code_rounded, color: Colors.white, size: 22),
+                      ),
                     ),
-                    IconButton(
-                      onPressed: widget.onOpenSearch,
-                      icon: const Icon(Icons.search_rounded, color: Colors.white),
+                    const SizedBox(width: 4),
+                    AirBluemFocusable(
+                      circle: true,
+                      sakuraGlow: true,
+                      onTap: widget.onOpenSearch,
+                      child: const Padding(
+                        padding: EdgeInsets.all(8),
+                        child: Icon(Icons.search_rounded, color: Colors.white, size: 22),
+                      ),
                     ),
                   ],
                 ),
@@ -596,34 +626,54 @@ class _HomeScreenState extends State<HomeScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AirBluemTheme.primary,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
-                          shape: const StadiumBorder(),
-                        ),
-                        onPressed: () {
+                      AirBluemFocusable(
+                        borderRadius: BorderRadius.circular(999),
+                        sakuraGlow: true,
+                        onTap: () {
                           HapticFeedback.lightImpact();
                           _openDetails(active);
                         },
-                        icon: const Icon(Icons.play_arrow_rounded),
-                        label: const Text('Play Now', style: TextStyle(fontWeight: FontWeight.w800)),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+                          decoration: BoxDecoration(
+                            gradient: AirBluemTheme.brandGradient,
+                            borderRadius: BorderRadius.circular(999),
+                            boxShadow: AirBluemFocus.sakuraGlow(focused: false, active: true),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.play_arrow_rounded, color: Colors.white, size: 20),
+                              SizedBox(width: 6),
+                              Text('Play Now', style: TextStyle(fontWeight: FontWeight.w800, color: Colors.white)),
+                            ],
+                          ),
+                        ),
                       ),
                       const SizedBox(width: 10),
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.white,
-                          side: const BorderSide(color: AirBluemTheme.borderStrong),
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                          shape: const StadiumBorder(),
-                        ),
-                        onPressed: () async {
+                      AirBluemFocusable(
+                        borderRadius: BorderRadius.circular(999),
+                        sakuraGlow: true,
+                        onTap: () async {
                           await widget.store.toggleBookmark(active);
                           setState(() {});
                         },
-                        icon: Icon(saved ? Icons.check_rounded : Icons.add_rounded, size: 18),
-                        label: Text(saved ? 'Saved' : 'List'),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.55),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: AirBluemTheme.borderStrong),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(saved ? Icons.check_rounded : Icons.add_rounded, size: 18, color: Colors.white),
+                              const SizedBox(width: 5),
+                              Text(saved ? 'Saved' : 'List', style: const TextStyle(fontWeight: FontWeight.w700, color: Colors.white)),
+                            ],
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -667,7 +717,9 @@ class _HomeScreenState extends State<HomeScreen> {
           final p = AirBluemApi.ottPlatforms[i];
           final active = _activeOtt == p.id;
           final c = Color(p.colorValue);
-          return GestureDetector(
+          return AirBluemFocusable(
+            borderRadius: BorderRadius.circular(15),
+            sakuraGlow: true,
             onTap: () => _selectOtt(p),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 200),

@@ -592,6 +592,19 @@ export interface FastSearchSection {
 }
 
 export const godSpeedApi = {
+  homeSkyShelves: () =>
+    apiJson<{
+      ok: boolean;
+      shelves: Array<{
+        id: string;
+        title: string;
+        packageName: string;
+        ecosystem: string;
+        badge: string;
+        items: Record<string, unknown>[];
+      }>;
+    }>('/api/home/sky-shelves'),
+
   fastStreams: (params: {
     title: string;
     imdbId?: string;
@@ -633,6 +646,7 @@ export const godSpeedApi = {
       episode?: number;
       description?: string;
       qualityProfile?: QualityProfile;
+      cascade?: 'default' | 'deep';
     },
     handlers: {
       onMeta?: (media: { tmdbId?: string; imdbId?: string; title?: string }) => void;
@@ -648,6 +662,7 @@ export const godSpeedApi = {
     if (params.episode) sp.set('episode', String(params.episode));
     if (params.description) sp.set('description', params.description.slice(0, 200));
     if (params.qualityProfile) sp.set('qualityProfile', params.qualityProfile);
+    if (params.cascade === 'deep') sp.set('cascade', 'deep');
 
     let cancelled = false;
     let receivedAny = false;

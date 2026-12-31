@@ -5,9 +5,12 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import '../models.dart';
+import '../main.dart' show airbluemPlayerRouteOpen;
 import '../services/api_service.dart';
 import '../services/store_service.dart';
 import '../theme.dart';
+import '../tv/app_focus.dart';
+import '../tv/tv_device.dart';
 
 class NativePlayerScreen extends StatefulWidget {
   final MediaItem item;
@@ -179,6 +182,21 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
       _wakeHud();
       return KeyEventResult.handled;
     }
+    if (key == LogicalKeyboardKey.mediaRewind && !_locked) {
+      _queueRelativeSeek(-15);
+      _wakeHud();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.mediaFastForward && !_locked) {
+      _queueRelativeSeek(15);
+      _wakeHud();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.channelUp && _streams.length > 1) {
+      _triedTargets.clear();
+      _openStream((_streamIdx + 1) % _streams.length, resumeSec: _lastGoodPosSec, isManualSwitch: true);
+      return KeyEventResult.handled;
+    }
     if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown) {
       _wakeHud();
       return KeyEventResult.handled;
@@ -193,6 +211,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
   @override
   void initState() {
     super.initState();
+    airbluemPlayerRouteOpen.value = true;
     _streams = List<StreamSource>.from(widget.streams);
     _streamIdx = widget.initialStreamIdx.clamp(0, _streams.isEmpty ? 0 : _streams.length - 1);
     _speed = widget.store.settings.defaultPlaybackSpeed;
@@ -863,6 +882,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
 
   @override
   void dispose() {
+    airbluemPlayerRouteOpen.value = false;
     if (_duration.inSeconds > 15 && _position.inSeconds > 3) {
       widget.store.saveProgress(
         widget.item,
@@ -1032,7 +1052,9 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
     );
   }
 
-  Widget _pillAction(IconData icon, String label, VoidCallback onTap) => GestureDetector(
+  Widget _pillAction(IconData icon, String label, VoidCallback onTap) => AirBluemFocusable(
+        borderRadius: BorderRadius.circular(99),
+        sakuraGlow: true,
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
@@ -1100,7 +1122,8 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
     final curSec = _position.inMilliseconds / 1000.0;
     final activeSkip = _skipSegments.where((s) => curSec >= s.startSec && curSec < s.endSec - 1).toList();
     final bufAhead = (_buffer - _position).inSeconds.clamp(0, 999);
-    final isPortrait = MediaQuery.of(context).orientation == Orientation.portrait;
+    final isTv = TvDeviceScope.of(context).isTv;
+    final isPortrait = !isTv && MediaQuery.of(context).orientation == Orientation.portrait;
 
     final videoSubtitle = curSrc != null
         ? '${curSrc.provider} · ${curSrc.quality}${_usingProxy ? ' · Shield' : ''}${curSrc.latencyMs != null ? ' · ${curSrc.latencyMs}ms' : ''}'

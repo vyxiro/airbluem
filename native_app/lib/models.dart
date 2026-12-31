@@ -81,6 +81,8 @@ class StreamSource {
   final List<String> languages;
   final bool isDualAudio;
   final bool verified;
+  final String ecosystem; // skystream | nuvio | stremio
+  final String tier; // main | cascade
 
   const StreamSource({
     required this.url,
@@ -94,7 +96,11 @@ class StreamSource {
     this.languages = const [],
     this.isDualAudio = false,
     this.verified = true,
+    this.ecosystem = 'nuvio',
+    this.tier = 'main',
   });
+
+  String get ecosystemLabel => ecosystem == 'skystream' ? 'SKY' : ecosystem.toUpperCase();
 
   /// True when the CDN typically rejects bare client requests (needs Referer/Origin headers or ISP bypass).
   bool get prefersProxy {
@@ -173,6 +179,8 @@ class StreamSource {
       languages: langs,
       isDualAudio: j['isDualAudio'] == true,
       verified: j['verified'] != false,
+      ecosystem: (j['ecosystem'] ?? (j['providerKey']?.toString().startsWith('sky:') == true ? 'skystream' : j['providerKey']?.toString().startsWith('stremio:') == true ? 'stremio' : 'nuvio')).toString(),
+      tier: (j['tier'] ?? 'main').toString(),
     );
   }
 }

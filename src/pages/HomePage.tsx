@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check, ChevronDown, Github, Globe, Loader2, Search as SearchIcon, X, Trash2 } from 'lucide-react';
-import { addonsApi, extensionsApi, normalizeExtensionItem, recommendApi, regionApi } from '../api/client';
+import { addonsApi, extensionsApi, godSpeedApi, normalizeExtensionItem, recommendApi, regionApi } from '../api/client';
 import { useApp } from '../context/AppContext';
 import type { MediaItem } from '../types';
 import { HeroCarousel } from '../components/HeroCarousel';
@@ -259,6 +259,29 @@ export function HomePage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [Boolean(state), state?.settings.regionMode, state?.settings.preferredRegion]);
+
+  // Load live SkyStream Main shelves (Castle TV, NetMirror, HiCine) so Home never shows only catalog/Nuvio feeds!
+  const [skyHomeShelves, setSkyHomeShelves] = useState<FeedSection[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    void godSpeedApi
+      .homeSkyShelves()
+      .then((res) => {
+        if (cancelled || !res?.shelves?.length) return;
+        const mapped: FeedSection[] = res.shelves
+          .map((sh) => ({
+            title: sh.title,
+            badge: sh.badge || 'SKY',
+            items: (sh.items || []).map((it) => normalizeExtensionItem(it, sh.packageName)),
+          }))
+          .filter((sh) => sh.items.length >= 2);
+        if (mapped.length > 0) setSkyHomeShelves(mapped);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Load IMDb Daily Top 10, Region Trending & Personalized Recommendations for Home
   useEffect(() => {
@@ -964,6 +987,17 @@ export function HomePage() {
               />
             )}
 
+            {activeOtt === 'all' && activeLang === 'all' && skyHomeShelves.map((shelf) => (
+              <MediaRow
+                key={shelf.title}
+                title={shelf.title}
+                badge={shelf.badge || 'SKY'}
+                items={shelf.items}
+                onSelect={openDetails}
+                onViewAll={() => setViewAll({ title: shelf.title, items: shelf.items })}
+              />
+            ))}
+
             {activeOtt !== 'all' && ottSections && ottSections.length > 0 && (() => {
               const plat = OTT_PLATFORMS.find((p) => p.id === activeOtt);
               const appTop10 = ottSections
@@ -1159,9 +1193,11 @@ export function HomePage() {
                 )
                 .sort((a, b) => {
                   const FEATURED = [
-                    'com.igris.repo.cinestream',
-                    'com.kaleo.castletv',
+                    'com.igris.repo.castletv',
                     'com.netmirror.skystream',
+                    'com.hicine.skystream',
+                    'com.rivestream.plugin',
+                    'com.igris.repo.cinestream',
                     'dev.airbluem.showcase',
                     'dev.airbluem.archive',
                   ];

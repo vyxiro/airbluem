@@ -1062,6 +1062,103 @@ function buildStreamCacheKey({ tmdbId, imdbId, title, type, season, episode }) {
   return `streams:${type}:${imdbId || tmdbId || title}:${season || 0}:${episode || 0}`;
 }
 
+export function detectStreamEcosystem(providerKey = '') {
+  const k = String(providerKey || '').toLowerCase();
+  if (k.startsWith('sky:')) return 'skystream';
+  if (k.startsWith('stremio:')) return 'stremio';
+  return 'nuvio';
+}
+
+export function interleaveEcosystemTasks(tasks = []) {
+  const skyTasks = tasks.filter((t) => t.key.startsWith('sky:')).sort((a, b) => b.priority - a.priority);
+  const nuvioTasks = tasks.filter((t) => t.key.startsWith('nuvio:')).sort((a, b) => b.priority - a.priority);
+  const stremioTasks = tasks.filter((t) => t.key.startsWith('stremio:')).sort((a, b) => b.priority - a.priority);
+  const ordered = [];
+  let si = 0, ni = 0, ai = 0;
+  // Balanced 1:1:1 round-robin so SkyStream, Nuvio & Stremio compete fairly in Wave 1!
+  while (si < skyTasks.length || ni < nuvioTasks.length || ai < stremioTasks.length) {
+    if (si < skyTasks.length) ordered.push(skyTasks[si++]);
+    if (ni < nuvioTasks.length) ordered.push(nuvioTasks[ni++]);
+    if (ai < stremioTasks.length) ordered.push(stremioTasks[ai++]);
+  }
+  return ordered;
+}
+
+const skyHomeCache = { at: 0, shelves: [] };
+const SKY_HOME_TTL_MS = 10 * 60_000;
+
+export async function runSmartHomeShelves() {
+  if (skyHomeCache.shelves.length > 0 && Date.now() - skyHomeCache.at < SKY_HOME_TTL_MS) {
+    return skyHomeCache.shelves;
+  }
+  await ensureStreamCacheLoaded();
+  const state = await loadState();
+  const picks = [
+    { pkg: 'com.igris.repo.castletv', label: 'Castle TV · Featured' },
+    { pkg: 'com.netmirror.skystream', label: 'NetMirror · Trending' },
+    { pkg: 'com.hicine.skystream', label: 'HiCine · Popular' },
+  ];
+  const warmTitles = new Set();
+  for (const key of streamResultMeta.keys()) {
+    const t = String(key).split(':')[1] || '';
+    if (t.length >= 2) warmTitles.add(t.toLowerCase());
+  }
+  const shelves = [];
+  await Promise.allSettled(
+    picks.map(async ({ pkg, label }) => {
+      const ext = (state.extensions || []).find((e) => e.packageName === pkg && e.enabled !== false);
+      if (!ext) return;
+      try {
+        const home = await invokeSkyPlugin(ext, 'getHome', [], null, { timeoutMs: 5500 });
+        let items = [];
+        if (home && typeof home === 'object') {
+          for (const v of Object.values(home)) {
+            if (Array.isArray(v) && v.length > 0) {
+              items.push(...v);
+              if (items.length >= 16) break;
+            }
+          }
+        }
+        if (items.length === 0) {
+          const sr = await invokeSkyPlugin(ext, 'search', ['2025'], null, { timeoutMs: 4500 });
+          if (Array.isArray(sr)) items = sr;
+        }
+        const cleaned = items
+          .filter((it) => it && (it.title || it.name))
+          .slice(0, 14)
+          .map((it) => {
+            const title = String(it.title || it.name || '').trim();
+            return {
+              ...it,
+              title,
+              packageName: pkg,
+              ecosystem: 'skystream',
+              instantPlay: warmTitles.has(title.toLowerCase().replace(/[^a-z0-9]/g, '')),
+            };
+          });
+        if (cleaned.length > 0) {
+          shelves.push({
+            id: `sky-home:${pkg}`,
+            title: label,
+            packageName: pkg,
+            ecosystem: 'skystream',
+            badge: 'SKY',
+            items: cleaned,
+          });
+        }
+      } catch {
+        // Non-fatal home shelf failure
+      }
+    }),
+  );
+  if (shelves.length > 0) {
+    shelves.sort((a, b) => picks.findIndex((p) => p.pkg === a.packageName) - picks.findIndex((p) => p.pkg === b.packageName));
+    skyHomeCache.at = Date.now();
+    skyHomeCache.shelves = shelves;
+  }
+  return shelves;
+}
+
 const activeStreamRaces = new Map();
 
 export async function runFastStreamsEngine(params, onEvent = () => {}, signal = null) {
@@ -1075,6 +1172,7 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
   const season = params.season ? Number(params.season) : undefined;
   const episode = params.episode ? Number(params.episode) : undefined;
   const tmdbKey = params.tmdbKey || state.settings?.tmdbApiKey || '';
+  const isDeepCascade = String(params.cascade || '').toLowerCase() === 'deep';
   const qualityProfile = ['tv_hq', 'data_saver', 'auto'].includes(params.qualityProfile)
     ? params.qualityProfile
     : state.settings?.qualityProfile || 'auto';
@@ -1085,7 +1183,7 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
 
   const cacheKey = `${buildStreamCacheKey({ ...enriched, season, episode })}:${qualityProfile}${debrid ? ':rd' : ''}`;
   const cached = streamResultCache.get(cacheKey);
-  if (cached && cached.length > 0 && !params._forceBgRefresh) {
+  if (cached && cached.length > 0 && !params._forceBgRefresh && !isDeepCascade) {
     const meta = streamResultMeta.get(cacheKey);
     const isFresh = meta && Date.now() - meta.at < STREAM_FRESH_TTL_MS;
     void prewarmStreamUrl(cached[0].url, cached[0].headers);
@@ -1217,21 +1315,16 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
     });
   }
 
-  // Interleave top Nuvio, SkyStream & Stremio providers so Wave 1 hits all families simultaneously!
-  const nuvioTasks = tasks.filter((t) => t.key.startsWith('nuvio:')).sort((a, b) => b.priority - a.priority);
-  const skyTasks = tasks.filter((t) => t.key.startsWith('sky:')).sort((a, b) => b.priority - a.priority);
-  const stremioTasks = tasks.filter((t) => t.key.startsWith('stremio:')).sort((a, b) => b.priority - a.priority);
-  const orderedTasks = [];
-  let ni = 0, si = 0, ai = 0;
-  while (ni < nuvioTasks.length || si < skyTasks.length || ai < stremioTasks.length) {
-    for (let k = 0; k < 2 && ni < nuvioTasks.length; k++) orderedTasks.push(nuvioTasks[ni++]);
-    if (si < skyTasks.length) orderedTasks.push(skyTasks[si++]);
-    if (ai < stremioTasks.length) orderedTasks.push(stremioTasks[ai++]);
-  }
+  // Balanced 1:1:1 interleaving across SkyStream, Nuvio & Stremio so no single ecosystem dominates Wave 1!
+  const orderedTasks = interleaveEcosystemTasks(tasks);
 
-  const wave1 = orderedTasks.slice(0, LOW_MEM_MODE ? 16 : 22);
-  const wave2 = orderedTasks.slice(LOW_MEM_MODE ? 16 : 22, LOW_MEM_MODE ? 32 : 38);
-  const wave3 = orderedTasks.slice(LOW_MEM_MODE ? 32 : 38, LOW_MEM_MODE ? 46 : 50);
+  const wave1 = orderedTasks.slice(0, LOW_MEM_MODE ? 18 : 24);
+  const wave2 = orderedTasks.slice(LOW_MEM_MODE ? 18 : 24, LOW_MEM_MODE ? 36 : 45);
+  const wave3 = orderedTasks.slice(LOW_MEM_MODE ? 36 : 45, LOW_MEM_MODE ? 54 : 60);
+  const tierMap = new Map();
+  for (const t of wave1) tierMap.set(t.key, 'main');
+  for (const t of wave2) tierMap.set(t.key, 'cascade');
+  for (const t of wave3) tierMap.set(t.key, 'cascade');
 
   const seenUrls = new Set();
   const deadUrls = new Set();
@@ -1288,7 +1381,13 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
           });
         }
 
-        accumulated = rankStreamsList([...accumulated, hit], qualityProfile);
+        const eco = detectStreamEcosystem(hit.providerKey || '');
+        const taggedHit = {
+          ...hit,
+          ecosystem: eco,
+          tier: tierMap.get(hit.providerKey) || 'main',
+        };
+        accumulated = rankStreamsList([...accumulated, taggedHit], qualityProfile);
         raceEntry.latest = accumulated;
 
         if (accumulated[0] && accumulated[0].url !== prewarmedTopUrl) {
@@ -1323,18 +1422,18 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
     }
   };
 
-  // Fast Wave 1 emits each verified real mirror the instant it responds!
+  // Fast Wave 1 (Main Tier: 1 SkyStream : 1 Nuvio : 1 Stremio) emits fastest verified mirror first!
   await runBounded(wave1, LOW_MEM_MODE ? 4200 : 3800);
 
-  // Run Wave 2 whenever fewer than 4 mirrors OR fewer than 2 distinct providers responded (prevents single-CDN failure!)
-  const distinctProviders = new Set(accumulated.map((s) => s.providerKey || s.provider));
-  if ((accumulated.length < 4 || distinctProviders.size < 2) && wave2.length > 0) {
-    await runBounded(wave2, LOW_MEM_MODE ? 3200 : 2800);
+  // Smart Cascade Wave 2: run whenever < 5 mirrors OR < 2 distinct ecosystems responded OR deep cascade requested
+  const distinctEcosystems = new Set(accumulated.map((s) => s.ecosystem || detectStreamEcosystem(s.providerKey || '')));
+  if ((isDeepCascade || accumulated.length < 5 || distinctEcosystems.size < 2) && wave2.length > 0) {
+    await runBounded(wave2, LOW_MEM_MODE ? 3400 : 3000);
   }
 
-  // Deep Wave 3 fallback ONLY if still 0 real streams found
-  if (accumulated.length === 0 && wave3.length > 0) {
-    await runBounded(wave3, 3400);
+  // Deep Cascade Wave 3: automatic backup sweep if 0-1 mirrors found, or explicit deep cascade
+  if ((isDeepCascade || accumulated.length <= 1) && wave3.length > 0) {
+    await runBounded(wave3, 3600);
   }
 
   // Rescue unverified valid video/HLS candidates ONLY if NOT confirmed 4xx/HTML dead (e.g. drops spacemb.site CF 403!)

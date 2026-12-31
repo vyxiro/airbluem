@@ -59,6 +59,7 @@ import {
   runFastSearchEngine,
   runFastStreamsEngine,
   runSearchHealthCheck,
+  runSmartHomeShelves,
   warmOnBoot,
 } from './godSpeedEngine.mjs';
 import {
@@ -1100,7 +1101,7 @@ app.get('/api/streams/live', requireHumanOnPublicCloud, async (req, res) => {
   req.on('close', () => ac.abort());
 
   try {
-    const { title = '', imdbId = '', tmdbId = '', type = 'movie', year, season, episode, description = '', qualityProfile = 'auto', language = '' } = req.query;
+    const { title = '', imdbId = '', tmdbId = '', type = 'movie', year, season, episode, description = '', qualityProfile = 'auto', language = '', cascade = '' } = req.query;
     await runFastStreamsEngine(
       {
         title: String(title),
@@ -1112,6 +1113,7 @@ app.get('/api/streams/live', requireHumanOnPublicCloud, async (req, res) => {
         episode: episode ? Number(episode) : undefined,
         description: String(description),
         language: String(language || ''),
+        cascade: String(cascade || ''),
         qualityProfile: String(qualityProfile || 'auto'),
         debridProvider: profile?.settings?.debridProvider || 'none',
         debridApiKey: profile?.settings?.debridApiKey || '',
@@ -1194,6 +1196,15 @@ app.get('/api/search/live', requireHumanOnPublicCloud, async (req, res) => {
     writeSse(res, 'error', { message: err?.message || String(err) });
   } finally {
     if (!res.writableEnded) res.end();
+  }
+});
+
+app.get('/api/home/sky-shelves', async (_, res) => {
+  try {
+    const shelves = await runSmartHomeShelves();
+    res.json({ ok: true, shelves });
+  } catch (err) {
+    res.json({ ok: false, shelves: [], error: err?.message || String(err) });
   }
 });
 

@@ -49,6 +49,8 @@ export interface StreamSource {
   isHls?: boolean;
   languages?: string[];
   isDualAudio?: boolean;
+  ecosystem?: 'skystream' | 'nuvio' | 'stremio';
+  tier?: 'main' | 'cascade';
 }
 
 export interface MediaItem {
