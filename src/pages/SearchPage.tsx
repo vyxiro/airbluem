@@ -106,7 +106,7 @@ function mapFastSections(raw: FastSearchSection[]): SearchSectionView[] {
       items = sec.items.map((m) => normalizeExtensionItem(m, sec.packageName!));
     }
     if (items.length > 0) {
-      out.push({ source: friendlySectionTitle(sec.source, sec.kind), kind: sec.kind, items });
+      out.push({ source: friendlySectionTitle(sec.source, sec.kind), kind: sec.kind, badge: sec.fastBadge, items });
     }
   }
   return out;
@@ -160,7 +160,8 @@ export function SearchPage() {
     return Promise.all(
       mapped.map(async (sec) => {
         if (sec.kind === 'extension') {
-          return { ...sec, items: await filterAndRankWithWasm(clean, sec.items) };
+          const ranked = await filterAndRankWithWasm(clean, sec.items);
+          return { ...sec, items: ranked.length > 0 ? ranked : sec.items };
         }
         return sec;
       }),

@@ -23,6 +23,7 @@ class _SearchScreenState extends State<SearchScreen> {
   bool _loading = false;
   int? _year;
   String _lang = '';
+  String _providerFilter = 'all'; // all | imdb | castle | netmirror | anime
   List<FeedSection> _sections = [];
 
   @override
@@ -52,6 +53,7 @@ class _SearchScreenState extends State<SearchScreen> {
     setState(() {
       _loading = true;
       _sections = [];
+      _providerFilter = 'all';
     });
 
     _searchSub = AirBluemApi.streamLiveSearch(
@@ -81,7 +83,16 @@ class _SearchScreenState extends State<SearchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final topMatch = _sections.isNotEmpty && _sections.first.items.isNotEmpty ? _sections.first.items.first : null;
+    final visibleSections = _sections.where((sec) {
+      if (_providerFilter == 'all') return true;
+      final t = sec.title.toLowerCase();
+      if (_providerFilter == 'imdb') return t.contains('imdb') || t.contains('movies catalog') || t.contains('series catalog');
+      if (_providerFilter == 'castle') return t.contains('castle');
+      if (_providerFilter == 'netmirror') return t.contains('netmirror');
+      if (_providerFilter == 'anime') return t.contains('anime') || t.contains('anilist');
+      return true;
+    }).toList();
+    final topMatch = visibleSections.isNotEmpty && visibleSections.first.items.isNotEmpty ? visibleSections.first.items.first : null;
 
     return Scaffold(
       backgroundColor: AirBluemTheme.bg,
@@ -151,6 +162,34 @@ class _SearchScreenState extends State<SearchScreen> {
                   ],
                 ),
               ),
+              const SizedBox(height: 8),
+              if (_sections.isNotEmpty)
+                SizedBox(
+                  height: 32,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: [
+                      for (final pf in [
+                        ('all', 'All Providers'),
+                        ('imdb', 'IMDb'),
+                        ('castle', 'Castle TV'),
+                        ('netmirror', 'NetMirror'),
+                        ('anime', 'Anime'),
+                      ])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            visualDensity: VisualDensity.compact,
+                            label: Text(pf.$2, style: const TextStyle(fontSize: 11.5)),
+                            selected: _providerFilter == pf.$1,
+                            selectedColor: AirBluemTheme.primary.withValues(alpha: 0.85),
+                            backgroundColor: AirBluemTheme.surface,
+                            onSelected: (_) => setState(() => _providerFilter = pf.$1),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               if (_loading && _sections.isEmpty)
                 const Expanded(
                   child: Center(
@@ -231,7 +270,18 @@ class _SearchScreenState extends State<SearchScreen> {
                         ),
                       ],
                       // Live Multi-Provider Shelves (IMDb, Castle TV, NetMirror, HDHub4u, MoviesDrive, AniList, etc.)
-                      for (final sec in _sections)
+                      if (visibleSections.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 40),
+                          child: Center(
+                            child: Text(
+                              'No results from ${_providerFilter.toUpperCase()} for this search — try All Providers.',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: AirBluemTheme.textMuted),
+                            ),
+                          ),
+                        ),
+                      for (final sec in visibleSections)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 18),
                           child: Column(

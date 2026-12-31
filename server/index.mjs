@@ -13,6 +13,7 @@ import path from 'node:path';
 import {
   ROOT_DIR,
   CLOUDSTREAM_REPOS,
+  PREINSTALLED_SKY_REPOS,
   ARCHIVED_REPO_REDIRECTS,
   loadState,
   updateState,
@@ -49,6 +50,7 @@ import {
   getAllProviderMetrics,
   runFastSearchEngine,
   runFastStreamsEngine,
+  runSearchHealthCheck,
   warmOnBoot,
 } from './godSpeedEngine.mjs';
 import {
@@ -115,10 +117,11 @@ function requireHumanOnPublicCloud(req, res, next) {
   const referer = String(req.headers.referer || '').toLowerCase();
   const origin = String(req.headers.origin || '').toLowerCase();
   if (host && (referer.includes(host) || origin.includes(host))) return next();
-  // Allow legitimate Capacitor / iOS WKWebView / Android WebView EventSource requests that omit Sec-Fetch-Site
+  // Allow native AirBluem apps (iOS / Android / TV) and Capacitor/WKWebView EventSource SSE streams
+  const clientHeader = String(req.headers['x-airbluem-client'] || '').toLowerCase();
   const ua = String(req.headers['user-agent'] || '');
   const accept = String(req.headers.accept || '');
-  if (accept.includes('text/event-stream') && /Mozilla\/5\.0|AppleWebKit|Chrome\/|Safari\//i.test(ua)) return next();
+  if (accept.includes('text/event-stream') && (clientHeader === 'native' || /Mozilla\/5\.0|AppleWebKit|Chrome\/|Safari\/|AirBluem\//i.test(ua))) return next();
   res.status(403).json({ error: 'Browser verification required' });
 }
 
@@ -258,9 +261,25 @@ function buildClientStatePayload(globalState, profile, req) {
       enabled: e.enabled,
       builtIn: e.builtIn,
     })),
-    repositories: [],
+    repositories: (globalState.repositories && globalState.repositories.length > 0
+      ? globalState.repositories
+      : PREINSTALLED_SKY_REPOS.map((entry) => {
+          const url =
+            entry === 'universe'
+              ? 'https://raw.githubusercontent.com/akashdh11/sky-universe/main/mega_repo.json'
+              : String(entry);
+          const name = entry === 'universe' ? 'Sky-Universe Mega Repo' : url.split('/')[4] || 'SkyStream Repo';
+          return { name, url };
+        })
+    ).map((r) => ({ name: r.name || 'SkyStream Repo', url: r.url || String(r) })),
     nuvioRepos: (globalState.nuvioRepos || []).map((r) => ({ name: r.name, url: r.url })),
-    nuvioPlugins: [],
+    nuvioPluginsCount: (globalState.nuvioPlugins || []).length,
+    nuvioPlugins: (globalState.nuvioPlugins || []).slice(0, 60).map((p) => ({
+      id: p.id,
+      name: p.name,
+      repoName: p.repoName,
+      enabled: p.enabled !== false,
+    })),
     cloudstreamRepos: CLOUDSTREAM_REPOS,
     bookmarks: profile.bookmarks,
     history: profile.history,
@@ -1166,6 +1185,15 @@ app.get('/api/search/live', requireHumanOnPublicCloud, async (req, res) => {
     writeSse(res, 'error', { message: err?.message || String(err) });
   } finally {
     if (!res.writableEnded) res.end();
+  }
+});
+
+app.get('/api/search/health', async (_, res) => {
+  try {
+    const result = await runSearchHealthCheck();
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err?.message || String(err) });
   }
 });
 

@@ -214,6 +214,9 @@ class MediaItem {
   final List<CastMember> cast;
   final List<TrailerItem> trailers;
   final List<EpisodeItem> episodes;
+  final String? sourceOrigin; // 'stremio' | 'anilist' | 'extension'
+  final String? packageName;
+  final String? extUrl;
 
   const MediaItem({
     required this.id,
@@ -236,6 +239,9 @@ class MediaItem {
     this.cast = const [],
     this.trailers = const [],
     this.episodes = const [],
+    this.sourceOrigin,
+    this.packageName,
+    this.extUrl,
   });
 
   List<String> get posterCandidates {
@@ -269,6 +275,9 @@ class MediaItem {
     String? runtime,
     String? bannerUrl,
     String? posterUrl,
+    String? sourceOrigin,
+    String? packageName,
+    String? extUrl,
   }) =>
       MediaItem(
         id: id,
@@ -291,6 +300,9 @@ class MediaItem {
         cast: cast ?? this.cast,
         trailers: trailers ?? this.trailers,
         episodes: episodes ?? this.episodes,
+        sourceOrigin: sourceOrigin ?? this.sourceOrigin,
+        packageName: packageName ?? this.packageName,
+        extUrl: extUrl ?? this.extUrl,
       );
 
   Map<String, dynamic> toJson() => {
@@ -312,6 +324,9 @@ class MediaItem {
         'country': country,
         'genres': genres,
         'cast': cast.map((c) => c.toJson()).toList(),
+        if (sourceOrigin != null) 'sourceOrigin': sourceOrigin,
+        if (packageName != null) 'packageName': packageName,
+        if (extUrl != null) 'extUrl': extUrl,
       };
 
   factory MediaItem.fromJson(Map<String, dynamic> j) => MediaItem(
@@ -335,7 +350,40 @@ class MediaItem {
         cast: j['cast'] is List
             ? (j['cast'] as List).whereType<Map<String, dynamic>>().map(CastMember.fromJson).toList()
             : const [],
+        sourceOrigin: j['sourceOrigin']?.toString(),
+        packageName: j['packageName']?.toString(),
+        extUrl: j['extUrl']?.toString(),
       );
+
+  factory MediaItem.fromExtensionMeta(Map<String, dynamic> m, String packageName) {
+    final extUrl = (m['url'] ?? '').toString();
+    final title = (m['title'] ?? m['name'] ?? 'Untitled').toString().trim();
+    final rawType = (m['type'] ?? 'movie').toString().toLowerCase();
+    final type = rawType == 'series' || rawType == 'tv'
+        ? 'series'
+        : rawType == 'anime'
+            ? 'anime'
+            : 'movie';
+    final poster = (m['posterUrl'] ?? m['poster'] ?? '').toString();
+    final banner = (m['bannerUrl'] ?? m['background'] ?? poster).toString();
+    final yr = m['year'] is num ? (m['year'] as num).toInt() : int.tryParse((m['releaseInfo'] ?? '').toString());
+    final sc = m['score'] is num ? (m['score'] as num).toDouble() : null;
+    final imdb = (m['imdbId'] ?? m['imdb_id'] ?? '').toString();
+    return MediaItem(
+      id: 'ext:$packageName:${extUrl.isNotEmpty ? extUrl : title}',
+      imdbId: imdb.startsWith('tt') ? imdb : '',
+      title: title,
+      type: type,
+      posterUrl: poster,
+      bannerUrl: banner,
+      description: m['description']?.toString(),
+      year: yr,
+      score: sc,
+      sourceOrigin: 'extension',
+      packageName: packageName,
+      extUrl: extUrl.isNotEmpty ? extUrl : null,
+    );
+  }
 
   factory MediaItem.fromStremioMeta(Map<String, dynamic> m, {String fallbackType = 'movie'}) {
     final rawId = (m['imdb_id'] ?? m['id'] ?? '').toString().trim();

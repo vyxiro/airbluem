@@ -83,14 +83,27 @@ async function safeHttpRequest(method, url, headers = {}, body = undefined, sour
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 9000);
   try {
-    const res = await undiciFetch(url, {
-      dispatcher: skyHttpPool,
-      method: method || 'GET',
-      headers: reqHeaders,
-      body: method && method.toUpperCase() !== 'GET' && method.toUpperCase() !== 'HEAD' ? body : undefined,
-      redirect: 'follow',
-      signal: ctrl.signal,
-    });
+    let res;
+    try {
+      res = await undiciFetch(url, {
+        dispatcher: skyHttpPool,
+        method: method || 'GET',
+        headers: reqHeaders,
+        body: method && method.toUpperCase() !== 'GET' && method.toUpperCase() !== 'HEAD' ? body : undefined,
+        redirect: 'follow',
+        signal: ctrl.signal,
+      });
+    } catch (poolErr) {
+      if (ctrl.signal.aborted) throw poolErr;
+      // Fallback to Node global fetch if undici connection pool stalls/errors on Render
+      res = await fetch(url, {
+        method: method || 'GET',
+        headers: reqHeaders,
+        body: method && method.toUpperCase() !== 'GET' && method.toUpperCase() !== 'HEAD' ? body : undefined,
+        redirect: 'follow',
+        signal: ctrl.signal,
+      });
+    }
     const text = await res.text();
     if (text.length > 8 * 1024 * 1024) {
       throw new Error(`Response from ${url} exceeded 8 MB limit`);

@@ -107,6 +107,32 @@ class _DetailsScreenState extends State<DetailsScreen> {
 
     var launched = false;
     final completer = Completer<void>();
+    final directExtStreams = <StreamSource>[];
+
+    // For direct extension search hits (Castle TV / NetMirror), also resolve their own load()/loadStreams() in parallel!
+    if (_item.sourceOrigin == 'extension' && _item.packageName != null && _item.extUrl != null && episode == null) {
+      unawaited(() async {
+        final extStreams = await AirBluemApi.fetchExtensionStreams(
+          item: _item,
+          serverUrl: widget.store.settings.serverUrl,
+        );
+        if (!mounted || extStreams.isEmpty) return;
+        directExtStreams
+          ..clear()
+          ..addAll(extStreams);
+        final extUrls = directExtStreams.map((s) => s.url).toSet();
+        final merged = [
+          ...directExtStreams,
+          ..._streams.where((s) => !extUrls.contains(s.url)),
+        ];
+        setState(() => _streams = merged);
+        if (playOnFirst && !launched && merged.isNotEmpty) {
+          launched = true;
+          setState(() => _loadingEpisodeId = null);
+          _play(streamIdx: 0, episodeOverride: episode);
+        }
+      }());
+    }
 
     _streamSub = AirBluemApi.streamRealServers(
       item: _item,
@@ -120,8 +146,12 @@ class _DetailsScreenState extends State<DetailsScreen> {
     ).listen(
       (list) {
         if (!mounted) return;
-        setState(() => _streams = list);
-        if (playOnFirst && !launched && list.isNotEmpty) {
+        final extUrls = directExtStreams.map((s) => s.url).toSet();
+        final merged = directExtStreams.isEmpty
+            ? list
+            : [...directExtStreams, ...list.where((s) => !extUrls.contains(s.url))];
+        setState(() => _streams = merged);
+        if (playOnFirst && !launched && merged.isNotEmpty) {
           launched = true;
           setState(() => _loadingEpisodeId = null);
           _play(streamIdx: 0, episodeOverride: episode);

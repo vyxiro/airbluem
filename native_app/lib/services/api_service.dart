@@ -770,8 +770,9 @@ class AirBluemApi {
           final req = http.Request('GET', uri);
           req.headers['Accept'] = 'text/event-stream';
           req.headers['Cache-Control'] = 'no-cache';
+          req.headers['X-AirBluem-Client'] = 'native';
           req.headers['User-Agent'] =
-              'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 AirBluem/5.2';
+              'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 AirBluem/6.1';
 
           final client = http.Client();
           activeSseClient = client;
@@ -1041,52 +1042,62 @@ class AirBluemApi {
         final req = http.Request('GET', uri);
         req.headers['Accept'] = 'text/event-stream';
         req.headers['Cache-Control'] = 'no-cache';
+        req.headers['X-AirBluem-Client'] = 'native';
         req.headers['User-Agent'] =
             'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 AirBluem/6.1';
 
         final client = http.Client();
         activeClient = client;
         try {
-          final streamed = await client.send(req).timeout(const Duration(seconds: 10));
+          final streamed = await client.send(req).timeout(const Duration(seconds: 12));
           if (streamed.statusCode == 200) {
             String curEvent = '';
             final buf = StringBuffer();
+            final singleMap = <String, FeedSection>{};
+
+            FeedSection? parseSection(dynamic s) {
+              if (s is! Map<String, dynamic>) return null;
+              final src = (s['source'] ?? 'Provider').toString();
+              final badge = s['fastBadge']?.toString();
+              final kind = (s['kind'] ?? '').toString();
+              final pkg = s['packageName']?.toString();
+              final metaType = (s['metaType'] ?? (kind == 'anilist' ? 'anime' : 'movie')).toString();
+              final itemsRaw = s['items'];
+              if (itemsRaw is! List) return null;
+              final items = <MediaItem>[];
+              for (final it in itemsRaw) {
+                if (it is! Map<String, dynamic>) continue;
+                if (kind == 'anilist') {
+                  final t = it['title'] is Map ? (it['title']['english'] ?? it['title']['romaji'] ?? 'Anime') : (it['name'] ?? 'Anime');
+                  final img = it['coverImage'] is Map ? (it['coverImage']['extraLarge'] ?? it['coverImage']['large'] ?? '') : '';
+                  final score = it['averageScore'] is num ? (it['averageScore'] as num).toDouble() / 10.0 : null;
+                  items.add(MediaItem(
+                    id: 'anilist:${it['id']}',
+                    imdbId: '',
+                    title: t.toString(),
+                    type: 'anime',
+                    posterUrl: img.toString(),
+                    bannerUrl: (it['bannerImage'] ?? img).toString(),
+                    year: it['seasonYear'] is num ? (it['seasonYear'] as num).toInt() : null,
+                    score: score,
+                    sourceOrigin: 'anilist',
+                  ));
+                } else if (kind == 'extension' && pkg != null && pkg.isNotEmpty) {
+                  final parsed = MediaItem.fromExtensionMeta(it, pkg);
+                  if (parsed.title.isNotEmpty) items.add(parsed);
+                } else {
+                  final parsed = MediaItem.fromStremioMeta(it, fallbackType: metaType);
+                  if (parsed.title.isNotEmpty) items.add(parsed);
+                }
+              }
+              return items.isNotEmpty ? FeedSection(title: src, badge: badge, items: items) : null;
+            }
 
             void emitOrdered(List<dynamic> rawSections) {
               final secs = <FeedSection>[];
               for (final s in rawSections) {
-                if (s is! Map<String, dynamic>) continue;
-                final src = (s['source'] ?? 'Provider').toString();
-                final badge = s['fastBadge']?.toString();
-                final kind = (s['kind'] ?? '').toString();
-                final metaType = (s['metaType'] ?? (kind == 'anilist' ? 'anime' : 'movie')).toString();
-                final itemsRaw = s['items'];
-                if (itemsRaw is! List) continue;
-                final items = <MediaItem>[];
-                for (final it in itemsRaw) {
-                  if (it is! Map<String, dynamic>) continue;
-                  if (kind == 'anilist') {
-                    final t = it['title'] is Map ? (it['title']['english'] ?? it['title']['romaji'] ?? 'Anime') : (it['name'] ?? 'Anime');
-                    final img = it['coverImage'] is Map ? (it['coverImage']['extraLarge'] ?? it['coverImage']['large'] ?? '') : '';
-                    final score = it['averageScore'] is num ? (it['averageScore'] as num).toDouble() / 10.0 : null;
-                    items.add(MediaItem(
-                      id: 'anilist:${it['id']}',
-                      imdbId: '',
-                      title: t.toString(),
-                      type: 'anime',
-                      posterUrl: img.toString(),
-                      bannerUrl: (it['bannerImage'] ?? img).toString(),
-                      year: it['seasonYear'] is num ? (it['seasonYear'] as num).toInt() : null,
-                      score: score,
-                    ));
-                  } else {
-                    final parsed = MediaItem.fromStremioMeta(it, fallbackType: metaType);
-                    if (parsed.title.isNotEmpty) items.add(parsed);
-                  }
-                }
-                if (items.isNotEmpty) {
-                  secs.add(FeedSection(title: src, badge: badge, items: items));
-                }
+                final sec = parseSection(s);
+                if (sec != null) secs.add(sec);
               }
               if (secs.isNotEmpty && !controller.isClosed) {
                 gotAny = true;
@@ -1100,9 +1111,17 @@ class AirBluemApi {
               buf.clear();
               try {
                 final j = jsonDecode(raw) as Map<String, dynamic>;
-                if (curEvent == 'section' && j['orderedSections'] is List) {
+                final evType = curEvent.isNotEmpty ? curEvent : (j['type'] ?? '').toString();
+                if (evType == 'section' && j['orderedSections'] is List) {
                   emitOrdered(j['orderedSections'] as List);
-                } else if (curEvent == 'done' && j['sections'] is List) {
+                } else if (evType == 'section' && j['section'] is Map<String, dynamic>) {
+                  final sec = parseSection(j['section']);
+                  if (sec != null && !controller.isClosed) {
+                    singleMap[sec.title] = sec;
+                    gotAny = true;
+                    controller.add(singleMap.values.toList());
+                  }
+                } else if (evType == 'done' && j['sections'] is List) {
                   emitOrdered(j['sections'] as List);
                 }
               } catch (_) {}
@@ -1143,6 +1162,58 @@ class AirBluemApi {
     return controller.stream;
   }
 
+  /// Directly load streams from an extension search result (e.g., Castle TV `castle://media/...` or NetMirror JSON).
+  static Future<List<StreamSource>> fetchExtensionStreams({
+    required MediaItem item,
+    required String serverUrl,
+  }) async {
+    final pkg = item.packageName;
+    final url = item.extUrl;
+    if (pkg == null || pkg.isEmpty || url == null || url.isEmpty) return [];
+    final base = serverUrl.replaceAll(RegExp(r'/$'), '');
+    try {
+      final loadRes = await http
+          .post(
+            Uri.parse('$base/api/extensions/run'),
+            headers: {'Content-Type': 'application/json', 'X-AirBluem-Client': 'native'},
+            body: jsonEncode({'packageName': pkg, 'fn': 'load', 'args': [url]}),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (loadRes.statusCode != 200) return [];
+      final loadJson = jsonDecode(utf8.decode(loadRes.bodyBytes));
+      final data = loadJson is Map ? loadJson['data'] : null;
+      final out = <StreamSource>[];
+      final rawStreams = data is Map && data['streams'] is List ? data['streams'] as List : const [];
+      for (final s in rawStreams) {
+        if (s is Map<String, dynamic>) {
+          final parsed = StreamSource.fromJson({...s, 'provider': s['provider'] ?? pkg}, base);
+          if (parsed.url.isNotEmpty) out.add(parsed);
+        }
+      }
+      if (out.isNotEmpty) return out;
+      // Fallback: call loadStreams(url) directly for plugins that separate load() and loadStreams()
+      final stRes = await http
+          .post(
+            Uri.parse('$base/api/extensions/run'),
+            headers: {'Content-Type': 'application/json', 'X-AirBluem-Client': 'native'},
+            body: jsonEncode({'packageName': pkg, 'fn': 'loadStreams', 'args': [url]}),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (stRes.statusCode != 200) return [];
+      final stJson = jsonDecode(utf8.decode(stRes.bodyBytes));
+      final stList = stJson is Map && stJson['data'] is List ? stJson['data'] as List : const [];
+      for (final s in stList) {
+        if (s is Map<String, dynamic>) {
+          final parsed = StreamSource.fromJson({...s, 'provider': s['provider'] ?? pkg}, base);
+          if (parsed.url.isNotEmpty) out.add(parsed);
+        }
+      }
+      return out;
+    } catch (_) {
+      return [];
+    }
+  }
+
   /// Pull live installed repository & extension counts from GET /api/state
   static Future<({int skyCount, int nuvioCount, int csCount, int addonCount, List<String> skyNames})?>
       fetchInstalledRepos(String serverUrl) async {
@@ -1150,7 +1221,8 @@ class AirBluemApi {
     final d = await _getJson('$base/api/state', timeoutSec: 7);
     if (d == null) return null;
     final exts = (d['extensions'] is List ? d['extensions'] as List : const []);
-    final nuvio = (d['nuvioPlugins'] is List ? d['nuvioPlugins'] as List : const []);
+    final nuvioList = (d['nuvioPlugins'] is List ? d['nuvioPlugins'] as List : const []);
+    final nuvioCount = d['nuvioPluginsCount'] is num ? (d['nuvioPluginsCount'] as num).toInt() : nuvioList.length;
     final cs = (d['cloudstreamRepos'] is List ? d['cloudstreamRepos'] as List : const []);
     final addons = (d['addons'] is List ? d['addons'] as List : const []);
     final names = exts
@@ -1161,7 +1233,7 @@ class AirBluemApi {
         .toList();
     return (
       skyCount: exts.length,
-      nuvioCount: nuvio.length,
+      nuvioCount: nuvioCount,
       csCount: cs.length,
       addonCount: addons.length,
       skyNames: names,

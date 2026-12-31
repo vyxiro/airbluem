@@ -1361,6 +1361,60 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
   }
 }
 
+// Dead/stalling duplicate NetMirror packages demoted below fast com.netmirror.skystream (157-394ms)
+const DEMOTED_SKY_PACKAGES = new Set([
+  'com.igris.repo.netmirror',
+  'com.igris.repo.netmirrormobile',
+]);
+
+async function fetchJsonFast(url, opts = {}, timeoutMs = 5000, label = 'catalog') {
+  try {
+    const r = await undiciFetch(url, {
+      ...opts,
+      dispatcher: probePool,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (r.ok) return await r.json();
+    console.warn(`[search] ${label} HTTP ${r.status} via probePool`);
+  } catch (err) {
+    console.warn(`[search] ${label} probePool err: ${err?.message || err}`);
+  }
+  try {
+    const r2 = await fetch(url, {
+      method: opts.method || 'GET',
+      headers: opts.headers,
+      body: opts.body,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (r2.ok) return await r2.json();
+    console.warn(`[search] ${label} fallback HTTP ${r2.status}`);
+  } catch (err2) {
+    console.warn(`[search] ${label} fallback err: ${err2?.message || err2}`);
+  }
+  return null;
+}
+
+export function shouldCacheSearchSections(sections = []) {
+  if (!Array.isArray(sections) || sections.length === 0) return false;
+  const hasTier0 = sections.some((s) => s?.kind === 'imdb' || s?.kind === 'cinemeta');
+  return hasTier0 || sections.length >= 3;
+}
+
+export function getSkySearchPriorityScore(pkg, idx = 999, isTurkishOnly = false, langFilter = '') {
+  const MUST_SEARCH = new Set([
+    'com.kaleo.castletv',
+    'com.igris.repo.castletv',
+    'com.netmirror.skystream',
+    'dev.akash.stars.hdhub4u',
+    'dev.akash.stars.moviesdrive',
+  ]);
+  let sc = getProviderPriorityScore(`sky:${pkg}`, idx === -1 ? 999 : idx);
+  if (MUST_SEARCH.has(pkg)) sc += 650;
+  if (DEMOTED_SKY_PACKAGES.has(pkg)) sc -= 950;
+  if (isTurkishOnly && langFilter !== 'tr') sc -= 700;
+  return sc;
+}
+
 export async function runFastSearchEngine(query, onEvent = () => {}, signal = null, opts = {}) {
   await ensureStatsLoaded();
   const clean = String(query || '').trim();
@@ -1376,8 +1430,8 @@ export async function runFastSearchEngine(query, onEvent = () => {}, signal = nu
   const cacheKey = `${clean.toLowerCase()}|${targetYear || ''}|${langFilter || ''}`;
 
   const cached = searchResultCache.get(cacheKey);
-  if (cached) {
-    for (const sec of cached) onEvent({ type: 'section', section: sec });
+  if (cached && shouldCacheSearchSections(cached)) {
+    for (const sec of cached) onEvent({ type: 'section', section: sec, orderedSections: cached });
     onEvent({ type: 'done', sections: cached, cached: true });
     return cached;
   }
@@ -1425,140 +1479,138 @@ export async function runFastSearchEngine(query, onEvent = () => {}, signal = nu
 
   // Tier -1: Authoritative IMDb Suggestion API (~250ms, popularity-sorted exact hits + Amazon CDN posters)
   tasks.push(
-    undiciFetch(`https://v3.sg.media-imdb.com/suggestion/x/${encodeURIComponent(titleQuery)}.json`, {
-      dispatcher: probePool,
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+    fetchJsonFast(
+      `https://v3.sg.media-imdb.com/suggestion/x/${encodeURIComponent(titleQuery)}.json`,
+      {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+        },
       },
-      signal: AbortSignal.timeout(3500),
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        const list = Array.isArray(j?.d) ? j.d : [];
-        const validQids = new Set(['movie', 'tvSeries', 'tvMiniSeries', 'tvMovie', 'tvSpecial', 'short', 'video']);
-        const mapped = list
-          .filter((d) => typeof d?.id === 'string' && d.id.startsWith('tt') && d?.l && (!d.qid || validQids.has(d.qid)))
-          .map((d, idx) => {
-            const isSeries = d.qid === 'tvSeries' || d.qid === 'tvMiniSeries';
-            const rawImg = d?.i?.imageUrl ? String(d.i.imageUrl).replace(/_V1_\./i, '_V1_SX420.') : '';
-            return {
-              id: d.id,
-              imdb_id: d.id,
-              name: String(d.l),
-              type: isSeries ? 'series' : 'movie',
-              releaseInfo: d.y ? String(d.y) : undefined,
-              poster: rawImg || undefined,
-              cast: d.s ? String(d.s).split(',').map((s) => s.trim()).filter(Boolean) : undefined,
-              _qid: d.qid || '',
-              _imdbRank: idx,
-            };
-          })
-          .sort((a, b) => {
-            const sa = scoreCatalogHit(a, a._imdbRank) + (a.id === clean ? 2000 : 0);
-            const sb = scoreCatalogHit(b, b._imdbRank) + (b.id === clean ? 2000 : 0);
-            return sb - sa;
-          })
-          .slice(0, 18);
+      5000,
+      'imdb',
+    ).then((j) => {
+      const list = Array.isArray(j?.d) ? j.d : [];
+      const validQids = new Set(['movie', 'tvSeries', 'tvMiniSeries', 'tvMovie', 'tvSpecial', 'short', 'video']);
+      const mapped = list
+        .filter((d) => typeof d?.id === 'string' && d.id.startsWith('tt') && d?.l && (!d.qid || validQids.has(d.qid)))
+        .map((d, idx) => {
+          const isSeries = d.qid === 'tvSeries' || d.qid === 'tvMiniSeries';
+          const rawImg = d?.i?.imageUrl ? String(d.i.imageUrl).replace(/_V1_\./i, '_V1_SX420.') : '';
+          return {
+            id: d.id,
+            imdb_id: d.id,
+            name: String(d.l),
+            type: isSeries ? 'series' : 'movie',
+            releaseInfo: d.y ? String(d.y) : undefined,
+            poster: rawImg || undefined,
+            cast: d.s ? String(d.s).split(',').map((s) => s.trim()).filter(Boolean) : undefined,
+            _qid: d.qid || '',
+            _imdbRank: idx,
+          };
+        })
+        .sort((a, b) => {
+          const sa = scoreCatalogHit(a, a._imdbRank) + (a.id === clean ? 2000 : 0);
+          const sb = scoreCatalogHit(b, b._imdbRank) + (b.id === clean ? 2000 : 0);
+          return sb - sa;
+        })
+        .slice(0, 18);
 
-        if (mapped.length > 0) {
-          emitSection({
-            source: 'Best Exact Matches · IMDb',
-            priority: 9500,
-            fastBadge: targetYear ? `🎯 ${targetYear} Match` : '🎯 Best Match',
-            kind: 'imdb',
-            items: mapped,
-          });
-        }
-      })
-      .catch(() => {}),
+      if (mapped.length > 0) {
+        emitSection({
+          source: 'Best Exact Matches · IMDb',
+          priority: 9500,
+          fastBadge: targetYear ? `🎯 ${targetYear} Match` : '🎯 Best Match',
+          kind: 'imdb',
+          items: mapped,
+        });
+      }
+    }),
   );
 
   // Tier 0 Ultra-Fast Catalogs (~100-250ms, directly stream-capable via all Nuvio + SkyStream repos!)
   tasks.push(
-    undiciFetch(`https://v3-cinemeta.strem.io/catalog/movie/top/search=${encodeURIComponent(titleQuery)}.json`, {
-      dispatcher: probePool,
-      signal: AbortSignal.timeout(3500),
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        if (j?.metas?.length) {
-          const withPoster = j.metas.filter((m) => Boolean(m.poster));
-          const pool = withPoster.length >= 4 ? withPoster : j.metas;
-          const ranked = [...pool]
-            .map((m, idx) => ({ m, sc: scoreCatalogHit(m, idx) }))
-            .sort((a, b) => b.sc - a.sc)
-            .slice(0, 18)
-            .map((x) => x.m);
-          emitSection({
-            source: 'Movies Catalog · Direct Play',
-            priority: 8800,
-            fastBadge: '⚡ Instant',
-            kind: 'cinemeta',
-            metaType: 'movie',
-            items: ranked,
-          });
-        }
-      })
-      .catch(() => {}),
+    fetchJsonFast(
+      `https://v3-cinemeta.strem.io/catalog/movie/top/search=${encodeURIComponent(titleQuery)}.json`,
+      {},
+      5000,
+      'cinemeta-movie',
+    ).then((j) => {
+      if (j?.metas?.length) {
+        const withPoster = j.metas.filter((m) => Boolean(m.poster));
+        const pool = withPoster.length >= 4 ? withPoster : j.metas;
+        const ranked = [...pool]
+          .map((m, idx) => ({ m, sc: scoreCatalogHit(m, idx) }))
+          .sort((a, b) => b.sc - a.sc)
+          .slice(0, 18)
+          .map((x) => x.m);
+        emitSection({
+          source: 'Movies Catalog · Direct Play',
+          priority: 8800,
+          fastBadge: '⚡ Instant',
+          kind: 'cinemeta',
+          metaType: 'movie',
+          items: ranked,
+        });
+      }
+    }),
 
-    undiciFetch(`https://v3-cinemeta.strem.io/catalog/series/top/search=${encodeURIComponent(titleQuery)}.json`, {
-      dispatcher: probePool,
-      signal: AbortSignal.timeout(3500),
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        if (j?.metas?.length) {
-          const withPoster = j.metas.filter((m) => Boolean(m.poster));
-          const pool = withPoster.length >= 4 ? withPoster : j.metas;
-          const ranked = [...pool]
-            .map((m, idx) => ({ m, sc: scoreCatalogHit(m, idx) }))
-            .sort((a, b) => b.sc - a.sc)
-            .slice(0, 18)
-            .map((x) => x.m);
-          emitSection({
-            source: 'Series Catalog · Direct Play',
-            priority: 8600,
-            fastBadge: '⚡ Instant',
-            kind: 'cinemeta',
-            metaType: 'series',
-            items: ranked,
-          });
-        }
-      })
-      .catch(() => {}),
+    fetchJsonFast(
+      `https://v3-cinemeta.strem.io/catalog/series/top/search=${encodeURIComponent(titleQuery)}.json`,
+      {},
+      5000,
+      'cinemeta-series',
+    ).then((j) => {
+      if (j?.metas?.length) {
+        const withPoster = j.metas.filter((m) => Boolean(m.poster));
+        const pool = withPoster.length >= 4 ? withPoster : j.metas;
+        const ranked = [...pool]
+          .map((m, idx) => ({ m, sc: scoreCatalogHit(m, idx) }))
+          .sort((a, b) => b.sc - a.sc)
+          .slice(0, 18)
+          .map((x) => x.m);
+        emitSection({
+          source: 'Series Catalog · Direct Play',
+          priority: 8600,
+          fastBadge: '⚡ Instant',
+          kind: 'cinemeta',
+          metaType: 'series',
+          items: ranked,
+        });
+      }
+    }),
 
     // AniList fast GraphQL Anime search
-    undiciFetch('https://graphql.anilist.co', {
-      dispatcher: probePool,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        query: `query ($search: String) {
-          Page(page: 1, perPage: 16) {
-            media(search: $search, type: ANIME, sort: POPULARITY_DESC) {
-              id title { romaji english native } coverImage { large extraLarge } bannerImage
-              description averageScore seasonYear status genres duration
+    fetchJsonFast(
+      'https://graphql.anilist.co',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: `query ($search: String) {
+            Page(page: 1, perPage: 16) {
+              media(search: $search, type: ANIME, sort: POPULARITY_DESC) {
+                id title { romaji english native } coverImage { large extraLarge } bannerImage
+                description averageScore seasonYear status genres duration
+              }
             }
-          }
-        }`,
-        variables: { search: titleQuery },
-      }),
-      signal: AbortSignal.timeout(3500),
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        const list = j?.data?.Page?.media;
-        if (list?.length) {
-          emitSection({
-            source: 'Anime · AniList',
-            priority: 8200,
-            fastBadge: '⚡ Fast',
-            kind: 'anilist',
-            items: list,
-          });
-        }
-      })
-      .catch(() => {}),
+          }`,
+          variables: { search: titleQuery },
+        }),
+      },
+      5000,
+      'anilist',
+    ).then((j) => {
+      const list = j?.data?.Page?.media;
+      if (list?.length) {
+        emitSection({
+          source: 'Anime · AniList',
+          priority: 8200,
+          fastBadge: '⚡ Fast',
+          kind: 'anilist',
+          items: list,
+        });
+      }
+    }),
   );
 
   // Top SkyStream Extensions ordered by Historical Play Speed — ALWAYS keep Castle TV & NetMirror eligible!
@@ -1572,16 +1624,14 @@ export async function runFastSearchEngine(query, onEvent = () => {}, signal = nu
   const skySearchList = (state.extensions || [])
     .filter((e) => {
       if (e.enabled === false || !isAllowedExtension(e)) return false;
+      if (DEMOTED_SKY_PACKAGES.has(e.packageName)) return false;
       if (MUST_SEARCH_SKY.has(e.packageName)) return true;
       return !isCoolingDown(`sky:${e.packageName}`);
     })
     .map((e) => {
       const idx = PRIORITY_SKY_PACKAGES.indexOf(e.packageName);
       const isTurkishOnly = /turkish/i.test(`${e.name || ''} ${e.packageName || ''} ${e.repositoryId || ''}`);
-      let sc = getProviderPriorityScore(`sky:${e.packageName}`, idx === -1 ? 999 : idx);
-      if (MUST_SEARCH_SKY.has(e.packageName)) sc += 600;
-      if (isTurkishOnly && langFilter !== 'tr') sc -= 700;
-      return { ext: e, score: sc };
+      return { ext: e, score: getSkySearchPriorityScore(e.packageName, idx, isTurkishOnly, langFilter) };
     })
     .sort((a, b) => b.score - a.score)
     .slice(0, 16);
@@ -1590,11 +1640,26 @@ export async function runFastSearchEngine(query, onEvent = () => {}, signal = nu
     tasks.push(
       (async () => {
         const t0 = Date.now();
+        const isPriority = MUST_SEARCH_SKY.has(ext.packageName);
+        const searchTimeout = isPriority ? 6500 : 4200;
+        const cleanRetryQ = titleQuery.replace(/[^a-zA-Z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
         try {
-          const res = await invokeSkyPlugin(ext, 'search', [titleQuery], null, {
-            timeoutMs: 4200,
+          let res = await invokeSkyPlugin(ext, 'search', [titleQuery], null, {
+            timeoutMs: searchTimeout,
             preferences: state.pluginPreferences?.[ext.packageName] || {},
           });
+          // Quick single retry for Castle TV if upstream flaked/returned empty quickly
+          if (
+            (!Array.isArray(res) || res.length === 0) &&
+            /castletv/i.test(ext.packageName) &&
+            Date.now() - t0 < 2800 &&
+            cleanRetryQ.length >= 2
+          ) {
+            res = await invokeSkyPlugin(ext, 'search', [cleanRetryQ], null, {
+              timeoutMs: 4200,
+              preferences: state.pluginPreferences?.[ext.packageName] || {},
+            });
+          }
           const ms = Date.now() - t0;
           const relevant = Array.isArray(res)
             ? res.filter((it) => {
@@ -1615,7 +1680,8 @@ export async function runFastSearchEngine(query, onEvent = () => {}, signal = nu
           } else {
             void recordProviderStat(`sky:${ext.packageName}`, { ok: true, latencyMs: ms, streamCount: 0 });
           }
-        } catch {
+        } catch (err) {
+          console.warn(`[search] sky:${ext.packageName} failed: ${err?.message || err}`);
           void recordProviderStat(`sky:${ext.packageName}`, { ok: false, latencyMs: Date.now() - t0 });
         }
       })(),
@@ -1625,43 +1691,77 @@ export async function runFastSearchEngine(query, onEvent = () => {}, signal = nu
   const REGIONAL_LANG_CATS = new Set(['ml', 'ta', 'te', 'hi', 'kn', 'bn', 'mr', 'gu', 'pa']);
   if (langFilter && REGIONAL_LANG_CATS.has(langFilter)) {
     tasks.push(
-      undiciFetch(`https://indian-regional-catalog.vercel.app/catalog/movie/${encodeURIComponent(langFilter)}.json`, {
-        dispatcher: probePool,
-        signal: AbortSignal.timeout(4000),
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((j) => {
-          const list = Array.isArray(j?.metas) ? j.metas : [];
-          const matches = list
-            .filter((m) => {
-              const t = normText(m?.name || '');
-              return queryTokens.length === 0 || queryTokens.every((tok) => t.includes(tok)) || t.includes(normQuery);
-            })
-            .map((m, idx) => ({ m, sc: scoreCatalogHit(m, idx) + 450 }))
-            .sort((a, b) => b.sc - a.sc)
-            .slice(0, 12)
-            .map((x) => x.m);
-          if (matches.length > 0) {
-            emitSection({
-              source: `Regional Match (${langFilter.toUpperCase()})`,
-              priority: 9700,
-              fastBadge: '🌐 Lang Match',
-              kind: 'cinemeta',
-              metaType: 'movie',
-              items: matches,
-            });
-          }
-        })
-        .catch(() => {}),
+      fetchJsonFast(
+        `https://indian-regional-catalog.vercel.app/catalog/movie/${encodeURIComponent(langFilter)}.json`,
+        {},
+        5000,
+        `regional-${langFilter}`,
+      ).then((j) => {
+        const list = Array.isArray(j?.metas) ? j.metas : [];
+        const matches = list
+          .filter((m) => {
+            const t = normText(m?.name || '');
+            return queryTokens.length === 0 || queryTokens.every((tok) => t.includes(tok)) || t.includes(normQuery);
+          })
+          .map((m, idx) => ({ m, sc: scoreCatalogHit(m, idx) + 450 }))
+          .sort((a, b) => b.sc - a.sc)
+          .slice(0, 12)
+          .map((x) => x.m);
+        if (matches.length > 0) {
+          emitSection({
+            source: `Regional Match (${langFilter.toUpperCase()})`,
+            priority: 9700,
+            fastBadge: '🌐 Lang Match',
+            kind: 'cinemeta',
+            metaType: 'movie',
+            items: matches,
+          });
+        }
+      }),
     );
   }
 
   await Promise.allSettled(tasks);
-  if (sections.length > 0) {
+  if (shouldCacheSearchSections(sections)) {
     searchResultCache.set(cacheKey, sections);
   }
   onEvent({ type: 'done', sections });
   return sections;
+}
+
+export async function runSearchHealthCheck() {
+  const state = await loadState();
+  const checkJson = async (name, url, opts = {}) => {
+    const t0 = Date.now();
+    const data = await fetchJsonFast(url, opts, 4500, `health:${name}`);
+    return { name, ok: Boolean(data), latencyMs: Date.now() - t0 };
+  };
+  const checkExt = async (name, pkg) => {
+    const ext = (state.extensions || []).find((e) => e.packageName === pkg && e.enabled !== false);
+    if (!ext) return { name, pkg, ok: false, installed: false, latencyMs: 0 };
+    const t0 = Date.now();
+    try {
+      const res = await invokeSkyPlugin(ext, 'search', ['Inception'], null, { timeoutMs: 5500 });
+      const count = Array.isArray(res) ? res.length : 0;
+      return { name, pkg, installed: true, ok: count > 0, count, latencyMs: Date.now() - t0 };
+    } catch (err) {
+      return { name, pkg, installed: true, ok: false, error: err?.message || String(err), latencyMs: Date.now() - t0 };
+    }
+  };
+  const checks = await Promise.all([
+    checkJson('imdb', 'https://v3.sg.media-imdb.com/suggestion/x/Inception.json', { headers: { 'User-Agent': DEFAULT_UA } }),
+    checkJson('cinemeta', 'https://v3-cinemeta.strem.io/catalog/movie/top/search=Inception.json'),
+    checkJson('anilist', 'https://graphql.anilist.co', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: '{ Page(perPage: 1) { media(search: "Naruto") { id } } }' }),
+    }),
+    checkExt('castletv', 'com.igris.repo.castletv'),
+    checkExt('netmirror', 'com.netmirror.skystream'),
+    checkExt('hdhub4u', 'dev.akash.stars.hdhub4u'),
+    checkExt('moviesdrive', 'dev.akash.stars.moviesdrive'),
+  ]);
+  return { ok: checks.some((c) => c.ok), checks };
 }
 
 export async function warmOnBoot() {

@@ -18,7 +18,7 @@ import {
 import { applyDohSettings, getDohStatus } from './dohResolver.mjs';
 import { invokeSkyPlugin, resolveRepoUrl } from './skyJsEngine.mjs';
 import { isAllowedPublicUrl, resolveMagicStreamUrl, srtToVtt, shiftVttTimestamps, getInlineM3u8 } from './proxy.mjs';
-import { ensureMediaIds, rankStreamsList, detectStreamLanguages, scoreTitleMatch } from './godSpeedEngine.mjs';
+import { ensureMediaIds, rankStreamsList, detectStreamLanguages, scoreTitleMatch, shouldCacheSearchSections, getSkySearchPriorityScore } from './godSpeedEngine.mjs';
 import { findFfmpegBins, inspectMediaStream } from './vlcEngine.mjs';
 import { handlePosterProxy } from './posterProxy.mjs';
 
@@ -256,6 +256,15 @@ async function run() {
   );
   assert.equal(castleVsMovy[0].source, 'Movy Miami - 1080p', 'auto must pick crisp sweet-spot Movy 1080p (6.8Mbps) ahead of heavy 4K and blurry Castle 127KB/720p');
   assert.equal(castleVsMovy.find((s) => /Castle/.test(s.source))?.quality, '720p', 'Castle /720/ URL must be relabeled honestly to 720p');
+
+  // Verify Castle TV & fast NetMirror outrank dead duplicate NetMirror and degraded results are not cached
+  const fastNmScore = getSkySearchPriorityScore('com.netmirror.skystream', 0);
+  const castleScore = getSkySearchPriorityScore('com.igris.repo.castletv', 2);
+  const deadNmScore = getSkySearchPriorityScore('com.igris.repo.netmirror', 999);
+  assert.ok(fastNmScore > deadNmScore && castleScore > deadNmScore, 'Dead duplicate com.igris.repo.netmirror must rank strictly below fast NetMirror & Castle TV');
+  assert.equal(shouldCacheSearchSections([{ kind: 'extension', items: [1] }, { kind: 'extension', items: [2] }]), false, 'Must not cache degraded 2-extension result missing Tier-0 catalogs');
+  assert.equal(shouldCacheSearchSections([{ kind: 'imdb', items: [1] }]), true, 'Should cache results containing Tier-0 IMDb catalog');
+  assert.ok(PREINSTALLED_SKY_REPOS.length >= 7 && state.nuvioPlugins.length > 0, 'SkyStream repos (>=7) and Nuvio plugins (>0) must be populated');
 
   console.log(
     `All AirBluem v3.9 tests passed! (ext: ${state.extensions.length}, nuvio: ${state.nuvioPlugins.length} across ${state.nuvioRepos.length} repos, addons: ${state.addons.length}, cs3Repos: ${CLOUDSTREAM_REPOS.length})`,
