@@ -1,5 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../models.dart';
 import '../services/api_service.dart';
 import '../services/store_service.dart';
@@ -21,6 +23,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
   bool _loadingMeta = true;
   bool _loadingServers = true;
   bool _showServers = false;
+  String _audioFilter = 'all';
   List<StreamSource> _streams = [];
   List<MediaItem> _similar = [];
   int _selectedSeason = 1;
@@ -44,7 +47,6 @@ class _DetailsScreenState extends State<DetailsScreen> {
       }
       _loadingMeta = false;
     });
-    // Kick off similar movies & real streams concurrently!
     _fetchSimilar(enriched);
     _fetchStreams(episode: _selectedEpisode);
   }
@@ -70,21 +72,39 @@ class _DetailsScreenState extends State<DetailsScreen> {
     });
   }
 
+  List<String> _availableLanguages() {
+    final set = <String>{'all'};
+    for (final s in _streams) {
+      if (s.isDualAudio) set.add('Dual Audio');
+      for (final l in s.languages) {
+        if (l.isNotEmpty) set.add(l);
+      }
+    }
+    return set.toList();
+  }
+
+  List<StreamSource> _filteredStreams() {
+    if (_audioFilter == 'all') return _streams;
+    return _streams.where((s) => _audioFilter == 'Dual Audio' ? s.isDualAudio : (s.languages.contains(_audioFilter) || s.isDualAudio)).toList();
+  }
+
   void _play({int streamIdx = 0}) {
-    if (_streams.isEmpty) {
+    final list = _filteredStreams();
+    if (list.isEmpty) {
       setState(() => _showServers = true);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('No verified real stream responded yet — try Retry or paste a direct URL in Search.')),
       );
       return;
     }
+    HapticFeedback.lightImpact();
     final hist = widget.store.getHistory(_item.id);
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => NativePlayerScreen(
           item: _item,
-          streams: _streams,
-          initialStreamIdx: streamIdx,
+          streams: list,
+          initialStreamIdx: streamIdx.clamp(0, list.length - 1),
           episode: _selectedEpisode,
           store: widget.store,
           startSec: hist?.positionSec ?? 0,
@@ -99,6 +119,8 @@ class _DetailsScreenState extends State<DetailsScreen> {
     final hist = widget.store.getHistory(_item.id);
     final seasons = _item.episodes.map((e) => e.season).toSet().toList()..sort();
     final seasonEps = _item.episodes.where((e) => e.season == _selectedSeason).toList();
+    final langs = _availableLanguages();
+    final filtered = _filteredStreams();
 
     return Scaffold(
       backgroundColor: AirBluemTheme.bg,
@@ -192,10 +214,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   if (_item.description != null && _item.description!.trim().isNotEmpty) ...[
-                    Text(
-                      _item.description!,
-                      style: const TextStyle(fontSize: 14, height: 1.5, color: Color(0xE0FFFFFF)),
-                    ),
+                    Text(_item.description!, style: const TextStyle(fontSize: 14, height: 1.5, color: Color(0xE0FFFFFF))),
                     const SizedBox(height: 10),
                   ],
                   if (_item.genres.isNotEmpty) ...[
@@ -231,37 +250,53 @@ class _DetailsScreenState extends State<DetailsScreen> {
                         icon: _loadingServers
                             ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: AirBluemTheme.primary))
                             : const Icon(Icons.dns_rounded, size: 16),
-                        label: Text(_showServers ? 'Hide Servers' : 'Servers (${_streams.length})'),
+                        label: Text(_showServers ? 'Hide Servers' : 'Servers (${filtered.length})'),
                       ),
                       Text(
                         _loadingServers
                             ? 'Checking real servers…'
-                            : _streams.isNotEmpty
-                                ? '${_streams.length} verified · ${_streams.first.quality}${_streams.first.latencyMs != null ? ' · ${_streams.first.latencyMs}ms' : ''}'
+                            : filtered.isNotEmpty
+                                ? '${filtered.length} verified · ${filtered.first.quality}${filtered.first.latencyMs != null ? ' · ${filtered.first.latencyMs}ms' : ''}'
                                 : 'No verified server yet',
                         style: const TextStyle(fontSize: 12, color: AirBluemTheme.textMuted),
                       ),
                     ],
                   ),
+                  if (langs.length > 1) ...[
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        for (final l in langs)
+                          ChoiceChip(
+                            label: Text(l == 'all' ? 'All Audio' : l, style: const TextStyle(fontSize: 11.5)),
+                            selected: _audioFilter == l,
+                            selectedColor: AirBluemTheme.secondary,
+                            backgroundColor: AirBluemTheme.surface,
+                            onSelected: (_) => setState(() => _audioFilter = l),
+                          ),
+                      ],
+                    ),
+                  ],
                   if (_showServers) ...[
                     const SizedBox(height: 14),
-                    if (_streams.isEmpty && !_loadingServers)
+                    if (filtered.isEmpty && !_loadingServers)
                       OutlinedButton.icon(
                         onPressed: () => _fetchStreams(episode: _selectedEpisode),
                         icon: const Icon(Icons.refresh_rounded),
                         label: const Text('Retry Real Server Scan'),
                       ),
-                    for (var i = 0; i < _streams.length; i++)
+                    for (var i = 0; i < filtered.length; i++)
                       Container(
                         margin: const EdgeInsets.only(bottom: 8),
                         decoration: AirBluemTheme.glassCard(radius: 12, borderColor: i == 0 ? AirBluemTheme.primary : AirBluemTheme.border),
                         child: ListTile(
-                          title: Text('${_streams[i].quality} · ${_streams[i].provider}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13.5)),
+                          title: Text('${filtered[i].quality} · ${filtered[i].provider}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13.5)),
                           subtitle: Text(
                             [
-                              if (_streams[i].latencyMs != null) '${_streams[i].latencyMs}ms',
-                              if (_streams[i].isDualAudio) 'Dual Audio',
-                              if (_streams[i].languages.isNotEmpty) _streams[i].languages.join('/'),
+                              if (filtered[i].latencyMs != null) '${filtered[i].latencyMs}ms',
+                              if (filtered[i].isDualAudio) 'Dual Audio',
+                              if (filtered[i].languages.isNotEmpty) filtered[i].languages.join('/'),
                             ].join(' · '),
                             style: const TextStyle(color: AirBluemTheme.success, fontSize: 11.5),
                           ),
@@ -287,17 +322,66 @@ class _DetailsScreenState extends State<DetailsScreen> {
                             width: 78,
                             child: Column(
                               children: [
-                                CircleAvatar(
-                                  radius: 34,
-                                  backgroundColor: AirBluemTheme.surface2,
-                                  backgroundImage: (c.image != null && c.image!.isNotEmpty) ? CachedNetworkImageProvider(c.image!) : null,
-                                  child: (c.image == null || c.image!.isEmpty)
-                                      ? Text(c.name.isNotEmpty ? c.name[0] : '?', style: const TextStyle(fontWeight: FontWeight.w800, color: Colors.white, fontSize: 20))
-                                      : null,
+                                ClipOval(
+                                  child: SizedBox(
+                                    width: 68,
+                                    height: 68,
+                                    child: (c.image != null && c.image!.isNotEmpty)
+                                        ? CachedNetworkImage(
+                                            imageUrl: c.image!,
+                                            fit: BoxFit.cover,
+                                            errorWidget: (_, __, ___) => _avatarFallback(c.name),
+                                          )
+                                        : _avatarFallback(c.name),
+                                  ),
                                 ),
                                 const SizedBox(height: 6),
                                 Text(c.name, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AirBluemTheme.textMuted)),
                               ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                  if (_item.trailers.isNotEmpty) ...[
+                    const SizedBox(height: 20),
+                    const Text('Trailers & Clips', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white)),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: 132,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        physics: const BouncingScrollPhysics(),
+                        itemCount: _item.trailers.length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 12),
+                        itemBuilder: (_, i) {
+                          final tr = _item.trailers[i];
+                          return GestureDetector(
+                            onTap: () => launchUrl(Uri.parse(tr.url), mode: LaunchMode.externalApplication),
+                            child: Container(
+                              width: 186,
+                              decoration: AirBluemTheme.glassCard(radius: 12),
+                              clipBehavior: Clip.antiAlias,
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  if (tr.youtubeId != null)
+                                    CachedNetworkImage(
+                                      imageUrl: 'https://img.youtube.com/vi/${tr.youtubeId}/hqdefault.jpg',
+                                      fit: BoxFit.cover,
+                                      errorWidget: (_, __, ___) => Container(color: AirBluemTheme.surface2),
+                                    ),
+                                  Container(color: Colors.black.withValues(alpha: 0.32)),
+                                  const Center(child: CircleAvatar(radius: 20, backgroundColor: Colors.black54, child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 28))),
+                                  Positioned(
+                                    left: 8,
+                                    bottom: 8,
+                                    right: 8,
+                                    child: Text(tr.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white)),
+                                  ),
+                                ],
+                              ),
                             ),
                           );
                         },
@@ -362,6 +446,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                 title: 'More Like This',
                 badge: _item.languageName ?? 'IMDb',
                 items: _similar,
+                showTitle: widget.store.settings.titlePosition != 'hidden',
                 onSelect: (m) => Navigator.of(context).pushReplacement(
                   MaterialPageRoute(builder: (_) => DetailsScreen(item: m, store: widget.store)),
                 ),
@@ -373,12 +458,18 @@ class _DetailsScreenState extends State<DetailsScreen> {
     );
   }
 
+  Widget _avatarFallback(String name) => Container(
+        color: AirBluemTheme.surface2,
+        alignment: Alignment.center,
+        child: Text(name.isNotEmpty ? name[0] : '?', style: const TextStyle(fontWeight: FontWeight.w800, color: Colors.white, fontSize: 20)),
+      );
+
   Widget _chip(String label, {Color? color}) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(7),
-          border: Border.all(color: (color ?? Colors.white).withOpacity(0.35)),
-          color: (color ?? Colors.white).withOpacity(0.1),
+          border: Border.all(color: (color ?? Colors.white).withValues(alpha: 0.35)),
+          color: (color ?? Colors.white).withValues(alpha: 0.1),
         ),
         child: Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color ?? Colors.white)),
       );

@@ -575,4 +575,88 @@ class AirBluemApi {
     await Future.wait([backendFuture, ...customFutures]);
     return out;
   }
+
+  static Future<List<SkipSegment>> fetchSkipSegments(String imdbId, int season, int episode) async {
+    if (!imdbId.startsWith('tt')) return [];
+    final d = await _getJson('https://api.introdb.app/segments?imdb_id=$imdbId&season=$season&episode=$episode', timeoutSec: 4);
+    if (d == null) return [];
+    final out = <SkipSegment>[];
+    for (final entry in [('intro', 'Intro'), ('recap', 'Recap'), ('outro', 'Outro')]) {
+      final seg = d[entry.$1];
+      if (seg is Map && seg['start_sec'] is num && seg['end_sec'] is num) {
+        final s = (seg['start_sec'] as num).toDouble();
+        final e = (seg['end_sec'] as num).toDouble();
+        if (e > s) out.add(SkipSegment(type: entry.$1, label: entry.$2, startSec: s, endSec: e));
+      }
+    }
+    return out;
+  }
+
+  static Future<List<MediaItem>> fetchAnilistAnime({String? genre, int? year, String sort = 'TRENDING_DESC'}) async {
+    try {
+      const gql = r'''
+        query ($sort: [MediaSort], $genre: String, $seasonYear: Int) {
+          Page(page: 1, perPage: 20) {
+            media(type: ANIME, sort: $sort, genre: $genre, seasonYear: $seasonYear, isAdult: false) {
+              id title { romaji english } coverImage { large extraLarge } bannerImage
+              description averageScore seasonYear genres
+            }
+          }
+        }
+      ''';
+      final vars = <String, dynamic>{
+        'sort': [sort],
+        if (genre != null && genre.isNotEmpty) 'genre': genre,
+        if (year != null) 'seasonYear': year,
+      };
+      final r = await http
+          .post(
+            Uri.parse('https://graphql.anilist.co'),
+            headers: {'Content-Type': 'application/json', 'User-Agent': 'AirBluem/5.1'},
+            body: jsonEncode({'query': gql, 'variables': vars}),
+          )
+          .timeout(const Duration(seconds: 6));
+      if (r.statusCode != 200) return [];
+      final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+      final list = j['data']?['Page']?['media'];
+      if (list is! List) return [];
+      return list.whereType<Map<String, dynamic>>().map((m) {
+        final t = m['title'] is Map ? (m['title']['english'] ?? m['title']['romaji'] ?? 'Anime') : 'Anime';
+        final img = m['coverImage'] is Map ? (m['coverImage']['extraLarge'] ?? m['coverImage']['large'] ?? '') : '';
+        final score = m['averageScore'] is num ? (m['averageScore'] as num).toDouble() / 10.0 : null;
+        return MediaItem(
+          id: 'anilist:${m['id']}',
+          imdbId: '',
+          title: t.toString(),
+          type: 'anime',
+          posterUrl: img.toString(),
+          bannerUrl: (m['bannerImage'] ?? img).toString(),
+          description: (m['description'] ?? '').toString().replaceAll(RegExp(r'<[^>]+>'), ''),
+          year: m['seasonYear'] is num ? (m['seasonYear'] as num).toInt() : null,
+          score: score,
+          genres: m['genres'] is List ? (m['genres'] as List).map((e) => e.toString()).toList() : const [],
+        );
+      }).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<bool> testDohConnection(String provider, String customUrl) async {
+    final endpoint = switch (provider) {
+      'google' => 'https://dns.google/resolve?name=example.com&type=A',
+      'quad9' => 'https://dns.quad9.net:5053/dns-query?name=example.com&type=A',
+      'adguard' => 'https://dns.adguard-dns.com/resolve?name=example.com&type=A',
+      'custom' => customUrl.isNotEmpty ? '$customUrl?name=example.com&type=A' : 'https://cloudflare-dns.com/dns-query?name=example.com&type=A',
+      _ => 'https://cloudflare-dns.com/dns-query?name=example.com&type=A',
+    };
+    try {
+      final r = await http
+          .get(Uri.parse(endpoint), headers: {'Accept': 'application/dns-json'})
+          .timeout(const Duration(seconds: 4));
+      return r.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
 }

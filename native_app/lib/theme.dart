@@ -39,7 +39,7 @@ class AirBluemTheme {
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
-                  (borderColor ?? primary).withOpacity(0.24),
+                  (borderColor ?? primary).withValues(alpha: 0.24),
                   const Color(0xE80A0A12),
                 ],
               )
@@ -52,8 +52,8 @@ class AirBluemTheme {
         boxShadow: [
           BoxShadow(
             color: active
-                ? (borderColor ?? primary).withOpacity(0.24)
-                : Colors.black.withOpacity(0.65),
+                ? (borderColor ?? primary).withValues(alpha: 0.24)
+                : Colors.black.withValues(alpha: 0.65),
             blurRadius: active ? 20 : 14,
             offset: const Offset(0, 6),
           ),
@@ -74,12 +74,13 @@ class AirBluemTheme {
         onPrimary: Colors.white,
         onSurface: text,
       ),
+      focusColor: primary.withValues(alpha: 0.35),
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.transparent,
         elevation: 0,
         foregroundColor: text,
       ),
-      cardTheme: CardTheme(
+      cardTheme: CardThemeData(
         color: surface,
         elevation: 0,
         shape: RoundedRectangleBorder(

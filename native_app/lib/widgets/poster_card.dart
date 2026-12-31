@@ -66,6 +66,7 @@ class PosterCard extends StatelessWidget {
   final VoidCallback onTap;
   final double width;
   final VoidCallback? onQuickPlay;
+  final bool showTitle;
 
   const PosterCard({
     super.key,
@@ -73,6 +74,7 @@ class PosterCard extends StatelessWidget {
     required this.onTap,
     this.width = 128,
     this.onQuickPlay,
+    this.showTitle = true,
   });
 
   @override
@@ -101,9 +103,9 @@ class PosterCard extends StatelessWidget {
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
-                            color: Colors.black.withOpacity(0.75),
+                            color: Colors.black.withValues(alpha: 0.78),
                             borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: AirBluemTheme.amber.withOpacity(0.55)),
+                            border: Border.all(color: AirBluemTheme.amber.withValues(alpha: 0.55)),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -139,12 +141,108 @@ class PosterCard extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 6),
-            Text(
-              item.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AirBluemTheme.textMuted),
+            if (showTitle) ...[
+              const SizedBox(height: 6),
+              Text(
+                item.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AirBluemTheme.textMuted),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class ContinueWatchingCard extends StatelessWidget {
+  final HistoryEntry entry;
+  final VoidCallback onTap;
+  final VoidCallback onRemove;
+
+  const ContinueWatchingCard({
+    super.key,
+    required this.entry,
+    required this.onTap,
+    required this.onRemove,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final pct = entry.durationSec > 0 ? (entry.positionSec / entry.durationSec).clamp(0.04, 1.0) : 0.1;
+    final minsLeft = entry.durationSec > entry.positionSec ? ((entry.durationSec - entry.positionSec) ~/ 60) : 0;
+
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 264,
+        height: 98,
+        decoration: AirBluemTheme.glassCard(radius: 14),
+        clipBehavior: Clip.antiAlias,
+        child: Row(
+          children: [
+            SizedBox(
+              width: 72,
+              height: double.infinity,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ResilientPoster(item: entry.item),
+                  Container(color: Colors.black.withValues(alpha: 0.3)),
+                  const Center(
+                    child: CircleAvatar(
+                      radius: 14,
+                      backgroundColor: AirBluemTheme.primary,
+                      child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 18),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            entry.item.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: Colors.white),
+                          ),
+                        ),
+                        InkWell(
+                          onTap: onRemove,
+                          child: const Padding(
+                            padding: EdgeInsets.all(2),
+                            child: Icon(Icons.close_rounded, size: 16, color: AirBluemTheme.textSubtle),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Text(
+                      minsLeft > 0 ? '$minsLeft min left' : 'Resume',
+                      style: const TextStyle(fontSize: 11.5, color: AirBluemTheme.textMuted),
+                    ),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(99),
+                      child: LinearProgressIndicator(
+                        value: pct,
+                        minHeight: 4,
+                        backgroundColor: Colors.white12,
+                        valueColor: const AlwaysStoppedAnimation(AirBluemTheme.primary),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ],
         ),
@@ -175,10 +273,7 @@ class TopTenShelf extends StatelessWidget {
               const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: AirBluemTheme.primary,
-                  borderRadius: BorderRadius.circular(6),
-                ),
+                decoration: BoxDecoration(color: AirBluemTheme.primary, borderRadius: BorderRadius.circular(6)),
                 child: const Text('HOT', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: Colors.white)),
               ),
             ],
@@ -216,17 +311,12 @@ class TopTenShelf extends StatelessWidget {
                                 foreground: Paint()
                                   ..style = PaintingStyle.stroke
                                   ..strokeWidth = 3.5
-                                  ..color = Colors.white.withOpacity(0.76),
+                                  ..color = Colors.white.withValues(alpha: 0.78),
                               ),
                             ),
                             Text(
                               '${idx + 1}',
-                              style: const TextStyle(
-                                fontSize: 118,
-                                fontWeight: FontWeight.w900,
-                                height: 0.9,
-                                color: Colors.black,
-                              ),
+                              style: const TextStyle(fontSize: 118, fontWeight: FontWeight.w900, height: 0.9, color: Colors.black),
                             ),
                           ],
                         ),
@@ -261,6 +351,8 @@ class MediaShelf extends StatelessWidget {
   final List<MediaItem> items;
   final ValueChanged<MediaItem> onSelect;
   final ValueChanged<MediaItem>? onQuickPlay;
+  final VoidCallback? onViewAll;
+  final bool showTitle;
 
   const MediaShelf({
     super.key,
@@ -269,6 +361,8 @@ class MediaShelf extends StatelessWidget {
     required this.items,
     required this.onSelect,
     this.onQuickPlay,
+    this.onViewAll,
+    this.showTitle = true,
   });
 
   @override
@@ -298,18 +392,22 @@ class MediaShelf extends StatelessWidget {
                     borderRadius: BorderRadius.circular(6),
                     border: Border.all(color: AirBluemTheme.borderStrong),
                   ),
-                  child: Text(
-                    badge!,
-                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AirBluemTheme.textMuted),
-                  ),
+                  child: Text(badge!, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AirBluemTheme.textMuted)),
                 ),
               ],
+              const Spacer(),
+              if (onViewAll != null)
+                TextButton(
+                  style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), minimumSize: Size.zero),
+                  onPressed: onViewAll,
+                  child: const Text('View All', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AirBluemTheme.primary)),
+                ),
             ],
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         SizedBox(
-          height: 222,
+          height: showTitle ? 222 : 196,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
@@ -318,6 +416,7 @@ class MediaShelf extends StatelessWidget {
             separatorBuilder: (_, __) => const SizedBox(width: 12),
             itemBuilder: (_, i) => PosterCard(
               item: items[i],
+              showTitle: showTitle,
               onTap: () => onSelect(items[i]),
               onQuickPlay: onQuickPlay != null ? () => onQuickPlay!(items[i]) : null,
             ),
@@ -327,4 +426,52 @@ class MediaShelf extends StatelessWidget {
       ],
     );
   }
+}
+
+void showViewAllGridModal(
+  BuildContext context, {
+  required String title,
+  required List<MediaItem> items,
+  required ValueChanged<MediaItem> onSelect,
+}) {
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: AirBluemTheme.bg,
+    builder: (ctx) => SafeArea(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 8, 10),
+            child: Row(
+              children: [
+                Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white))),
+                IconButton(onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close_rounded, color: Colors.white)),
+              ],
+            ),
+          ),
+          Expanded(
+            child: GridView.builder(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
+              physics: const BouncingScrollPhysics(),
+              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 150,
+                childAspectRatio: 0.56,
+                crossAxisSpacing: 12,
+                mainAxisSpacing: 14,
+              ),
+              itemCount: items.length,
+              itemBuilder: (_, i) => PosterCard(
+                item: items[i],
+                onTap: () {
+                  Navigator.pop(ctx);
+                  onSelect(items[i]);
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }

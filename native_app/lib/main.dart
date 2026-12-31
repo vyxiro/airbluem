@@ -5,8 +5,10 @@ import 'package:media_kit/media_kit.dart';
 import 'services/store_service.dart';
 import 'screens/home_screen.dart';
 import 'screens/search_screen.dart';
+import 'screens/explore_screen.dart';
 import 'screens/library_screen.dart';
 import 'screens/settings_screen.dart';
+import 'widgets/airbluem_branding.dart';
 import 'theme.dart';
 
 void main() async {
@@ -49,18 +51,20 @@ class _SplashGate extends StatefulWidget {
 class _SplashGateState extends State<_SplashGate> with SingleTickerProviderStateMixin {
   bool _showSplash = true;
   late final AnimationController _ctrl;
+  Timer? _timer;
 
   @override
   void initState() {
     super.initState();
     _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..forward();
-    Timer(const Duration(milliseconds: 1150), () {
+    _timer = Timer(const Duration(milliseconds: 1900), () {
       if (mounted) setState(() => _showSplash = false);
     });
   }
 
   @override
   void dispose() {
+    _timer?.cancel();
     _ctrl.dispose();
     super.dispose();
   }
@@ -70,54 +74,75 @@ class _SplashGateState extends State<_SplashGate> with SingleTickerProviderState
     if (_showSplash) {
       return Scaffold(
         backgroundColor: AirBluemTheme.bg,
-        body: Center(
-          child: FadeTransition(
-            opacity: CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic),
-            child: ScaleTransition(
-              scale: Tween(begin: 0.9, end: 1.0).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic)),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 86,
-                    height: 86,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(26),
-                      gradient: AirBluemTheme.brandGradient,
-                      boxShadow: [
-                        BoxShadow(
-                          color: AirBluemTheme.primary.withOpacity(0.42),
-                          blurRadius: 34,
-                          spreadRadius: 2,
-                        ),
-                      ],
-                    ),
-                    child: const Icon(Icons.play_arrow_rounded, size: 52, color: Colors.white),
-                  ),
-                  const SizedBox(height: 18),
-                  RichText(
-                    text: const TextSpan(
-                      style: TextStyle(fontSize: 34, fontWeight: FontWeight.w900, letterSpacing: -0.8),
-                      children: [
-                        TextSpan(text: 'Air', style: TextStyle(color: Colors.white)),
-                        TextSpan(text: 'Bluem', style: TextStyle(color: AirBluemTheme.primary)),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'CINEMA BEYOND · NATIVE 4K HDR',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 2.2,
-                      color: AirBluemTheme.textSubtle,
-                    ),
-                  ),
-                ],
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            Container(
+              decoration: const BoxDecoration(
+                gradient: RadialGradient(
+                  center: Alignment(0, -0.15),
+                  radius: 0.9,
+                  colors: [Color(0xFF1A0B22), Color(0xFF000000)],
+                ),
               ),
             ),
-          ),
+            const SakuraPetalRain(count: 22, opacity: 0.9),
+            Center(
+              child: FadeTransition(
+                opacity: CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic),
+                child: ScaleTransition(
+                  scale: Tween(begin: 0.9, end: 1.0).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic)),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(28),
+                          boxShadow: [
+                            BoxShadow(color: AirBluemTheme.primary.withValues(alpha: 0.42), blurRadius: 38, spreadRadius: 2),
+                          ],
+                        ),
+                        child: const AirBluemPrismIcon(size: 88),
+                      ),
+                      const SizedBox(height: 18),
+                      RichText(
+                        text: const TextSpan(
+                          style: TextStyle(fontSize: 36, fontWeight: FontWeight.w900, letterSpacing: -0.8),
+                          children: [
+                            TextSpan(text: 'Air', style: TextStyle(color: Colors.white)),
+                            TextSpan(text: 'Bluem', style: TextStyle(color: AirBluemTheme.primary)),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'CINEMA BEYOND · NATIVE 4K HDR',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 2.2, color: AirBluemTheme.textSubtle),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              right: 20,
+              bottom: 28,
+              child: SafeArea(
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: AirBluemTheme.borderStrong),
+                    shape: const StadiumBorder(),
+                  ),
+                  onPressed: () {
+                    _timer?.cancel();
+                    setState(() => _showSplash = false);
+                  },
+                  child: const Text('Skip'),
+                ),
+              ),
+            ),
+          ],
         ),
       );
     }
@@ -142,6 +167,7 @@ class _MainShellState extends State<MainShell> {
     final pages = [
       HomeScreen(store: widget.store, onOpenSearch: () => setState(() => _tab = 1)),
       SearchScreen(store: widget.store),
+      ExploreScreen(store: widget.store),
       LibraryScreen(store: widget.store),
       SettingsScreen(store: widget.store),
     ];
@@ -149,6 +175,7 @@ class _MainShellState extends State<MainShell> {
     const navItems = [
       (Icons.home_rounded, 'Home'),
       (Icons.search_rounded, 'Search'),
+      (Icons.explore_rounded, 'Discover'),
       (Icons.video_library_rounded, 'Library'),
       (Icons.settings_rounded, 'Settings'),
     ];
@@ -168,19 +195,11 @@ class _MainShellState extends State<MainShell> {
                 child: Column(
                   children: [
                     const SizedBox(height: 18),
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(13),
-                        gradient: AirBluemTheme.brandGradient,
-                      ),
-                      child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 26),
-                    ),
+                    const AirBluemPrismIcon(size: 42),
                     const Spacer(),
                     for (var i = 0; i < navItems.length; i++)
                       Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        padding: const EdgeInsets.symmetric(vertical: 6),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(16),
                           onTap: () => setState(() => _tab = i),
@@ -193,19 +212,11 @@ class _MainShellState extends State<MainShell> {
                             ),
                             child: Column(
                               children: [
-                                Icon(
-                                  navItems[i].$1,
-                                  size: 22,
-                                  color: _tab == i ? Colors.white : AirBluemTheme.textMuted,
-                                ),
+                                Icon(navItems[i].$1, size: 22, color: _tab == i ? Colors.white : AirBluemTheme.textMuted),
                                 const SizedBox(height: 3),
                                 Text(
                                   navItems[i].$2,
-                                  style: TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: _tab == i ? Colors.white : AirBluemTheme.textMuted,
-                                  ),
+                                  style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: _tab == i ? Colors.white : AirBluemTheme.textMuted),
                                 ),
                               ],
                             ),
@@ -229,20 +240,20 @@ class _MainShellState extends State<MainShell> {
         children: [
           IndexedStack(index: _tab, children: pages),
           Positioned(
-            left: 16,
-            right: 16,
-            bottom: 14,
+            left: 12,
+            right: 12,
+            bottom: 12,
             child: SafeArea(
               top: false,
               child: Container(
                 height: 60,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
                 decoration: BoxDecoration(
                   color: const Color(0xE008080E),
                   borderRadius: BorderRadius.circular(999),
                   border: Border.all(color: AirBluemTheme.borderStrong),
                   boxShadow: [
-                    BoxShadow(color: Colors.black.withOpacity(0.75), blurRadius: 24, offset: const Offset(0, 10)),
+                    BoxShadow(color: Colors.black.withValues(alpha: 0.78), blurRadius: 24, offset: const Offset(0, 10)),
                   ],
                 ),
                 child: Row(
@@ -261,18 +272,10 @@ class _MainShellState extends State<MainShell> {
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(
-                                  navItems[i].$1,
-                                  size: 20,
-                                  color: _tab == i ? Colors.white : AirBluemTheme.textMuted,
-                                ),
+                                Icon(navItems[i].$1, size: 19, color: _tab == i ? Colors.white : AirBluemTheme.textMuted),
                                 Text(
                                   navItems[i].$2,
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                    color: _tab == i ? Colors.white : AirBluemTheme.textMuted,
-                                  ),
+                                  style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: _tab == i ? Colors.white : AirBluemTheme.textMuted),
                                 ),
                               ],
                             ),

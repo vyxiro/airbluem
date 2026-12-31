@@ -40,12 +40,17 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
   bool _locked = false;
   bool _buffering = true;
   bool _playing = true;
+  bool _showStats = false;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
+  Duration _buffer = Duration.zero;
   BoxFit _fit = BoxFit.contain;
   double _speed = 1.0;
   double _subDelaySec = 0.0;
+  String _osd = '';
+  Timer? _osdTimer;
   List<RemoteSubtitle> _onlineSubs = [];
+  List<SkipSegment> _skipSegments = [];
   String? _activeOnlineSubUrl;
   String? _errorMsg;
   Timer? _hideTimer;
@@ -56,25 +61,17 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
   void initState() {
     super.initState();
     _streamIdx = widget.initialStreamIdx.clamp(0, widget.streams.isEmpty ? 0 : widget.streams.length - 1);
+    _speed = widget.store.settings.defaultPlaybackSpeed;
     WakelockPlus.enable();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    SystemChrome.setPreferredOrientations([
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
-    ]);
+    SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
 
-    // Real bundled libmpv + FFmpeg 4K HDR/MKV/AC3/DTS engine!
     _player = Player(
-      configuration: const PlayerConfiguration(
-        bufferSize: 64 * 1024 * 1024, // 64 MB RAM buffer for zero-stutter 4K HDR!
-        libass: true,
-      ),
+      configuration: const PlayerConfiguration(bufferSize: 64 * 1024 * 1024, libass: true),
     );
     _controller = VideoController(
       _player,
-      configuration: const VideoControllerConfiguration(
-        enableHardwareAcceleration: true,
-      ),
+      configuration: const VideoControllerConfiguration(enableHardwareAcceleration: true),
     );
 
     _subs.add(_player.stream.playing.listen((p) {
@@ -89,17 +86,48 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
     _subs.add(_player.stream.duration.listen((dur) {
       if (mounted) setState(() => _duration = dur);
     }));
+    _subs.add(_player.stream.buffer.listen((buf) {
+      if (mounted) setState(() => _buffer = buf);
+    }));
     _subs.add(_player.stream.error.listen((err) {
       if (mounted && err.isNotEmpty) setState(() => _errorMsg = err);
     }));
 
+    _applyMpvPreferences();
     _openStream(_streamIdx, resumeSec: widget.startSec);
     _loadOnlineSubtitles();
+    _loadSkipSegments();
     _scheduleHideHud();
     _saveTimer = Timer.periodic(const Duration(seconds: 10), (_) {
       if (_duration.inSeconds > 15 && _position.inSeconds > 3) {
         widget.store.saveProgress(widget.item, _position.inSeconds, _duration.inSeconds);
       }
+    });
+  }
+
+  Future<void> _applyMpvPreferences() async {
+    try {
+      final np = _player.platform as dynamic;
+      final s = widget.store.settings;
+      if (s.crispEnhancer) {
+        await np.setProperty('contrast', '6');
+        await np.setProperty('saturation', '7');
+        await np.setProperty('gamma', '2');
+      }
+      await np.setProperty('sub-font-size', s.subFontSize.round().toString());
+      await np.setProperty('sub-color', s.subColor);
+      final alphaHex = (s.subBgOpacity.clamp(0.0, 1.0) * 255).round().toRadixString(16).padLeft(2, '0');
+      await np.setProperty('sub-back-color', '#${alphaHex}000000');
+    } catch (_) {
+      // safe fallback
+    }
+  }
+
+  void _showOsd(String text) {
+    _osdTimer?.cancel();
+    setState(() => _osd = text);
+    _osdTimer = Timer(const Duration(milliseconds: 1100), () {
+      if (mounted) setState(() => _osd = '');
     });
   }
 
@@ -121,6 +149,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
         start: resumeSec > 5 ? Duration(seconds: resumeSec) : null,
       ),
     );
+    if (_speed != 1.0) _player.setRate(_speed);
   }
 
   Future<void> _loadOnlineSubtitles() async {
@@ -130,6 +159,16 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
       preferredLang: widget.store.settings.preferredSubLang,
     );
     if (mounted) setState(() => _onlineSubs = list);
+  }
+
+  Future<void> _loadSkipSegments() async {
+    if (widget.episode == null || !widget.item.imdbId.startsWith('tt')) return;
+    final list = await AirBluemApi.fetchSkipSegments(
+      widget.item.imdbId,
+      widget.episode!.season,
+      widget.episode!.episode,
+    );
+    if (mounted) setState(() => _skipSegments = list);
   }
 
   void _scheduleHideHud() {
@@ -147,11 +186,12 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
   Future<void> _applySubDelay(double nextDelay) async {
     final clamped = (nextDelay * 10).round() / 10.0;
     setState(() => _subDelaySec = clamped);
+    _showOsd('Subtitle Sync ${clamped >= 0 ? '+' : ''}${clamped.toStringAsFixed(1)}s');
     try {
       final np = _player.platform as dynamic;
       await np.setProperty('sub-delay', clamped.toStringAsFixed(1));
     } catch (_) {
-      // ignore if platform lacks direct property setter
+      // safe fallback
     }
   }
 
@@ -161,11 +201,9 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
 
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xF208080E),
+      backgroundColor: const Color(0xF508080E),
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) => DraggableScrollableSheet(
           initialChildSize: 0.72,
@@ -176,13 +214,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
             controller: scrollCtrl,
             padding: const EdgeInsets.all(18),
             children: [
-              Center(
-                child: Container(
-                  width: 42,
-                  height: 4,
-                  decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(99)),
-                ),
-              ),
+              Center(child: Container(width: 42, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(99)))),
               const SizedBox(height: 14),
               const Text('AUDIO TRACKS (libmpv)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AirBluemTheme.textMuted, letterSpacing: 1)),
               const SizedBox(height: 8),
@@ -198,6 +230,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
                     style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
                   ),
                   onTap: () {
+                    HapticFeedback.selectionClick();
                     _player.setAudioTrack(tr);
                     setSheetState(() {});
                     Navigator.pop(ctx);
@@ -284,7 +317,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
   void _showQualitySheet() {
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xF208080E),
+      backgroundColor: const Color(0xF508080E),
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => ListView(
         shrinkWrap: true,
@@ -298,15 +331,9 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
                 i == _streamIdx ? Icons.check_circle_rounded : Icons.high_quality_rounded,
                 color: i == _streamIdx ? AirBluemTheme.primary : AirBluemTheme.textMuted,
               ),
-              title: Text(
-                '${widget.streams[i].quality} · ${widget.streams[i].provider}',
-                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
-              ),
+              title: Text('${widget.streams[i].quality} · ${widget.streams[i].provider}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
               subtitle: Text(
-                [
-                  if (widget.streams[i].latencyMs != null) '${widget.streams[i].latencyMs}ms',
-                  if (widget.streams[i].languages.isNotEmpty) widget.streams[i].languages.join('/'),
-                ].join(' · '),
+                [if (widget.streams[i].latencyMs != null) '${widget.streams[i].latencyMs}ms', if (widget.streams[i].languages.isNotEmpty) widget.streams[i].languages.join('/')].join(' · '),
                 style: const TextStyle(color: AirBluemTheme.textSubtle, fontSize: 12),
               ),
               onTap: () {
@@ -334,6 +361,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
     }
     _hideTimer?.cancel();
     _saveTimer?.cancel();
+    _osdTimer?.cancel();
     for (final s in _subs) {
       s.cancel();
     }
@@ -349,17 +377,85 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
     final curSrc = widget.streams.isNotEmpty ? widget.streams[_streamIdx] : null;
     final maxMs = _duration.inMilliseconds > 0 ? _duration.inMilliseconds.toDouble() : 1.0;
     final posMs = _position.inMilliseconds.clamp(0, _duration.inMilliseconds > 0 ? _duration.inMilliseconds : 0).toDouble();
+    final curSec = _position.inMilliseconds / 1000.0;
+    final activeSkip = _skipSegments.where((s) => curSec >= s.startSec && curSec < s.endSec - 1).toList();
+    final bufAhead = (_buffer - _position).inSeconds.clamp(0, 999);
 
     return Scaffold(
       backgroundColor: Colors.black,
       body: GestureDetector(
         onTap: () => _locked ? _wakeHud() : (_hudVisible ? setState(() => _hudVisible = false) : _wakeHud()),
+        onDoubleTapDown: (d) {
+          if (_locked) return;
+          final w = MediaQuery.of(context).size.width;
+          if (d.localPosition.dx < w * 0.4) {
+            HapticFeedback.lightImpact();
+            _player.seek(_position - const Duration(seconds: 10));
+            _showOsd('-10s');
+          } else if (d.localPosition.dx > w * 0.6) {
+            HapticFeedback.lightImpact();
+            _player.seek(_position + const Duration(seconds: 10));
+            _showOsd('+10s');
+          }
+        },
         child: Stack(
           fit: StackFit.expand,
           children: [
             Video(controller: _controller, fit: _fit, controls: NoVideoControls),
-            if (_buffering && _errorMsg == null)
-              const Center(child: CircularProgressIndicator(color: AirBluemTheme.primary)),
+            if (_buffering && _errorMsg == null) const Center(child: CircularProgressIndicator(color: AirBluemTheme.primary)),
+            if (_osd.isNotEmpty)
+              Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.8),
+                    borderRadius: BorderRadius.circular(99),
+                    border: Border.all(color: AirBluemTheme.borderStrong),
+                  ),
+                  child: Text(_osd, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
+                ),
+              ),
+            if (activeSkip.isNotEmpty && !_locked)
+              Positioned(
+                right: 22,
+                bottom: _hudVisible ? 110 : 28,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: Colors.black,
+                    shape: const StadiumBorder(),
+                  ),
+                  onPressed: () {
+                    HapticFeedback.mediumImpact();
+                    _player.seek(Duration(seconds: activeSkip.first.endSec.ceil()));
+                  },
+                  icon: const Icon(Icons.skip_next_rounded),
+                  label: Text('Skip ${activeSkip.first.label}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                ),
+              ),
+            if (_showStats)
+              Positioned(
+                top: 64,
+                right: 18,
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: AirBluemTheme.glassCard(radius: 12),
+                  child: DefaultTextStyle(
+                    style: const TextStyle(fontSize: 11.5, color: Colors.white),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Stream Info (libmpv)', style: TextStyle(fontWeight: FontWeight.w800, color: AirBluemTheme.primary)),
+                        Text('Quality: ${curSrc?.quality ?? 'Auto'}'),
+                        Text('Buffer: +${bufAhead}s'),
+                        Text('Speed: ${_speed}x'),
+                        Text('Sub Sync: ${_subDelaySec >= 0 ? '+' : ''}${_subDelaySec.toStringAsFixed(1)}s'),
+                        Text('Crisp Mode: ${widget.store.settings.crispEnhancer ? 'ON' : 'OFF'}'),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             if (_errorMsg != null)
               Center(
                 child: Container(
@@ -389,12 +485,7 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.black.withOpacity(0.76),
-                      Colors.transparent,
-                      Colors.transparent,
-                      Colors.black.withOpacity(0.84),
-                    ],
+                    colors: [Colors.black.withValues(alpha: 0.78), Colors.transparent, Colors.transparent, Colors.black.withValues(alpha: 0.85)],
                   ),
                 ),
                 child: SafeArea(
@@ -405,21 +496,19 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
                       children: [
                         Row(
                           children: [
-                            IconButton(
-                              onPressed: () => Navigator.pop(context),
-                              icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-                            ),
+                            IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.arrow_back_rounded, color: Colors.white)),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(widget.item.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white)),
-                                  Text(
-                                    'libmpv 4K HDR · ${curSrc?.quality ?? 'Auto'}${curSrc?.latencyMs != null ? ' · ${curSrc!.latencyMs}ms' : ''}',
-                                    style: const TextStyle(fontSize: 11.5, color: AirBluemTheme.textMuted),
-                                  ),
+                                  Text('libmpv 4K HDR · ${curSrc?.quality ?? 'Auto'}${curSrc?.latencyMs != null ? ' · ${curSrc!.latencyMs}ms' : ''}', style: const TextStyle(fontSize: 11.5, color: AirBluemTheme.textMuted)),
                                 ],
                               ),
+                            ),
+                            IconButton(
+                              onPressed: () => setState(() => _showStats = !_showStats),
+                              icon: const Icon(Icons.info_outline_rounded, color: Colors.white),
                             ),
                             IconButton(
                               onPressed: () => setState(() => _locked = !_locked),
@@ -434,12 +523,19 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
                               IconButton(
                                 iconSize: 36,
                                 color: Colors.white,
-                                onPressed: () => _player.seek(_position - const Duration(seconds: 10)),
+                                onPressed: () {
+                                  HapticFeedback.lightImpact();
+                                  _player.seek(_position - const Duration(seconds: 10));
+                                  _showOsd('-10s');
+                                },
                                 icon: const Icon(Icons.replay_10_rounded),
                               ),
                               const SizedBox(width: 28),
                               GestureDetector(
-                                onTap: () => _player.playOrPause(),
+                                onTap: () {
+                                  HapticFeedback.lightImpact();
+                                  _player.playOrPause();
+                                },
                                 child: Container(
                                   width: 64,
                                   height: 64,
@@ -451,7 +547,11 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
                               IconButton(
                                 iconSize: 36,
                                 color: Colors.white,
-                                onPressed: () => _player.seek(_position + const Duration(seconds: 10)),
+                                onPressed: () {
+                                  HapticFeedback.lightImpact();
+                                  _player.seek(_position + const Duration(seconds: 10));
+                                  _showOsd('+10s');
+                                },
                                 icon: const Icon(Icons.forward_10_rounded),
                               ),
                             ],
@@ -477,16 +577,8 @@ class _NativePlayerScreenState extends State<NativePlayerScreen> {
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                                 children: [
-                                  TextButton.icon(
-                                    onPressed: _showAudioSubsSheet,
-                                    icon: const Icon(Icons.subtitles_rounded, size: 18, color: Colors.white),
-                                    label: const Text('Audio & Subs', style: TextStyle(color: Colors.white, fontSize: 12)),
-                                  ),
-                                  TextButton.icon(
-                                    onPressed: _showQualitySheet,
-                                    icon: const Icon(Icons.high_quality_rounded, size: 18, color: Colors.white),
-                                    label: Text(curSrc?.quality ?? 'Quality', style: const TextStyle(color: Colors.white, fontSize: 12)),
-                                  ),
+                                  TextButton.icon(onPressed: _showAudioSubsSheet, icon: const Icon(Icons.subtitles_rounded, size: 18, color: Colors.white), label: const Text('Audio & Subs', style: TextStyle(color: Colors.white, fontSize: 12))),
+                                  TextButton.icon(onPressed: _showQualitySheet, icon: const Icon(Icons.high_quality_rounded, size: 18, color: Colors.white), label: Text(curSrc?.quality ?? 'Quality', style: const TextStyle(color: Colors.white, fontSize: 12))),
                                   TextButton.icon(
                                     onPressed: () {
                                       const fits = [BoxFit.contain, BoxFit.cover, BoxFit.fill];

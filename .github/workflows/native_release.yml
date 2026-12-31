@@ -59,7 +59,7 @@ jobs:
           java-version: '17'
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.27.4'
+          flutter-version: '3.44.2'
           channel: stable
           cache: true
       - name: Scaffold Android Project & Build libmpv APKs
@@ -131,7 +131,7 @@ jobs:
           xcode-version: latest-stable
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.27.4'
+          flutter-version: '3.44.2'
           channel: stable
           cache: true
       - name: Scaffold iOS Project & Build Unsigned libmpv IPA

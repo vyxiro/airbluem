@@ -19,6 +19,28 @@ class CastMember {
       );
 }
 
+class TrailerItem {
+  final String name;
+  final String url;
+  final String? youtubeId;
+
+  const TrailerItem({required this.name, required this.url, this.youtubeId});
+}
+
+class SkipSegment {
+  final String type; // intro | recap | outro
+  final String label;
+  final double startSec;
+  final double endSec;
+
+  const SkipSegment({
+    required this.type,
+    required this.label,
+    required this.startSec,
+    required this.endSec,
+  });
+}
+
 class EpisodeItem {
   final String id;
   final String name;
@@ -62,9 +84,7 @@ class StreamSource {
 
   factory StreamSource.fromJson(Map<String, dynamic> j, String serverBase) {
     var rawUrl = (j['rawUrl'] ?? j['url'] ?? '').toString();
-    if (rawUrl.startsWith('/')) {
-      rawUrl = '$serverBase$rawUrl';
-    }
+    if (rawUrl.startsWith('/')) rawUrl = '$serverBase$rawUrl';
     final rawHeaders = j['headers'];
     final hdrs = <String, String>{};
     if (rawHeaders is Map) {
@@ -127,6 +147,7 @@ class MediaItem {
   final String? country;
   final List<String> genres;
   final List<CastMember> cast;
+  final List<TrailerItem> trailers;
   final List<EpisodeItem> episodes;
 
   const MediaItem({
@@ -148,6 +169,7 @@ class MediaItem {
     this.country,
     this.genres = const [],
     this.cast = const [],
+    this.trailers = const [],
     this.episodes = const [],
   });
 
@@ -175,6 +197,7 @@ class MediaItem {
     String? country,
     List<String>? genres,
     List<CastMember>? cast,
+    List<TrailerItem>? trailers,
     List<EpisodeItem>? episodes,
     double? score,
     int? year,
@@ -201,6 +224,7 @@ class MediaItem {
         country: country ?? this.country,
         genres: genres ?? this.genres,
         cast: cast ?? this.cast,
+        trailers: trailers ?? this.trailers,
         episodes: episodes ?? this.episodes,
       );
 
@@ -284,6 +308,19 @@ class MediaItem {
     if (m['writer'] is List && (m['writer'] as List).isNotEmpty) {
       writer = (m['writer'] as List).map((e) => e.toString()).join(', ');
     }
+    final trailers = <TrailerItem>[];
+    if (m['trailers'] is List) {
+      for (final t in m['trailers'] as List) {
+        if (t is Map && t['source'] != null) {
+          final yt = t['source'].toString();
+          trailers.add(TrailerItem(
+            name: (t['type'] ?? 'Trailer').toString(),
+            url: 'https://www.youtube.com/watch?v=$yt',
+            youtubeId: yt,
+          ));
+        }
+      }
+    }
     final eps = <EpisodeItem>[];
     if (type != 'movie' && m['videos'] is List) {
       for (final v in m['videos'] as List) {
@@ -317,6 +354,7 @@ class MediaItem {
       country: m['country']?.toString(),
       genres: genres,
       cast: cast,
+      trailers: trailers,
       episodes: eps,
     );
   }
@@ -408,12 +446,28 @@ class AppSettings {
   final String regionMode; // auto | manual
   final String preferredRegion;
   final String preferredStateLang;
+  final String preferredCatalogLang;
   final String detectedRegion;
   final String detectedRegionName;
   final String detectedState;
   final String preferredAudioLang;
   final String preferredSubLang;
   final String qualityProfile; // tv_hq | auto | data_saver
+  final bool crispEnhancer;
+  final String titlePosition; // below | hidden
+  final bool autoPlayNext;
+  final double defaultPlaybackSpeed;
+  final double subFontSize;
+  final String subColor;
+  final double subBgOpacity;
+  final bool dohEnabled;
+  final String dohProvider;
+  final String dohCustomUrl;
+  final String debridProvider;
+  final String debridApiKey;
+  final String openSubtitlesApiKey;
+  final String subdlApiKey;
+  final String wyzieApiKey;
   final String serverUrl;
   final List<String> customAddons;
 
@@ -421,12 +475,28 @@ class AppSettings {
     this.regionMode = 'auto',
     this.preferredRegion = '',
     this.preferredStateLang = '',
+    this.preferredCatalogLang = 'all',
     this.detectedRegion = '',
     this.detectedRegionName = '',
     this.detectedState = '',
     this.preferredAudioLang = 'Original',
     this.preferredSubLang = 'en',
     this.qualityProfile = 'auto',
+    this.crispEnhancer = true,
+    this.titlePosition = 'below',
+    this.autoPlayNext = true,
+    this.defaultPlaybackSpeed = 1.0,
+    this.subFontSize = 20.0,
+    this.subColor = '#FFFFFF',
+    this.subBgOpacity = 0.65,
+    this.dohEnabled = false,
+    this.dohProvider = 'cloudflare',
+    this.dohCustomUrl = '',
+    this.debridProvider = 'none',
+    this.debridApiKey = '',
+    this.openSubtitlesApiKey = '',
+    this.subdlApiKey = '',
+    this.wyzieApiKey = '',
     this.serverUrl = 'https://cinehole.onrender.com',
     this.customAddons = const [],
   });
@@ -435,12 +505,28 @@ class AppSettings {
     String? regionMode,
     String? preferredRegion,
     String? preferredStateLang,
+    String? preferredCatalogLang,
     String? detectedRegion,
     String? detectedRegionName,
     String? detectedState,
     String? preferredAudioLang,
     String? preferredSubLang,
     String? qualityProfile,
+    bool? crispEnhancer,
+    String? titlePosition,
+    bool? autoPlayNext,
+    double? defaultPlaybackSpeed,
+    double? subFontSize,
+    String? subColor,
+    double? subBgOpacity,
+    bool? dohEnabled,
+    String? dohProvider,
+    String? dohCustomUrl,
+    String? debridProvider,
+    String? debridApiKey,
+    String? openSubtitlesApiKey,
+    String? subdlApiKey,
+    String? wyzieApiKey,
     String? serverUrl,
     List<String>? customAddons,
   }) =>
@@ -448,12 +534,28 @@ class AppSettings {
         regionMode: regionMode ?? this.regionMode,
         preferredRegion: preferredRegion ?? this.preferredRegion,
         preferredStateLang: preferredStateLang ?? this.preferredStateLang,
+        preferredCatalogLang: preferredCatalogLang ?? this.preferredCatalogLang,
         detectedRegion: detectedRegion ?? this.detectedRegion,
         detectedRegionName: detectedRegionName ?? this.detectedRegionName,
         detectedState: detectedState ?? this.detectedState,
         preferredAudioLang: preferredAudioLang ?? this.preferredAudioLang,
         preferredSubLang: preferredSubLang ?? this.preferredSubLang,
         qualityProfile: qualityProfile ?? this.qualityProfile,
+        crispEnhancer: crispEnhancer ?? this.crispEnhancer,
+        titlePosition: titlePosition ?? this.titlePosition,
+        autoPlayNext: autoPlayNext ?? this.autoPlayNext,
+        defaultPlaybackSpeed: defaultPlaybackSpeed ?? this.defaultPlaybackSpeed,
+        subFontSize: subFontSize ?? this.subFontSize,
+        subColor: subColor ?? this.subColor,
+        subBgOpacity: subBgOpacity ?? this.subBgOpacity,
+        dohEnabled: dohEnabled ?? this.dohEnabled,
+        dohProvider: dohProvider ?? this.dohProvider,
+        dohCustomUrl: dohCustomUrl ?? this.dohCustomUrl,
+        debridProvider: debridProvider ?? this.debridProvider,
+        debridApiKey: debridApiKey ?? this.debridApiKey,
+        openSubtitlesApiKey: openSubtitlesApiKey ?? this.openSubtitlesApiKey,
+        subdlApiKey: subdlApiKey ?? this.subdlApiKey,
+        wyzieApiKey: wyzieApiKey ?? this.wyzieApiKey,
         serverUrl: serverUrl ?? this.serverUrl,
         customAddons: customAddons ?? this.customAddons,
       );
@@ -462,12 +564,28 @@ class AppSettings {
         'regionMode': regionMode,
         'preferredRegion': preferredRegion,
         'preferredStateLang': preferredStateLang,
+        'preferredCatalogLang': preferredCatalogLang,
         'detectedRegion': detectedRegion,
         'detectedRegionName': detectedRegionName,
         'detectedState': detectedState,
         'preferredAudioLang': preferredAudioLang,
         'preferredSubLang': preferredSubLang,
         'qualityProfile': qualityProfile,
+        'crispEnhancer': crispEnhancer,
+        'titlePosition': titlePosition,
+        'autoPlayNext': autoPlayNext,
+        'defaultPlaybackSpeed': defaultPlaybackSpeed,
+        'subFontSize': subFontSize,
+        'subColor': subColor,
+        'subBgOpacity': subBgOpacity,
+        'dohEnabled': dohEnabled,
+        'dohProvider': dohProvider,
+        'dohCustomUrl': dohCustomUrl,
+        'debridProvider': debridProvider,
+        'debridApiKey': debridApiKey,
+        'openSubtitlesApiKey': openSubtitlesApiKey,
+        'subdlApiKey': subdlApiKey,
+        'wyzieApiKey': wyzieApiKey,
         'serverUrl': serverUrl,
         'customAddons': customAddons,
       };
@@ -476,12 +594,28 @@ class AppSettings {
         regionMode: (j['regionMode'] ?? 'auto').toString(),
         preferredRegion: (j['preferredRegion'] ?? '').toString(),
         preferredStateLang: (j['preferredStateLang'] ?? '').toString(),
+        preferredCatalogLang: (j['preferredCatalogLang'] ?? 'all').toString(),
         detectedRegion: (j['detectedRegion'] ?? '').toString(),
         detectedRegionName: (j['detectedRegionName'] ?? '').toString(),
         detectedState: (j['detectedState'] ?? '').toString(),
         preferredAudioLang: (j['preferredAudioLang'] ?? 'Original').toString(),
         preferredSubLang: (j['preferredSubLang'] ?? 'en').toString(),
         qualityProfile: (j['qualityProfile'] ?? 'auto').toString(),
+        crispEnhancer: j['crispEnhancer'] != false,
+        titlePosition: (j['titlePosition'] ?? 'below').toString(),
+        autoPlayNext: j['autoPlayNext'] != false,
+        defaultPlaybackSpeed: j['defaultPlaybackSpeed'] is num ? (j['defaultPlaybackSpeed'] as num).toDouble() : 1.0,
+        subFontSize: j['subFontSize'] is num ? (j['subFontSize'] as num).toDouble() : 20.0,
+        subColor: (j['subColor'] ?? '#FFFFFF').toString(),
+        subBgOpacity: j['subBgOpacity'] is num ? (j['subBgOpacity'] as num).toDouble() : 0.65,
+        dohEnabled: j['dohEnabled'] == true,
+        dohProvider: (j['dohProvider'] ?? 'cloudflare').toString(),
+        dohCustomUrl: (j['dohCustomUrl'] ?? '').toString(),
+        debridProvider: (j['debridProvider'] ?? 'none').toString(),
+        debridApiKey: (j['debridApiKey'] ?? '').toString(),
+        openSubtitlesApiKey: (j['openSubtitlesApiKey'] ?? '').toString(),
+        subdlApiKey: (j['subdlApiKey'] ?? '').toString(),
+        wyzieApiKey: (j['wyzieApiKey'] ?? '').toString(),
         serverUrl: (j['serverUrl'] ?? 'https://cinehole.onrender.com').toString(),
         customAddons: j['customAddons'] is List
             ? (j['customAddons'] as List).map((e) => e.toString()).toList()

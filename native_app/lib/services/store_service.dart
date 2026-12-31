@@ -78,6 +78,13 @@ class StoreService extends ChangeNotifier {
     await prefs.setString(_kHistory, jsonEncode(history.map((e) => e.toJson()).toList()));
   }
 
+  Future<void> removeHistoryItem(String id) async {
+    history.removeWhere((h) => h.item.id == id);
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kHistory, jsonEncode(history.map((e) => e.toJson()).toList()));
+  }
+
   HistoryEntry? getHistory(String id) {
     try {
       return history.firstWhere((h) => h.item.id == id);

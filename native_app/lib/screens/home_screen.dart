@@ -1,10 +1,14 @@
+import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models.dart';
 import '../services/api_service.dart';
 import '../services/store_service.dart';
 import '../theme.dart';
+import '../widgets/airbluem_branding.dart';
+import '../widgets/ott_logos.dart';
 import '../widgets/poster_card.dart';
 import 'details_screen.dart';
 
@@ -18,6 +22,10 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  final _heroPageCtrl = PageController();
+  Timer? _heroTimer;
+  int _heroIdx = 0;
+
   bool _loading = true;
   bool _ottLoading = false;
   String _activeOtt = 'all';
@@ -25,17 +33,39 @@ class _HomeScreenState extends State<HomeScreen> {
   String _stateLabel = '';
   List<MediaItem> _dailyTop10 = [];
   List<MediaItem> _stateTrending = [];
-  List<MediaItem> _regionalTrending = [];
   List<FeedSection> _homeShelves = [];
   List<FeedSection>? _ottShelves;
   List<MediaItem>? _langItems;
   RegionInfo? _detected;
+  bool _showRegionBanner = true;
   final Map<String, List<FeedSection>> _ottCache = {};
 
   @override
   void initState() {
     super.initState();
+    _activeLang = widget.store.settings.preferredCatalogLang;
     _boot();
+    _heroTimer = Timer.periodic(const Duration(seconds: 6), (_) {
+      if (!mounted || !_heroPageCtrl.hasClients) return;
+      final slides = _currentHeroSlides();
+      if (slides.length <= 1) return;
+      final next = (_heroIdx + 1) % slides.length;
+      _heroPageCtrl.animateToPage(next, duration: const Duration(milliseconds: 450), curve: Curves.easeOutCubic);
+    });
+  }
+
+  @override
+  void dispose() {
+    _heroTimer?.cancel();
+    _heroPageCtrl.dispose();
+    super.dispose();
+  }
+
+  List<MediaItem> _currentHeroSlides() {
+    final firstOtt = (_ottShelves != null && _ottShelves!.isNotEmpty) ? _ottShelves!.first.items : null;
+    final firstHome = _homeShelves.isNotEmpty ? _homeShelves.first.items : <MediaItem>[];
+    final source = firstOtt ?? _langItems ?? (_dailyTop10.isNotEmpty ? _dailyTop10 : firstHome);
+    return source.take(8).toList();
   }
 
   Future<void> _boot() async {
@@ -47,9 +77,7 @@ class _HomeScreenState extends State<HomeScreen> {
       final info = await AirBluemApi.detectRegion();
       _detected = info;
       regionCode = info.countryCode;
-      if (stateLang.isEmpty && info.suggestedLang != 'en') {
-        stateLang = info.suggestedLang;
-      }
+      if (stateLang.isEmpty && info.suggestedLang != 'en') stateLang = info.suggestedLang;
       await widget.store.updateSettings(widget.store.settings.copyWith(
         detectedRegion: info.countryCode,
         detectedRegionName: info.countryName,
@@ -63,19 +91,26 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       _dailyTop10 = dash.dailyTop10;
       _stateTrending = dash.stateTrending;
-      _regionalTrending = dash.regionalTrending;
       _homeShelves = dash.homeShelves;
       _stateLabel = AirBluemApi.stateLabels[stateLang] ?? '';
       _loading = false;
     });
+
+    if (_activeLang != 'all' && _langItems == null) {
+      final l = await AirBluemApi.fetchLanguageFeed(_activeLang);
+      if (mounted) setState(() => _langItems = l);
+    }
   }
 
   Future<void> _selectOtt(OttPlatform plat) async {
+    HapticFeedback.selectionClick();
     setState(() {
       _activeOtt = plat.id;
       _activeLang = 'all';
       _langItems = null;
+      _heroIdx = 0;
     });
+    if (_heroPageCtrl.hasClients) _heroPageCtrl.jumpToPage(0);
     if (plat.id == 'all') {
       setState(() => _ottShelves = null);
       return;
@@ -111,12 +146,14 @@ class _HomeScreenState extends State<HomeScreen> {
       ('kn', 'Kannada'),
       ('bn', 'Bengali'),
       ('mr', 'Marathi'),
+      ('pa', 'Punjabi'),
       ('ja', 'Japanese (Anime)'),
+      ('ko', 'Korean'),
       ('en', 'English'),
     ];
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xF208080E),
+      backgroundColor: const Color(0xF508080E),
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => ListView(
         shrinkWrap: true,
@@ -132,6 +169,7 @@ class _HomeScreenState extends State<HomeScreen> {
               trailing: _activeLang == l.$1 ? const Icon(Icons.check_rounded, color: AirBluemTheme.primary) : null,
               onTap: () async {
                 Navigator.pop(ctx);
+                await widget.store.updateSettings(widget.store.settings.copyWith(preferredCatalogLang: l.$1));
                 if (l.$1 == 'all') {
                   setState(() {
                     _activeLang = 'all';
@@ -166,184 +204,263 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final firstOttItems = (_ottShelves != null && _ottShelves!.isNotEmpty) ? _ottShelves!.first.items : null;
-    final firstHomeItems = _homeShelves.isNotEmpty ? _homeShelves.first.items : <MediaItem>[];
-    final heroSource = firstOttItems ?? _langItems ?? (_dailyTop10.isNotEmpty ? _dailyTop10 : firstHomeItems);
-    final hero = heroSource.isNotEmpty ? heroSource.first : null;
+    final slides = _currentHeroSlides();
     final activePlat = AirBluemApi.ottPlatforms.firstWhere((p) => p.id == _activeOtt, orElse: () => AirBluemApi.ottPlatforms.first);
+    final showTitles = widget.store.settings.titlePosition != 'hidden';
 
-    return Scaffold(
-      backgroundColor: AirBluemTheme.bg,
-      body: RefreshIndicator(
-        color: AirBluemTheme.primary,
-        backgroundColor: AirBluemTheme.surface,
-        onRefresh: _boot,
-        child: CustomScrollView(
-          physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-          slivers: [
-            SliverToBoxAdapter(
-              child: _buildHero(hero),
-            ),
-            SliverToBoxAdapter(child: _buildOttStrip()),
-            if (_loading)
-              const SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.all(40),
-                  child: Center(child: CircularProgressIndicator(color: AirBluemTheme.primary)),
-                ),
-              )
-            else ...[
-              if (_detected != null && _detected!.suggestedLang != 'en' && _activeOtt == 'all' && _activeLang == 'all')
-                SliverToBoxAdapter(
-                  child: Container(
-                    margin: const EdgeInsets.fromLTRB(16, 0, 16, 18),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    decoration: AirBluemTheme.glassCard(radius: 14, borderColor: AirBluemTheme.primary.withOpacity(0.35)),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.location_on_rounded, size: 16, color: AirBluemTheme.primary),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Detected ${_detected!.regionName.isNotEmpty ? '${_detected!.regionName}, ' : ''}${_detected!.countryName} · ${_detected!.suggestedAudio} prioritized',
-                            style: const TextStyle(fontSize: 12, color: AirBluemTheme.textMuted, fontWeight: FontWeight.w600),
+    return AnimatedBuilder(
+      animation: widget.store,
+      builder: (_, __) => Scaffold(
+        backgroundColor: AirBluemTheme.bg,
+        body: RefreshIndicator(
+          color: AirBluemTheme.primary,
+          backgroundColor: AirBluemTheme.surface,
+          onRefresh: _boot,
+          child: CustomScrollView(
+            physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+            slivers: [
+              SliverToBoxAdapter(child: _buildHeroCarousel(slides)),
+              SliverToBoxAdapter(child: _buildOttStrip()),
+              if (_loading)
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.all(40),
+                    child: Center(child: CircularProgressIndicator(color: AirBluemTheme.primary)),
+                  ),
+                )
+              else ...[
+                if (_showRegionBanner && _detected != null && _detected!.suggestedLang != 'en' && _activeOtt == 'all' && _activeLang == 'all')
+                  SliverToBoxAdapter(
+                    child: Container(
+                      margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                      padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+                      decoration: AirBluemTheme.glassCard(radius: 14, borderColor: AirBluemTheme.primary.withValues(alpha: 0.35)),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.location_on_rounded, size: 16, color: AirBluemTheme.primary),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Detected ${_detected!.regionName.isNotEmpty ? '${_detected!.regionName}, ' : ''}${_detected!.countryName} · ${_detected!.suggestedAudio} prioritized',
+                              style: const TextStyle(fontSize: 12, color: AirBluemTheme.textMuted, fontWeight: FontWeight.w600),
+                            ),
                           ),
+                          IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 16, color: AirBluemTheme.textSubtle),
+                            onPressed: () => setState(() => _showRegionBanner = false),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                if (widget.store.history.isNotEmpty && _activeOtt == 'all' && _activeLang == 'all')
+                  SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Row(
+                            children: [
+                              const Text('Continue Watching', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white)),
+                              const Spacer(),
+                              TextButton(
+                                onPressed: widget.store.clearHistory,
+                                child: const Text('Clear All', style: TextStyle(fontSize: 12, color: AirBluemTheme.textMuted)),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          height: 104,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            physics: const BouncingScrollPhysics(),
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            itemCount: widget.store.history.take(12).length,
+                            separatorBuilder: (_, __) => const SizedBox(width: 12),
+                            itemBuilder: (_, i) {
+                              final h = widget.store.history[i];
+                              return ContinueWatchingCard(
+                                entry: h,
+                                onTap: () => _openDetails(h.item),
+                                onRemove: () => widget.store.removeHistoryItem(h.item.id),
+                              );
+                            },
+                          ),
+                        ),
+                        const SizedBox(height: 22),
+                      ],
+                    ),
+                  ),
+                if (_ottLoading)
+                  const SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Center(child: CircularProgressIndicator(color: AirBluemTheme.primary)),
+                    ),
+                  ),
+                if (_activeOtt == 'all' && _activeLang == 'all') ...[
+                  if (_dailyTop10.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: TopTenShelf(title: 'IMDb Daily Top 10', items: _dailyTop10, onSelect: _openDetails),
+                    ),
+                  if (_stateTrending.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: MediaShelf(
+                        title: 'Trending in ${_stateLabel.isNotEmpty ? _stateLabel : 'Your State'}',
+                        badge: 'STATE',
+                        items: _stateTrending,
+                        showTitle: showTitles,
+                        onSelect: _openDetails,
+                        onViewAll: () => showViewAllGridModal(context, title: 'Trending in $_stateLabel', items: _stateTrending, onSelect: _openDetails),
+                      ),
+                    ),
+                  for (final shelf in _homeShelves)
+                    SliverToBoxAdapter(
+                      child: MediaShelf(
+                        title: shelf.title,
+                        badge: shelf.badge,
+                        items: shelf.items,
+                        showTitle: showTitles,
+                        onSelect: _openDetails,
+                        onViewAll: () => showViewAllGridModal(context, title: shelf.title, items: shelf.items, onSelect: _openDetails),
+                      ),
+                    ),
+                ],
+                if (_activeOtt != 'all' && _ottShelves != null && _ottShelves!.isNotEmpty) ...[
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: Color(activePlat.colorValue).withValues(alpha: 0.55)),
+                          color: Color(activePlat.colorValue).withValues(alpha: 0.14),
+                        ),
+                        child: Text(
+                          '${activePlat.label.toUpperCase()} RECOMMENDATIONS · IMDb-RANKED',
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: 0.6),
+                        ),
+                      ),
+                    ),
+                  ),
+                  SliverToBoxAdapter(
+                    child: TopTenShelf(
+                      title: 'Top 10 Today on ${activePlat.label}',
+                      items: _ottShelves!.expand((s) => s.items).toList(),
+                      onSelect: _openDetails,
+                    ),
+                  ),
+                  for (final shelf in _ottShelves!)
+                    SliverToBoxAdapter(
+                      child: MediaShelf(
+                        title: shelf.title,
+                        badge: shelf.badge,
+                        items: shelf.items,
+                        showTitle: showTitles,
+                        onSelect: _openDetails,
+                        onViewAll: () => showViewAllGridModal(context, title: shelf.title, items: shelf.items, onSelect: _openDetails),
+                      ),
+                    ),
+                ],
+                if (_activeLang != 'all' && _langItems != null)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: GridView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: 150,
+                          childAspectRatio: 0.56,
+                          crossAxisSpacing: 12,
+                          mainAxisSpacing: 14,
+                        ),
+                        itemCount: _langItems!.length,
+                        itemBuilder: (_, i) => PosterCard(item: _langItems![i], showTitle: showTitles, onTap: () => _openDetails(_langItems![i])),
+                      ),
+                    ),
+                  ),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 18, 16, 110),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'AirBluem does not host or store any media files.',
+                            style: TextStyle(fontSize: 11.5, color: AirBluemTheme.textSubtle),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => showDisclaimerDialog(context),
+                          child: const Text('Disclaimer', style: TextStyle(fontSize: 11.5, color: AirBluemTheme.primary)),
                         ),
                       ],
                     ),
                   ),
                 ),
-              if (widget.store.history.isNotEmpty && _activeOtt == 'all' && _activeLang == 'all')
-                SliverToBoxAdapter(
-                  child: MediaShelf(
-                    title: 'Continue Watching',
-                    badge: 'RESUME',
-                    items: widget.store.history.map((e) => e.item).toList(),
-                    onSelect: _openDetails,
-                  ),
-                ),
-              if (_ottLoading)
-                const SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Center(child: CircularProgressIndicator(color: AirBluemTheme.primary)),
-                  ),
-                ),
-              if (_activeOtt == 'all' && _activeLang == 'all') ...[
-                if (_dailyTop10.isNotEmpty)
-                  SliverToBoxAdapter(
-                    child: TopTenShelf(title: 'IMDb Daily Top 10', items: _dailyTop10, onSelect: _openDetails),
-                  ),
-                if (_stateTrending.isNotEmpty)
-                  SliverToBoxAdapter(
-                    child: MediaShelf(
-                      title: 'Trending in ${_stateLabel.isNotEmpty ? _stateLabel : 'Your State'}',
-                      badge: 'STATE',
-                      items: _stateTrending,
-                      onSelect: _openDetails,
-                    ),
-                  ),
-                for (final shelf in _homeShelves)
-                  SliverToBoxAdapter(
-                    child: MediaShelf(title: shelf.title, badge: shelf.badge, items: shelf.items, onSelect: _openDetails),
-                  ),
               ],
-              if (_activeOtt != 'all' && _ottShelves != null && _ottShelves!.isNotEmpty) ...[
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: Color(activePlat.colorValue).withOpacity(0.55)),
-                        color: Color(activePlat.colorValue).withOpacity(0.14),
-                      ),
-                      child: Text(
-                        '${activePlat.label.toUpperCase()} RECOMMENDATIONS · IMDb-RANKED',
-                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: 0.6),
-                      ),
-                    ),
-                  ),
-                ),
-                SliverToBoxAdapter(
-                  child: TopTenShelf(
-                    title: 'Top 10 Today on ${activePlat.label}',
-                    items: _ottShelves!.expand((s) => s.items).toList(),
-                    onSelect: _openDetails,
-                  ),
-                ),
-                for (final shelf in _ottShelves!)
-                  SliverToBoxAdapter(
-                    child: MediaShelf(title: shelf.title, badge: shelf.badge, items: shelf.items, onSelect: _openDetails),
-                  ),
-              ],
-              if (_activeLang != 'all' && _langItems != null)
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: GridView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                        maxCrossAxisExtent: 150,
-                        childAspectRatio: 0.56,
-                        crossAxisSpacing: 12,
-                        mainAxisSpacing: 14,
-                      ),
-                      itemCount: _langItems!.length,
-                      itemBuilder: (_, i) => PosterCard(item: _langItems![i], onTap: () => _openDetails(_langItems![i])),
-                    ),
-                  ),
-                ),
-              const SliverToBoxAdapter(child: SizedBox(height: 100)),
             ],
-          ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildHero(MediaItem? hero) {
-    final bg = hero?.bannerUrl.isNotEmpty == true ? hero!.bannerUrl : (hero?.posterUrl ?? '');
+  Widget _buildHeroCarousel(List<MediaItem> slides) {
+    final active = slides.isNotEmpty ? slides[_heroIdx.clamp(0, slides.length - 1)] : null;
+    final saved = active != null && widget.store.isBookmarked(active.id);
+
     return SizedBox(
-      height: 360,
+      height: 390,
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (bg.isNotEmpty)
-            CachedNetworkImage(
-              imageUrl: bg,
-              fit: BoxFit.cover,
-              errorWidget: (_, __, ___) => Container(color: AirBluemTheme.bgElevated),
+          if (slides.isNotEmpty)
+            PageView.builder(
+              controller: _heroPageCtrl,
+              itemCount: slides.length,
+              onPageChanged: (i) => setState(() => _heroIdx = i),
+              itemBuilder: (_, i) {
+                final s = slides[i];
+                final bg = s.bannerUrl.isNotEmpty ? s.bannerUrl : s.posterUrl;
+                return bg.isNotEmpty
+                    ? CachedNetworkImage(
+                        imageUrl: bg,
+                        fit: BoxFit.cover,
+                        errorWidget: (_, __, ___) => Container(color: AirBluemTheme.bgElevated),
+                      )
+                    : Container(color: AirBluemTheme.bgElevated);
+              },
             )
           else
             Container(color: AirBluemTheme.bgElevated),
-          Container(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0x99000000), Color(0x11000000), Color(0xBB000000), Color(0xFF000000)],
+          IgnorePointer(
+            child: Container(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0xAA000000), Color(0x18000000), Color(0xBB000000), Color(0xFF000000)],
+                ),
               ),
             ),
           ),
+          if (widget.store.settings.qualityProfile != 'data_saver')
+            const Positioned.fill(child: SakuraPetalRain(count: 8, opacity: 0.35)),
           SafeArea(
             child: Align(
               alignment: Alignment.topCenter,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                padding: const EdgeInsets.fromLTRB(16, 10, 10, 0),
                 child: Row(
                   children: [
-                    RichText(
-                      text: const TextSpan(
-                        style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, letterSpacing: -0.5),
-                        children: [
-                          TextSpan(text: 'Air', style: TextStyle(color: Colors.white)),
-                          TextSpan(text: 'Bluem', style: TextStyle(color: AirBluemTheme.primary)),
-                        ],
-                      ),
-                    ),
+                    const AirBluemWordmark(fontSize: 20),
                     const Spacer(),
                     InkWell(
                       onTap: _openLanguagePicker,
@@ -351,7 +468,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
                         decoration: BoxDecoration(
-                          color: Colors.black.withOpacity(0.55),
+                          color: Colors.black.withValues(alpha: 0.58),
                           borderRadius: BorderRadius.circular(999),
                           border: Border.all(color: AirBluemTheme.borderStrong),
                         ),
@@ -359,15 +476,11 @@ class _HomeScreenState extends State<HomeScreen> {
                           children: [
                             const Icon(Icons.public_rounded, size: 15, color: Colors.white),
                             const SizedBox(width: 5),
-                            Text(
-                              _activeLang == 'all' ? 'Lang' : _activeLang.toUpperCase(),
-                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white),
-                            ),
+                            Text(_activeLang == 'all' ? 'Lang' : _activeLang.toUpperCase(), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white)),
                           ],
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
                     IconButton(
                       onPressed: () => launchUrl(Uri.parse('https://github.com/vyxiro/airbluem'), mode: LaunchMode.externalApplication),
                       icon: const Icon(Icons.code_rounded, color: Colors.white),
@@ -382,47 +495,89 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ),
-          if (hero != null)
+          if (active != null)
             Positioned(
               left: 18,
               right: 18,
-              bottom: 18,
+              bottom: 16,
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    hero.title.toUpperCase(),
+                    active.title.toUpperCase(),
                     maxLines: 2,
                     textAlign: TextAlign.center,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 0.4),
+                    style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 0.4),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      if (hero.year != null)
-                        Text('${hero.year}', style: const TextStyle(fontSize: 12.5, color: AirBluemTheme.textMuted, fontWeight: FontWeight.w600)),
-                      if (hero.score != null && hero.score! > 0) ...[
+                      if (active.year != null)
+                        Text('${active.year}', style: const TextStyle(fontSize: 12.5, color: AirBluemTheme.textMuted, fontWeight: FontWeight.w600)),
+                      if (active.score != null && active.score! > 0) ...[
                         const SizedBox(width: 10),
                         const Icon(Icons.star_rounded, size: 14, color: AirBluemTheme.amber),
                         const SizedBox(width: 2),
-                        Text(hero.score!.toStringAsFixed(1), style: const TextStyle(fontSize: 12.5, color: Colors.white, fontWeight: FontWeight.w700)),
+                        Text(active.score!.toStringAsFixed(1), style: const TextStyle(fontSize: 12.5, color: Colors.white, fontWeight: FontWeight.w700)),
                       ],
                     ],
                   ),
                   const SizedBox(height: 12),
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AirBluemTheme.primary,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 11),
-                      shape: const StadiumBorder(),
-                    ),
-                    onPressed: () => _openDetails(hero),
-                    icon: const Icon(Icons.play_arrow_rounded),
-                    label: const Text('Play Now', style: TextStyle(fontWeight: FontWeight.w800)),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AirBluemTheme.primary,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+                          shape: const StadiumBorder(),
+                        ),
+                        onPressed: () {
+                          HapticFeedback.lightImpact();
+                          _openDetails(active);
+                        },
+                        icon: const Icon(Icons.play_arrow_rounded),
+                        label: const Text('Play Now', style: TextStyle(fontWeight: FontWeight.w800)),
+                      ),
+                      const SizedBox(width: 10),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          side: const BorderSide(color: AirBluemTheme.borderStrong),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          shape: const StadiumBorder(),
+                        ),
+                        onPressed: () async {
+                          await widget.store.toggleBookmark(active);
+                          setState(() {});
+                        },
+                        icon: Icon(saved ? Icons.check_rounded : Icons.add_rounded, size: 18),
+                        label: Text(saved ? 'Saved' : 'List'),
+                      ),
+                    ],
                   ),
+                  if (slides.length > 1) ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        for (var i = 0; i < slides.length; i++)
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 220),
+                            margin: const EdgeInsets.symmetric(horizontal: 3),
+                            width: i == _heroIdx ? 18 : 6,
+                            height: 5,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(99),
+                              color: i == _heroIdx ? AirBluemTheme.primary : Colors.white30,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -433,7 +588,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildOttStrip() {
     return SizedBox(
-      height: 60,
+      height: 62,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         physics: const BouncingScrollPhysics(),
@@ -451,19 +606,11 @@ class _HomeScreenState extends State<HomeScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               alignment: Alignment.center,
               decoration: AirBluemTheme.glassCard(
-                radius: 14,
+                radius: 15,
                 borderColor: active ? c : AirBluemTheme.borderStrong,
                 active: active,
               ),
-              child: Text(
-                p.label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w900,
-                  color: active ? Colors.white : c,
-                  letterSpacing: 0.2,
-                ),
-              ),
+              child: OttBrandLogoWidget(id: p.id),
             ),
           );
         },
