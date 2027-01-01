@@ -406,7 +406,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                         spacing: 6,
                         runSpacing: 6,
                         children: [
-                          for (final st in _providerStatuses.take(12))
+                          for (final st in _providerStatuses)
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                               decoration: BoxDecoration(
@@ -461,6 +461,16 @@ class _DetailsScreenState extends State<DetailsScreen> {
                               ),
                             ),
                           ),
+                        if (!_loadingServers) ...[
+                          const SizedBox(width: 10),
+                          const Expanded(
+                            child: Text(
+                              'Direct HTTP servers · Torrentio/MediaFusion/Comet need Debrid',
+                              maxLines: 2,
+                              style: TextStyle(fontSize: 10, color: AirBluemTheme.textMuted),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -971,6 +981,16 @@ class _DetailsScreenState extends State<DetailsScreen> {
                           ),
                         ),
                       ),
+                      if (!_loadingServers) ...[
+                        const SizedBox(width: 10),
+                        const Expanded(
+                          child: Text(
+                            'Direct HTTP servers · Torrentio/MediaFusion/Comet need Debrid',
+                            maxLines: 2,
+                            style: TextStyle(fontSize: 10, color: AirBluemTheme.textMuted),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

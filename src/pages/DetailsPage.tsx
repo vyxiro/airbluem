@@ -88,6 +88,7 @@ export function DetailsPage() {
   const [rankedStreams, setRankedStreams] = useState<StreamSource[]>([]);
   const [failedCastImgs, setFailedCastImgs] = useState<Record<string, boolean>>({});
   const [sourceRetryNonce, setSourceRetryNonce] = useState(0);
+  const [sourceCascade, setSourceCascade] = useState<'' | 'deep'>('');
   const [enrichedInfo, setEnrichedInfo] = useState<{
     languageCode?: string;
     languageName?: string;
@@ -114,6 +115,7 @@ export function DetailsPage() {
     setSelectedLanguage('all');
     setSources([]);
     setRankedStreams([]);
+    setSourceCascade('');
     setEnrichedInfo({});
     setFailedCastImgs({});
     enrichedForKeyRef.current = '';
@@ -491,6 +493,7 @@ export function DetailsPage() {
         episode: isEpisodic ? ep?.episode : undefined,
         description: item.description,
         qualityProfile: state?.settings.qualityProfile || 'auto',
+        cascade: sourceCascade || undefined,
       },
       {
         onProviderStatus: (statuses) => {
@@ -519,7 +522,7 @@ export function DetailsPage() {
       unsub();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item?.id, item?.tmdbId, item?.imdbId, selectedEpisode?.url, sourceRetryNonce]);
+  }, [item?.id, item?.tmdbId, item?.imdbId, selectedEpisode?.url, sourceRetryNonce, sourceCascade]);
 
   const historyEntry = state?.history.find((h) => h.id === item?.id);
 
@@ -859,8 +862,8 @@ export function DetailsPage() {
           {showServers && (
           <section aria-label="Sources">
             {providerStatuses.length > 0 && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
-                {providerStatuses.slice(0, 12).map((st) => (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+                {providerStatuses.map((st) => (
                   <span
                     key={st.key}
                     className="badge outline"
@@ -886,6 +889,26 @@ export function DetailsPage() {
                 ))}
               </div>
             )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+              {!resolvingSources && (
+                <button
+                  type="button"
+                  className="pill-btn ghost tv-focusable"
+                  style={{ padding: '5px 12px', fontSize: 11.5, borderColor: 'rgba(255,107,157,0.45)' }}
+                  onClick={() => {
+                    setSourceCascade('deep');
+                    setSourceRetryNonce((n) => n + 1);
+                  }}
+                >
+                  <RefreshCw size={12} /> Check More Repos
+                </button>
+              )}
+              {!resolvingSources && (
+                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  Direct HTTP servers only · Torrentio/MediaFusion/Comet need a Debrid key in Settings
+                </span>
+              )}
+            </div>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 12 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span style={{ fontSize: 16, fontWeight: 700 }}>Sources</span>

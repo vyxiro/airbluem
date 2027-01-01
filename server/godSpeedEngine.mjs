@@ -139,56 +139,51 @@ export function detectStreamLanguages(stream) {
 // Priority Wave-1 empirically verified fast scrapers & regional multi-language providers
 const PRIORITY_NUVIO_IDS = [
   'movy',
-  'castle',
-  'movieblast',
   'movienerds',
+  'dahmermovies-tv',
+  '4khdhub',
+  'desiflix',
+  'movieblast',
   'ds-fusion-movies',
   'vidrock',
-  'thugtv',
   'hdhub4u',
   'moviesdrive',
-  'uhdmovies',
-  '4khdhub',
-  'bingr',
+  'thugtv',
+  'moviesmod',
+  'dahmermovies',
   '7movies',
-  'vixsrc',
-  'vidfast',
-  'videasy',
-  'cinebros',
-  'catflix',
-  'vidlink',
-  'yflix',
-  'mapple',
-  'xpass',
   'papadustream',
   'hianime',
   'animepahe',
   'anizone',
-  'moviesmod',
-  'dahmermovies',
   'moviebox',
 ];
 
-// Known stalling/dead scrapers demoted out of Wave 1 so fast providers never starve
-const DEMOTED_NUVIO_IDS = new Set(['netmirror', 'einthusan']);
+// Event-loop-blocking / dead upstream scrapers demoted so fast verified providers never starve
+const DEMOTED_NUVIO_IDS = new Set([
+  'netmirror',
+  'einthusan',
+  'cinebros',
+  'yflix',
+  'vixsrc',
+  'vidfast',
+  'videasy',
+  'catflix',
+  'vidlink',
+  'uhdmovies',
+  'bingr',
+  'castle',
+]);
 
+// Empirically verified working SkyStream plugins first; dead-DNS packages (netmirror/cinehd) stay at the tail
 const PRIORITY_SKY_PACKAGES = [
-  'com.netmirror.skystream',
-  'com.kaleo.castletv',
-  'com.igris.repo.castletv',
-  'com.cinezo.skystream',
-  'com.hicine.skystream',
-  'com.bingr.skystream',
-  'com.cinehd.skystream',
-  'com.rivestream.plugin',
-  'dev.akash.stars.hdhub4u',
-  'dev.akash.stars.moviesdrive',
   'dev.akash.stars.4khd',
-  'com.vidbox.plugin',
-  'com.zxcstream.skystream',
-  'com.cinejoy.skystream',
-  'com.screenscape.skystream',
-  'com.zenix.skystream',
+  'com.igris.repo.movies4u',
+  'dev.akash.stars.hdhub4u',
+  'com.igris.repo.castletv',
+  'com.kaleo.castletv',
+  'com.hicine.skystream',
+  'dev.akash.stars.moviesdrive',
   'com.igris.repo.anilight',
   'com.igris.repo.hianime',
   'com.igris.repo.animesky',
@@ -197,7 +192,20 @@ const PRIORITY_SKY_PACKAGES = [
   'com.igris.repo.mplayer',
   'dev.airbluem.archive',
   'dev.airbluem.showcase',
+  'com.cinezo.skystream',
+  'com.bingr.skystream',
+  'com.rivestream.plugin',
+  'com.vidbox.plugin',
+  'com.zxcstream.skystream',
+  'com.cinejoy.skystream',
+  'com.screenscape.skystream',
+  'com.zenix.skystream',
+  'com.netmirror.skystream',
+  'com.cinehd.skystream',
 ];
+
+const NON_STREAM_ADDON_RX = /(?:watchhub|tmdbcollections|bettermetadata|made-?by|cinesenseai|familyfiltertv|discussio|watch\.next|anthonybourdain|publicdomain)/i;
+const DEBRID_ONLY_ADDON_RX = /(?:torrentio|mediafusion|comet|jackettio)/i;
 
 const NON_GLOBAL_REPOS = new Set([
   'Arabic Nuvio | الإضافات العربية الشاملة',
@@ -1276,7 +1284,7 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
               settings: p.settings || {},
               tmdbKey,
               metaHint: { ...enriched, description: params.description },
-              timeoutMs: LOW_MEM_MODE ? 3600 : 4200,
+              timeoutMs: LOW_MEM_MODE ? 5200 : 5800,
             });
             const formatted = list.map((s) => ({ ...s, providerKey: `nuvio:${p.id}` }));
             await recordProviderStat(`nuvio:${p.id}`, { ok: true, latencyMs: Date.now() - t0, streamCount: formatted.length });
@@ -1315,9 +1323,12 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
     });
   }
 
-  // 3. Stremio HTTP-stream add-ons
+  // 3. Stremio HTTP-stream add-ons (skip metadata/catalog-only & non-Debrid torrent-only addons)
   const streamAddons = (state.addons || []).filter((a) => {
     if (a.enabled === false || !isAllowedAddon(a)) return false;
+    const idAndName = `${a.id || ''} ${a.name || ''} ${a.manifestUrl || ''}`;
+    if (NON_STREAM_ADDON_RX.test(idAndName)) return false;
+    if (!debrid && DEBRID_ONLY_ADDON_RX.test(idAndName)) return false;
     return (a.resources || []).some((r) => (typeof r === 'string' ? r === 'stream' : r?.name === 'stream'));
   });
   for (const addon of streamAddons.slice(0, 6)) {
@@ -1475,13 +1486,24 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
     }
   };
 
-  // Fast-Lane Sprint (t=0): launch empirically fastest Movy + MovieBlast + NetMirror + Castle TV
-  // independently of bounded queue so a slow Stremio/VM plugin can NEVER delay first verified mirror!
+  // Fast-Lane Sprint (t=0): empirically verified LIVE HTTP providers across Nuvio & SkyStream
+  // launched independently so no dead DNS or slow VM plugin can delay first verified mirror!
+  const FAST_LANE_KEYS = [
+    'nuvio:movy',
+    'nuvio:movienerds',
+    'nuvio:dahmermovies-tv',
+    'nuvio:4khdhub',
+    'nuvio:desiflix',
+    'nuvio:movieblast',
+    'sky:dev.akash.stars.4khd',
+    'sky:com.igris.repo.movies4u',
+    'sky:dev.akash.stars.hdhub4u',
+  ];
   const fastLane = [];
-  for (const key of ['nuvio:movy', 'nuvio:movieblast', 'sky:com.netmirror.skystream', 'sky:com.igris.repo.castletv']) {
+  for (const key of FAST_LANE_KEYS) {
     const t = tasks.find((x) => x.key === key);
     if (t) {
-      const cap = key.startsWith('sky:') ? 11000 : 7000;
+      const cap = key.startsWith('sky:') ? 11000 : 7500;
       fastLane.push(
         runTaskWithStatus(t, cap).then((raw) => processBatch(raw)),
       );
@@ -1492,14 +1514,14 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
   if (fastLane.length > 0) {
     await Promise.race([
       Promise.allSettled(fastLane),
-      new Promise((r) => setTimeout(r, LOW_MEM_MODE ? 4500 : 3200)),
+      new Promise((r) => setTimeout(r, LOW_MEM_MODE ? 3600 : 2800)),
     ]);
   }
 
   // Remaining Wave 1 (skip keys already launched in Fast-Lane so we never double-hit!)
-  const fastKeys = new Set(['nuvio:movy', 'nuvio:movieblast', 'sky:com.netmirror.skystream', 'sky:com.igris.repo.castletv']);
+  const fastKeys = new Set(FAST_LANE_KEYS);
   const wave1Remaining = wave1.filter((t) => !fastKeys.has(t.key));
-  await runBounded(wave1Remaining, LOW_MEM_MODE ? 8500 : 6500);
+  await runBounded(wave1Remaining, LOW_MEM_MODE ? 7500 : 6000);
 
   // Run Wave 2/3 when needed (and wait for any in-flight Fast-Lane tasks if still 0 verified)
   if (accumulated.length === 0 && fastLane.length > 0) {
