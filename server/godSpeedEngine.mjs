@@ -206,7 +206,7 @@ const PRIORITY_SKY_PACKAGES = [
 
 const NON_STREAM_ADDON_RX = /(?:watchhub|tmdbcollections|bettermetadata|made-?by|cinesenseai|familyfiltertv|discussio|watch\.next|anthonybourdain|public[\s._-]*domain)/i;
 const DEBRID_ONLY_ADDON_RX = /(?:torrentio|mediafusion|comet|jackettio)/i;
-const NICHE_STREAM_SKIP_RX = /(?:dropdrive|layarkaca|katdrama|animeworld|anikage|gokuhd|all[\s._-]*wish)/i;
+const NICHE_STREAM_SKIP_RX = /(?:dropdrive|layarkaca|katdrama|animeworld|anikage|gokuhd|all[\s._-]*wish|mycima|kurage|frembed|cuevana|witanime|anime4up|arabseed|akwam|faselhd|cimanow|shahid)/i;
 
 export function shouldSkipStreamProvider({ key = '', name = '', categories = [], hasDebrid = false, isAnime = false, isAsianDrama = false }) {
   const hay = `${key} ${name}`;
@@ -221,6 +221,7 @@ export function shouldSkipStreamProvider({ key = '', name = '', categories = [],
 
 const NON_GLOBAL_REPOS = new Set([
   'Arabic Nuvio | الإضافات العربية الشاملة',
+  'Arabic Nuvio',
   'PT Nuvio Türkçe',
   'Nuvio SubIndo Providers',
   'UK-Providers-Nuvio',
@@ -1627,6 +1628,17 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
     broadcast({ type: 'streams', streams: accumulated });
   }
 
+  // Finalize any still-checking chips so the UI NEVER shows frozen ⏳ spinners after 'done'!
+  let finalizedAny = false;
+  for (const [bk, st] of providerStatusMap.entries()) {
+    if (st.state === 'checking') {
+      providerStatusMap.set(bk, { ...st, state: 'failed' });
+      finalizedAny = true;
+    }
+  }
+  if (finalizedAny) {
+    broadcast({ type: 'provider_status', statuses: Array.from(providerStatusMap.values()) });
+  }
   if (accumulated.length > 0 && !hasExcludeKeys) {
     saveStreamCacheEntry(cacheKey, accumulated);
   }
@@ -1644,10 +1656,11 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
   }
 }
 
-// Dead/stalling duplicate NetMirror packages demoted below fast com.netmirror.skystream (157-394ms)
+// Dead/stalling duplicate NetMirror & 404 VegaMovies packages demoted
 const DEMOTED_SKY_PACKAGES = new Set([
   'com.igris.repo.netmirror',
   'com.igris.repo.netmirrormobile',
+  'com.igris.repo.vegamovies',
 ]);
 
 async function fetchJsonFastWithMeta(url, opts = {}, timeoutMs = 4500, label = 'catalog') {

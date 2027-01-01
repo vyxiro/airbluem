@@ -548,17 +548,23 @@ export function DetailsPage() {
           rebuildCards(streams);
         },
         onDone: () => {
-          if (!cancelled) setResolvingSources(false);
+          if (cancelled) return;
+          setResolvingSources(false);
+          setProviderStatuses((prev) => prev.map((st) => (st.state === 'checking' ? { ...st, state: 'failed' } : st)));
         },
         onError: () => {
-          if (!cancelled) setResolvingSources(false);
+          if (cancelled) return;
+          setResolvingSources(false);
+          setProviderStatuses((prev) => prev.map((st) => (st.state === 'checking' ? { ...st, state: 'failed' } : st)));
         },
       },
     );
 
     // Safety stop after full Wave 1+2+3 auto-cascade budget so UI never falsely flashes "No verified server yet" early!
     const safetyTimer = window.setTimeout(() => {
-      if (!cancelled) setResolvingSources(false);
+      if (cancelled) return;
+      setResolvingSources(false);
+      setProviderStatuses((prev) => prev.map((st) => (st.state === 'checking' ? { ...st, state: 'failed' } : st)));
     }, 28000);
 
     return () => {
@@ -871,13 +877,22 @@ export function DetailsPage() {
               {resolvingSources && <Loader2 size={13} className="spin" />}
             </button>
             <span style={{ fontSize: 12, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              {resolvingSources
-                ? filteredSources.length > 0
-                  ? `${filteredSources.length} ready · ${streamPhaseLabel}`
-                  : streamPhaseLabel
-                : rankedStreams[0]
-                  ? `${filteredSources.length} ${rankedStreams[0].verified ? 'verified' : 'found'}${rankedStreams[0].quality ? ` · ${rankedStreams[0].quality}` : ''}${rankedStreams[0].latencyMs ? ` · ${rankedStreams[0].latencyMs}ms` : ''}`
-                  : 'No direct HTTP server found after deep scan'}
+              {(() => {
+                const verifiedProvCount = new Set(
+                  filteredStreams.filter((s) => s.verified).map((s) => (s.provider || s.source || '').replace(/^(Nuvio|Stremio)\s*·\s*/i, '').trim().toLowerCase()),
+                ).size;
+                const unverifiedProvCount = Math.max(0, filteredSources.length - verifiedProvCount);
+                if (resolvingSources) {
+                  return filteredSources.length > 0 ? `${filteredSources.length} ready · ${streamPhaseLabel}` : streamPhaseLabel;
+                }
+                if (!rankedStreams[0]) return 'No direct HTTP server found after deep scan';
+                const parts: string[] = [];
+                if (verifiedProvCount > 0) parts.push(`${verifiedProvCount} verified`);
+                if (unverifiedProvCount > 0) parts.push(`${unverifiedProvCount} unverified`);
+                if (rankedStreams[0].quality) parts.push(rankedStreams[0].quality);
+                if (rankedStreams[0].latencyMs) parts.push(`${rankedStreams[0].latencyMs}ms`);
+                return parts.join(' · ');
+              })()}
             </span>
           </div>
 
@@ -906,10 +921,31 @@ export function DetailsPage() {
           {/* Zero-Clutter Collapsible Servers Strip (hidden by default for clean NetMirror hero) */}
           {showServers && (
           <section aria-label="Sources">
-            {providerStatuses.length > 0 && (() => {
-              const liveChips = providerStatuses.filter((st) => st.state === 'links' || st.state === 'checking');
-              const extraCount = providerStatuses.length - liveChips.length;
-              const visibleChips = showAllChips ? providerStatuses : liveChips.slice(0, 6);
+            {(providerStatuses.length > 0 || rankedStreams.length > 0) && (() => {
+              // Sync green chip counts directly from real displayed streams so chip count ALWAYS matches card link count!
+              const realByProv = new Map<string, { name: string; ecosystem: string; count: number }>();
+              for (const s of rankedStreams) {
+                const name = (s.provider || s.source || 'Mirror').replace(/^(Nuvio|Stremio)\s*·\s*/i, '').trim();
+                const norm = name.toLowerCase();
+                const prev = realByProv.get(norm);
+                if (prev) prev.count += 1;
+                else realByProv.set(norm, { name, ecosystem: s.ecosystem || 'nuvio', count: 1 });
+              }
+              const mergedStatuses = [...providerStatuses].map((st) => {
+                const real = realByProv.get(st.name.toLowerCase());
+                if (real) {
+                  return { ...st, state: 'links', count: real.count };
+                }
+                return !resolvingSources && st.state === 'checking' ? { ...st, state: 'failed' } : st;
+              });
+              for (const [norm, real] of realByProv.entries()) {
+                if (!mergedStatuses.some((st) => st.name.toLowerCase() === norm)) {
+                  mergedStatuses.unshift({ key: `live:${norm}`, name: real.name, ecosystem: real.ecosystem, state: 'links', count: real.count });
+                }
+              }
+              const liveChips = mergedStatuses.filter((st) => st.state === 'links' || (resolvingSources && st.state === 'checking'));
+              const extraCount = mergedStatuses.length - liveChips.length;
+              const visibleChips = showAllChips ? mergedStatuses : liveChips.slice(0, 6);
               return (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
                   {visibleChips.map((st) => (

@@ -205,6 +205,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
         if (!mounted) return;
         setState(() {
           _loadingServers = false;
+          _providerStatuses = _providerStatuses.map((st) => (st['state'] == 'checking' ? {...st, 'state': 'failed'} : st)).toList();
           if (_loadingEpisodeId == episode?.id) _loadingEpisodeId = null;
         });
         if (playOnFirst && !launched && _streams.isEmpty) {
@@ -218,6 +219,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
         if (!mounted) return;
         setState(() {
           _loadingServers = false;
+          _providerStatuses = _providerStatuses.map((st) => (st['state'] == 'checking' ? {...st, 'state': 'failed'} : st)).toList();
           if (_loadingEpisodeId == episode?.id) _loadingEpisodeId = null;
         });
         if (!completer.isCompleted) completer.complete();
@@ -443,11 +445,33 @@ class _DetailsScreenState extends State<DetailsScreen> {
                   ],
                   if (_showServers) ...[
                     const SizedBox(height: 14),
-                    if (_providerStatuses.isNotEmpty) ...[
+                    if (_providerStatuses.isNotEmpty || _streams.isNotEmpty) ...[
                       Builder(builder: (_) {
-                        final liveChips = _providerStatuses.where((st) => st['state'] == 'links' || st['state'] == 'checking').toList();
-                        final extraCount = _providerStatuses.length - liveChips.length;
-                        final visibleChips = _showAllChips ? _providerStatuses : liveChips.take(6).toList();
+                        final realCounts = <String, int>{};
+                        final realNames = <String, String>{};
+                        for (final s in _streams) {
+                          final norm = s.provider.trim().toLowerCase();
+                          realCounts[norm] = (realCounts[norm] ?? 0) + 1;
+                          realNames[norm] = s.provider.trim();
+                        }
+                        final merged = _providerStatuses.map((st) {
+                          final norm = (st['name'] ?? '').toString().trim().toLowerCase();
+                          if (realCounts.containsKey(norm)) {
+                            return {...st, 'state': 'links', 'count': realCounts[norm]};
+                          }
+                          if (!_loadingServers && st['state'] == 'checking') {
+                            return {...st, 'state': 'failed'};
+                          }
+                          return st;
+                        }).toList();
+                        for (final entry in realCounts.entries) {
+                          if (!merged.any((st) => (st['name'] ?? '').toString().trim().toLowerCase() == entry.key)) {
+                            merged.insert(0, {'name': realNames[entry.key], 'state': 'links', 'count': entry.value});
+                          }
+                        }
+                        final liveChips = merged.where((st) => st['state'] == 'links' || (_loadingServers && st['state'] == 'checking')).toList();
+                        final extraCount = merged.length - liveChips.length;
+                        final visibleChips = _showAllChips ? merged : liveChips.take(6).toList();
                         return Wrap(
                           spacing: 6,
                           runSpacing: 6,
