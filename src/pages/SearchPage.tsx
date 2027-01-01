@@ -326,12 +326,12 @@ export function SearchPage() {
 
   const topMatch = filteredSections[0]?.items[0] || null;
 
-  // Live inline server race for #1 Fast Play match: populates tappable server pills AND warms RAM cache!
+  // Live inline server race for #1 Fast Play match: wait until search finishes so we never double-spike Render VMs!
   useEffect(() => {
     setTopStreams([]);
     setTopStreamsPhase('');
     setTopStreamsLoading(false);
-    if (!topMatch?.title) return;
+    if (!topMatch?.title || loading) return;
     let cancelled = false;
     let unsub: (() => void) | null = null;
     const t = window.setTimeout(() => {
@@ -363,14 +363,14 @@ export function SearchPage() {
           },
         },
       );
-    }, 280);
+    }, 350);
     return () => {
       cancelled = true;
       window.clearTimeout(t);
       unsub?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [topMatch?.id, topMatch?.imdbId, topMatch?.tmdbId]);
+  }, [topMatch?.id, topMatch?.imdbId, topMatch?.tmdbId, loading]);
 
   const topProviderPills = (() => {
     const out: StreamSource[] = [];

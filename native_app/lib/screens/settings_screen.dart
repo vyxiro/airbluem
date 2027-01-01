@@ -546,7 +546,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               )),
 
-              _section('About AirBluem Native v6.4.2'),
+              _section('About AirBluem Native v6.4.3'),
               _card(Column(
                 children: [
                   ListTile(

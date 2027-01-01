@@ -1533,16 +1533,16 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
     }
   };
 
-  const runBounded = async (list, capMs) => {
+  const runBounded = async (list, capMs, maxWorkers = LOW_MEM_MODE ? 3 : 8) => {
     const deadline = Date.now() + capMs;
-    // Keep concurrency gentle on 0.5-CPU Render free tier so JS VM tasks never starve the event loop!
-    const workerCount = Math.min(LOW_MEM_MODE ? 5 : 10, list.length);
+    // Strict RAM/CPU cap on 0.5-CPU / 512MB Render free tier prevents event-loop freeze & 502 OOM crashes!
+    const workerCount = Math.min(maxWorkers, list.length);
     let idx = 0;
     const workers = Array.from({ length: workerCount }, async () => {
       while (idx < list.length && Date.now() < deadline) {
         const t = list[idx++];
         const rem = Math.max(1200, deadline - Date.now());
-        const perTaskTimeout = t.key.startsWith('sky:') ? Math.min(rem, 9500) : Math.min(rem, 6500);
+        const perTaskTimeout = t.key.startsWith('sky:') ? Math.min(rem, LOW_MEM_MODE ? 6500 : 9000) : Math.min(rem, LOW_MEM_MODE ? 4200 : 6000);
         const raw = await runTaskWithStatus(t, perTaskTimeout);
         processBatch(raw);
       }
@@ -1553,8 +1553,8 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
     }
   };
 
-  // Fast-Lane Sprint (t=0): empirically verified 4/4-hit-rate LIVE HTTP providers across Nuvio & SkyStream
-  // (streamflix=324ms Wasabi S3, movix-vf=512ms HLS, 4khdhub=541ms, movy=814ms, cinehd=1.3s HLS, myembed=760ms HLS!)
+  // Fast-Lane Sprint (t=0): empirically verified 4/4-hit-rate LIVE HTTP providers across Nuvio & SkyStream.
+  // On LOW_MEM_MODE (Render 512MB/0.5-CPU), run through bounded 3-worker pool so 12 VMs NEVER OOM or freeze the server!
   const FAST_LANE_KEYS = [
     'nuvio:streamflix',
     'nuvio:4khdhub',
@@ -1572,31 +1572,27 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
   const fastLane = [];
   if (!hasExcludeKeys) {
     emitPhase('fast', 'Checking fast primary servers…');
-    for (const key of FAST_LANE_KEYS) {
-      const t = tasks.find((x) => x.key === key);
-      if (t) {
-        const cap = key.startsWith('sky:') ? 11000 : 7500;
-        fastLane.push(
-          runTaskWithStatus(t, cap).then((raw) => processBatch(raw)),
-        );
+    const fastTasks = FAST_LANE_KEYS.map((k) => tasks.find((x) => x.key === k)).filter(Boolean);
+    if (LOW_MEM_MODE) {
+      await runBounded(fastTasks, 10500, 3);
+    } else {
+      for (const t of fastTasks) {
+        const cap = t.key.startsWith('sky:') ? 11000 : 7500;
+        fastLane.push(runTaskWithStatus(t, cap).then((raw) => processBatch(raw)));
       }
+      await Promise.race([
+        Promise.allSettled(fastLane),
+        new Promise((r) => setTimeout(r, 2800)),
+      ]);
     }
-  }
-
-  // Wait briefly for Fast-Lane first stream (emits instantly as soon as ANY fast mirror verifies!)
-  if (fastLane.length > 0) {
-    await Promise.race([
-      Promise.allSettled(fastLane),
-      new Promise((r) => setTimeout(r, LOW_MEM_MODE ? 3600 : 2800)),
-    ]);
   }
 
   // Remaining Wave 1 (skip keys already launched in Fast-Lane so we never double-hit!)
   const fastKeys = new Set(FAST_LANE_KEYS);
   const wave1Remaining = hasExcludeKeys ? [] : wave1.filter((t) => !fastKeys.has(t.key));
-  if (wave1Remaining.length > 0) {
+  if (wave1Remaining.length > 0 && (!LOW_MEM_MODE || accumulated.length < 4)) {
     emitPhase('wave1', 'Checking primary repos…');
-    await runBounded(wave1Remaining, LOW_MEM_MODE ? 7000 : 5800);
+    await runBounded(wave1Remaining, LOW_MEM_MODE ? 5500 : 5800, LOW_MEM_MODE ? 2 : 6);
   }
 
   // Wait briefly for in-flight Fast-Lane tasks if still 0 verified
@@ -2155,14 +2151,24 @@ export async function runFastSearchEngine(query, onEvent = () => {}, signal = nu
     );
   }
 
-  // Launch Wave 1 (fast 10) right alongside Tier-0 catalogs
-  const wave1Promises = wave1.map((entry) => runExtTask(entry, 1, 6000));
-  await Promise.allSettled([...tasks, ...wave1Promises]);
+  // Launch Wave 1 alongside Tier-0 catalogs (bounded on 0.5-CPU Render so search never OOMs!)
+  if (LOW_MEM_MODE) {
+    let w1i = 0;
+    const w1Workers = Array.from({ length: Math.min(3, wave1.length) }, async () => {
+      while (w1i < wave1.length && !signal?.aborted) {
+        await runExtTask(wave1[w1i++], 1, 5000);
+      }
+    });
+    await Promise.allSettled([...tasks, ...w1Workers]);
+  } else {
+    const wave1Promises = wave1.map((entry) => runExtTask(entry, 1, 6000));
+    await Promise.allSettled([...tasks, ...wave1Promises]);
+  }
 
   // Launch Wave 2 (next 25, or ALL remaining in mode=all) with bounded concurrency = 6
   if (!signal?.aborted && wave2.length > 0) {
     let idx = 0;
-    const concurrency = LOW_MEM_MODE ? 5 : 8;
+    const concurrency = LOW_MEM_MODE ? 3 : 8;
     const workers = Array.from({ length: Math.min(concurrency, wave2.length) }, async () => {
       while (idx < wave2.length && !signal?.aborted) {
         const current = wave2[idx++];

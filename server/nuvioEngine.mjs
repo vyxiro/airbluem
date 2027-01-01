@@ -189,11 +189,12 @@ async function synthesizeTmdbResponse(targetUrl, metaHint, mediaType, tmdbId) {
 
 const scriptCache = new Map(); // scraperId -> { code, script }
 
+const MAX_SCRIPT_CACHE = process.env.RENDER || process.env.LOW_MEM === '1' ? 20 : 80;
 function getCompiledScript(scraperId, code) {
   const prev = scriptCache.get(scraperId);
   if (prev && prev.code === code) return prev.script;
   const script = new vm.Script(code, { filename: `nuvio_${scraperId}.js` });
-  if (scriptCache.size >= 80) scriptCache.delete(scriptCache.keys().next().value);
+  if (scriptCache.size >= MAX_SCRIPT_CACHE) scriptCache.delete(scriptCache.keys().next().value);
   scriptCache.set(scraperId, { code, script });
   return script;
 }
@@ -297,7 +298,7 @@ export async function runNuvioScraper({
       const reqMethod = init?.method || (url && typeof url === 'object' && url.method) || 'GET';
       const reqHeadersInput = init?.headers || (url && typeof url === 'object' && url.headers) || null;
       const reqBody = init?.body !== undefined ? init.body : (url && typeof url === 'object' ? url.body : undefined);
-      if (target.startsWith('https://api.themoviedb.org/3/')) {
+      if (/^https:\/\/api\.(?:themoviedb|tmdb)\.org\/3\//i.test(target)) {
         const hasQueryKey = /[?&]api_key=[^&]+/.test(target) && !target.includes('api_key=&') && !target.endsWith('api_key=');
         if (!tmdbKey && !hasQueryKey) {
           return synthesizeTmdbResponse(target, metaHint, mediaType, tmdbId);

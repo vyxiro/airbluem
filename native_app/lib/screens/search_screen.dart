@@ -184,7 +184,7 @@ class _SearchScreenState extends State<SearchScreen> {
       return true;
     }).toList();
     final topMatch = visibleSections.isNotEmpty && visibleSections.first.items.isNotEmpty ? visibleSections.first.items.first : null;
-    _ensureTopStreamRace(topMatch);
+    if (!_loading) _ensureTopStreamRace(topMatch);
     final topPills = <StreamSource>[];
     final seenProv = <String>{};
     for (final s in _topStreams) {
