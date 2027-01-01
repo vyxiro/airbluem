@@ -697,6 +697,7 @@ class AirBluemApi {
     String debridApiKey = '',
     bool forceRefresh = false,
     String cascade = 'default',
+    void Function(List<Map<String, dynamic>> statuses)? onProviderStatus,
   }) {
     final controller = StreamController<List<StreamSource>>();
     http.Client? activeSseClient;
@@ -707,6 +708,20 @@ class AirBluemApi {
     final base = serverUrl.replaceAll(RegExp(r'/$'), '');
     final hasDebrid = debridProvider != 'none' && debridApiKey.trim().isNotEmpty;
     final cKey = '${_streamCacheKey(item, episode, qualityProfile, base, customAddons)}${hasDebrid ? '|$debridProvider' : ''}';
+    final cleanImdb = RegExp(r'^tt\d{5,12}$', caseSensitive: false).hasMatch(item.imdbId.trim()) ? item.imdbId.trim() : '';
+
+    bool isHtmlPageUrl(String u) {
+      final s = u.trim();
+      if (s.isEmpty) return true;
+      if (s.startsWith('/api/') || s.contains('/api/proxy?')) return false;
+      if (RegExp(r'\.(m3u8|mp4|mkv|webm|mov|m4v|ts|mpd|avi)(\?|$|#)', caseSensitive: false).hasMatch(s)) return false;
+      if (RegExp(r'\.(html?|php|aspx?|jsp)(\?|$|#)', caseSensitive: false).hasMatch(s)) return true;
+      final uri = Uri.tryParse(s);
+      if (uri != null && uri.path.length > 2 && uri.path.endsWith('/') && !RegExp(r'/hls/?$', caseSensitive: false).hasMatch(uri.path)) {
+        return true;
+      }
+      return false;
+    }
 
     () async {
       final merged = <StreamSource>[];
@@ -716,7 +731,7 @@ class AirBluemApi {
         var changed = false;
         for (final s in incoming) {
           final k = s.url.isNotEmpty ? s.url : s.proxyUrl;
-          if (k.isEmpty || !seen.add(k)) continue;
+          if (k.isEmpty || isHtmlPageUrl(k) || !seen.add(k)) continue;
           merged.add(s);
           changed = true;
         }
@@ -732,23 +747,48 @@ class AirBluemApi {
         }
       }
 
-      // 1. User-configured Stremio stream addons run concurrently in parallel (100% independent of Render)
-      final customFuture = Future.wait(customAddons.map((manifestUrl) async {
-        if (!item.imdbId.startsWith('tt')) return;
+      // 1. Default built-in on-device Stremio stream add-ons (Torrentio, MediaFusion, Comet) + user add-ons
+      // Run DIRECTLY from the phone/TV's own IP — zero install clutter & defeats Render datacenter IP blocks!
+      final defaultAddons = <String>[
+        'https://torrentio.strem.fun/manifest.json',
+        'https://mediafusion.elfhosted.com/manifest.json',
+        'https://comet.elfhosted.com/manifest.json',
+      ];
+      final allAddons = <String>{...defaultAddons, ...customAddons}.toList();
+      final customFuture = Future.wait(allAddons.map((manifestUrl) async {
+        if (cleanImdb.isEmpty) return;
         final cleanBase = manifestUrl.replaceAll(RegExp(r'/manifest\.json.*$', caseSensitive: false), '');
         final stType = item.type == 'series' ? 'series' : 'movie';
-        final id = (episode != null && item.type == 'series') ? '${item.imdbId}:${episode.season}:${episode.episode}' : item.imdbId;
-        final d = await _getJson('$cleanBase/stream/$stType/$id.json', timeoutSec: 8);
+        final id = (episode != null && item.type == 'series') ? '$cleanImdb:${episode.season}:${episode.episode}' : cleanImdb;
+        final d = await _getJson('$cleanBase/stream/$stType/$id.json', timeoutSec: 9);
         final list = d?['streams'];
         if (list is! List) return;
         final found = <StreamSource>[];
         for (final s in list) {
           if (s is Map<String, dynamic> && s['url'] != null) {
-            final parsed = StreamSource.fromJson(s, base);
+            final u = s['url'].toString();
+            final txt = '${s['name'] ?? ''} ${s['title'] ?? ''} ${s['description'] ?? ''}';
+            if (isHtmlPageUrl(u)) continue;
+            if (RegExp(r'real-?debrid|alldebrid|premiumize|torbox|not[\s._-]*configured|api[\s._-]*key', caseSensitive: false).hasMatch(txt)) {
+              continue;
+            }
+            final provName = cleanBase.contains('torrentio')
+                ? 'Torrentio'
+                : cleanBase.contains('mediafusion')
+                    ? 'MediaFusion'
+                    : cleanBase.contains('comet')
+                        ? 'Comet'
+                        : 'Stremio';
+            final parsed = StreamSource.fromJson({
+              ...s,
+              'provider': provName,
+              'ecosystem': 'stremio',
+              'tier': 'main',
+            }, base);
             if (parsed.url.isNotEmpty || parsed.proxyUrl.isNotEmpty) found.add(parsed);
           }
         }
-        if (found.isNotEmpty) addAllAndEmit(found);
+        if (found.isNotEmpty) addAllAndEmit(found.take(8));
       }));
 
       // 2. Live SSE stream race (emits mirrors in real time — never loses results to a 9s timeout!)
@@ -788,6 +828,16 @@ class AirBluemApi {
                 if (dataBuf.isEmpty) return;
                 final raw = dataBuf.toString();
                 dataBuf.clear();
+                if (currentEvent == 'provider_status') {
+                  try {
+                    final j = jsonDecode(raw) as Map<String, dynamic>;
+                    final list = j['statuses'];
+                    if (list is List && onProviderStatus != null) {
+                      onProviderStatus(list.whereType<Map<String, dynamic>>().toList());
+                    }
+                  } catch (_) {}
+                  return;
+                }
                 if (currentEvent == 'streams' || currentEvent.isEmpty) {
                   try {
                     final j = jsonDecode(raw) as Map<String, dynamic>;

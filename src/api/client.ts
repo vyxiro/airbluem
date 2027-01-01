@@ -651,12 +651,14 @@ export const godSpeedApi = {
     handlers: {
       onMeta?: (media: { tmdbId?: string; imdbId?: string; title?: string }) => void;
       onStreams: (streams: StreamSource[], cached?: boolean) => void;
+      onProviderStatus?: (statuses: Array<{ key: string; name: string; ecosystem: string; state: string; count: number; latencyMs?: number }>) => void;
       onDone?: (total: number) => void;
       onError?: () => void;
     },
   ): (() => void) => {
+    const cleanImdb = params.imdbId && /^tt\d{5,12}$/i.test(params.imdbId.trim()) ? params.imdbId.trim() : '';
     const sp = new URLSearchParams({ title: params.title, type: params.type || 'movie' });
-    if (params.imdbId) sp.set('imdbId', params.imdbId);
+    if (cleanImdb) sp.set('imdbId', cleanImdb);
     if (params.tmdbId) sp.set('tmdbId', String(params.tmdbId));
     if (params.season) sp.set('season', String(params.season));
     if (params.episode) sp.set('episode', String(params.episode));
@@ -667,6 +669,80 @@ export const godSpeedApi = {
     let cancelled = false;
     let receivedAny = false;
     let fallbackStarted = false;
+    let latestServerStreams: StreamSource[] = [];
+    const directAddonStreams: StreamSource[] = [];
+
+    const isHtmlUrl = (raw?: string): boolean => {
+      const s = String(raw || '').trim();
+      if (!s) return true;
+      if (s.startsWith('/api/')) return false;
+      if (/\.(m3u8|mp4|mkv|webm|mov|m4v|ts|mpd|avi)(\?|$|#)/i.test(s)) return false;
+      if (/\.(html?|php|aspx?|jsp)(\?|$|#)/i.test(s)) return true;
+      try {
+        const u = new URL(s);
+        return u.pathname.length > 2 && u.pathname.endsWith('/') && !/\/hls\/?$/i.test(u.pathname);
+      } catch {
+        return false;
+      }
+    };
+
+    const emitMerged = (cached = false) => {
+      if (cancelled) return;
+      const seen = new Set<string>();
+      const out: StreamSource[] = [];
+      for (const s of [...latestServerStreams, ...directAddonStreams]) {
+        const k = s.rawUrl || s.url;
+        if (!k || seen.has(k) || isHtmlUrl(k)) continue;
+        seen.add(k);
+        out.push(s);
+      }
+      if (out.length > 0) {
+        receivedAny = true;
+        handlers.onStreams(out, cached);
+      }
+    };
+
+    // Built-in on-device Stremio stream add-ons query from user's REAL browser IP (defeats Render IP blocks!)
+    if (cleanImdb) {
+      const stType = params.type === 'series' ? 'series' : 'movie';
+      const stId = stType === 'series' && params.season && params.episode ? `${cleanImdb}:${params.season}:${params.episode}` : cleanImdb;
+      const builtInAddons = [
+        { name: 'Torrentio', base: 'https://torrentio.strem.fun' },
+        { name: 'MediaFusion', base: 'https://mediafusion.elfhosted.com' },
+        { name: 'Comet', base: 'https://comet.elfhosted.com' },
+      ];
+      for (const a of builtInAddons) {
+        void fetch(`${a.base}/stream/${stType}/${encodeURIComponent(stId)}.json`, { signal: AbortSignal.timeout(9000) })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d: { streams?: Array<{ url?: string; name?: string; title?: string; description?: string }> } | null) => {
+            if (cancelled || !Array.isArray(d?.streams)) return;
+            const found: StreamSource[] = [];
+            for (const s of d.streams) {
+              if (!s?.url || !/^https?:\/\//i.test(s.url) || isHtmlUrl(s.url)) continue;
+              const txt = `${s.name || ''} ${s.title || ''} ${s.description || ''}`;
+              if (/real-?debrid|alldebrid|premiumize|torbox|not[\s._-]*configured|api[\s._-]*key/i.test(txt)) continue;
+              found.push({
+                url: `/api/proxy?url=${encodeURIComponent(s.url)}`,
+                rawUrl: s.url,
+                source: s.name || s.title || a.name,
+                quality: /2160|4k/i.test(txt) ? '4K' : /1080/i.test(txt) ? '1080p' : /720/i.test(txt) ? '720p' : 'Auto',
+                provider: a.name,
+                providerKey: `stremio:${a.name.toLowerCase()}`,
+                ecosystem: 'stremio',
+                tier: 'main',
+                verified: true,
+                isHls: /\.m3u8(\?|$)/i.test(s.url),
+              });
+            }
+            if (found.length > 0) {
+              directAddonStreams.push(...found.slice(0, 8));
+              emitMerged(false);
+            }
+          })
+          .catch(() => {});
+      }
+    }
+
     const runPostFallback = () => {
       if (cancelled || fallbackStarted) return;
       fallbackStarted = true;
@@ -675,10 +751,10 @@ export const godSpeedApi = {
         .then((res) => {
           if (cancelled) return;
           if (res.streams?.length) {
-            receivedAny = true;
-            handlers.onStreams(res.streams, res.cached);
+            latestServerStreams = res.streams;
+            emitMerged(res.cached);
           }
-          handlers.onDone?.(res.streams?.length || 0);
+          handlers.onDone?.(latestServerStreams.length + directAddonStreams.length);
         })
         .catch(() => {
           if (!cancelled) handlers.onError?.();
@@ -694,12 +770,20 @@ export const godSpeedApi = {
         // ignore parse failure
       }
     });
+    es.addEventListener('provider_status', (ev) => {
+      try {
+        const d = JSON.parse((ev as MessageEvent).data);
+        if (Array.isArray(d.statuses)) handlers.onProviderStatus?.(d.statuses);
+      } catch {
+        // ignore
+      }
+    });
     es.addEventListener('streams', (ev) => {
       try {
         const d = JSON.parse((ev as MessageEvent).data);
         if (Array.isArray(d.streams) && d.streams.length > 0) {
-          receivedAny = true;
-          handlers.onStreams(d.streams, d.cached);
+          latestServerStreams = d.streams;
+          emitMerged(d.cached);
         }
       } catch {
         // ignore

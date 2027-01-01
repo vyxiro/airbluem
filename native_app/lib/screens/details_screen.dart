@@ -33,6 +33,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
   String? _loadingEpisodeId;
   String _audioFilter = 'all';
   List<StreamSource> _streams = [];
+  List<Map<String, dynamic>> _providerStatuses = [];
   List<MediaItem> _similar = [];
   int _selectedSeason = 1;
   EpisodeItem? _selectedEpisode;
@@ -145,6 +146,9 @@ class _DetailsScreenState extends State<DetailsScreen> {
       debridApiKey: widget.store.settings.debridApiKey,
       forceRefresh: forceRefresh,
       cascade: cascade,
+      onProviderStatus: (statuses) {
+        if (mounted) setState(() => _providerStatuses = statuses);
+      },
     ).listen(
       (list) {
         if (!mounted) return;
@@ -397,6 +401,42 @@ class _DetailsScreenState extends State<DetailsScreen> {
                   ],
                   if (_showServers) ...[
                     const SizedBox(height: 14),
+                    if (_providerStatuses.isNotEmpty) ...[
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final st in _providerStatuses.take(12))
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(99),
+                                color: Colors.white.withValues(alpha: 0.05),
+                                border: Border.all(
+                                  color: st['state'] == 'links'
+                                      ? AirBluemTheme.success.withValues(alpha: 0.6)
+                                      : st['state'] == 'checking'
+                                          ? AirBluemTheme.primary.withValues(alpha: 0.5)
+                                          : AirBluemTheme.border,
+                                ),
+                              ),
+                              child: Text(
+                                '${st['state'] == 'links' ? '✓' : st['state'] == 'checking' ? '⏳' : st['state'] == 'empty' ? '○' : '✕'} ${st['name']}${(st['count'] is num && (st['count'] as num) > 0) ? ' (${st['count']})' : ''}',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: st['state'] == 'links'
+                                      ? AirBluemTheme.success
+                                      : st['state'] == 'checking'
+                                          ? AirBluemTheme.primary
+                                          : AirBluemTheme.textMuted,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                    ],
                     Row(
                       children: [
                         if (!_loadingServers)

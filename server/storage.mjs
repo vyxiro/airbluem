@@ -59,7 +59,7 @@ export const PREINSTALLED_ADDONS = [
     version: '2.0.0',
     description: 'Fast Stremio movie & series resolver (enable if using a non-blocked endpoint)',
     manifestUrl: 'https://comet.elfhosted.com/manifest.json',
-    enabled: false,
+    enabled: true,
     types: ['movie', 'series'],
     resources: ['stream'],
     catalogs: [],

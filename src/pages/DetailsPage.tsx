@@ -98,6 +98,7 @@ export function DetailsPage() {
   const enrichedForKeyRef = useRef<string>('');
   const lastRecLangRef = useRef<string>('');
   const [resolvingSources, setResolvingSources] = useState(false);
+  const [providerStatuses, setProviderStatuses] = useState<Array<{ key: string; name: string; ecosystem: string; state: string; count: number; latencyMs?: number }>>([]);
   const [selectedLanguage, setSelectedLanguage] = useState<string>('all');
   const [showServers, setShowServers] = useState(false);
   const [trailerUrl, setTrailerUrl] = useState<string | null>(null);
@@ -425,10 +426,26 @@ export function DetailsPage() {
       return out;
     };
 
+    const isHtmlUrl = (raw?: string): boolean => {
+      const s = String(raw || '').trim();
+      if (!s) return true;
+      if (s.startsWith('/api/')) return false;
+      if (/\.(m3u8|mp4|mkv|webm|mov|m4v|ts|mpd|avi)(\?|$|#)/i.test(s)) return false;
+      if (/\.(html?|php|aspx?|jsp)(\?|$|#)/i.test(s)) return true;
+      try {
+        const u = new URL(s);
+        return u.pathname.length > 2 && u.pathname.endsWith('/') && !/\/hls\/?$/i.test(u.pathname);
+      } catch {
+        return false;
+      }
+    };
+
     const rebuildCards = (allStreams: StreamSource[]) => {
       if (cancelled) return;
       latestRaceStreams = allStreams;
-      const merged = [...directStreams, ...allStreams].map((s) => enrichStreamLanguages(s, item.title));
+      const merged = [...directStreams, ...allStreams]
+        .filter((s) => s && !isHtmlUrl(s.rawUrl || s.url))
+        .map((s) => enrichStreamLanguages(s, item.title));
       const byUrl = new Set<string>();
       const deduped: StreamSource[] = [];
       for (const s of merged) {
@@ -463,10 +480,11 @@ export function DetailsPage() {
         .catch(() => {});
     }
 
+    setProviderStatuses([]);
     const unsub = godSpeedApi.subscribeLiveStreams(
       {
         title: item.title,
-        imdbId: item.imdbId,
+        imdbId: item.imdbId && /^tt\d{5,12}$/i.test(item.imdbId) ? item.imdbId : undefined,
         tmdbId: item.tmdbId,
         type: isEpisodic ? item.type : 'movie',
         season: isEpisodic ? ep?.season : undefined,
@@ -475,6 +493,9 @@ export function DetailsPage() {
         qualityProfile: state?.settings.qualityProfile || 'auto',
       },
       {
+        onProviderStatus: (statuses) => {
+          if (!cancelled) setProviderStatuses(statuses);
+        },
         onStreams: (streams) => {
           rebuildCards(streams);
         },
@@ -837,6 +858,34 @@ export function DetailsPage() {
           {/* Zero-Clutter Collapsible Servers Strip (hidden by default for clean NetMirror hero) */}
           {showServers && (
           <section aria-label="Sources">
+            {providerStatuses.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
+                {providerStatuses.slice(0, 12).map((st) => (
+                  <span
+                    key={st.key}
+                    className="badge outline"
+                    style={{
+                      fontSize: 10.5,
+                      borderColor:
+                        st.state === 'links'
+                          ? 'rgba(52,211,153,0.55)'
+                          : st.state === 'checking'
+                            ? 'rgba(255,107,157,0.45)'
+                            : 'rgba(255,255,255,0.14)',
+                      color:
+                        st.state === 'links'
+                          ? '#6ee7b7'
+                          : st.state === 'checking'
+                            ? '#ffb3cd'
+                            : 'var(--text-muted)',
+                    }}
+                  >
+                    {st.state === 'links' ? '✓' : st.state === 'checking' ? '⏳' : st.state === 'empty' ? '○' : '✕'} {st.name}
+                    {st.count > 0 ? ` (${st.count})` : ''}
+                  </span>
+                ))}
+              </div>
+            )}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 12 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span style={{ fontSize: 16, fontWeight: 700 }}>Sources</span>

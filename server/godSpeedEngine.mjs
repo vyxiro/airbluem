@@ -9,6 +9,7 @@ import { runNuvioScraper } from './nuvioEngine.mjs';
 import {
   encodeBase64UrlJson,
   isAllowedPublicUrl,
+  isProbableHtmlPageUrl,
   prewarmStreamUrl,
   resolveMagicStreamUrl,
   unpackProxyTarget,
@@ -684,11 +685,18 @@ export async function probeStreamsBatch(streams, concurrency = 10) {
   return rankStreamsList(results.filter(Boolean));
 }
 
+export function sanitizeImdbId(raw) {
+  const s = String(raw || '').trim();
+  if (/^tt\d{5,12}$/i.test(s)) return s.toLowerCase();
+  const m = s.match(/\b(tt\d{5,12})\b/i);
+  return m ? m[1].toLowerCase() : '';
+}
+
 export async function ensureMediaIds({ title, imdbId, tmdbId, type, year }) {
   const out = {
     title: String(title || '').trim(),
-    imdbId: imdbId ? String(imdbId) : '',
-    tmdbId: tmdbId ? String(tmdbId) : '',
+    imdbId: sanitizeImdbId(imdbId),
+    tmdbId: tmdbId && /^\d+$/.test(String(tmdbId).trim()) ? String(tmdbId).trim() : '',
     year: year && Number(year) >= 1900 ? Number(year) : undefined,
     type: type === 'series' || type === 'tv' ? 'series' : type === 'anime' ? 'anime' : 'movie',
   };
@@ -746,7 +754,7 @@ export async function ensureMediaIds({ title, imdbId, tmdbId, type, year }) {
 function normalizeSkyStreamList(rawStreams, plugin) {
   if (!Array.isArray(rawStreams)) return [];
   return rawStreams
-    .filter((s) => s && s.url && !String(s.url).startsWith('magnet:'))
+    .filter((s) => s && s.url && !String(s.url).startsWith('magnet:') && !isProbableHtmlPageUrl(s.rawUrl || s.url))
     .map((s) => ({
       url: resolveMagicStreamUrl(String(s.url), s.headers || null),
       rawUrl: String(s.rawUrl || s.url),
@@ -1336,18 +1344,31 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
   const deadUrls = new Set();
   const rawFallbackCandidates = [];
   const pendingProbes = [];
+  const providerStatusMap = new Map();
   let accumulated = [];
   let prewarmedTopUrl = '';
+
+  const emitProviderStatus = (key, patch) => {
+    const prev = providerStatusMap.get(key) || {
+      key,
+      name: patch.name || key.split(':')[1] || key,
+      ecosystem: detectStreamEcosystem(key),
+      state: 'checking',
+      count: 0,
+    };
+    providerStatusMap.set(key, { ...prev, ...patch });
+    broadcast({ type: 'provider_status', statuses: Array.from(providerStatusMap.values()) });
+  };
 
   const processBatch = (rawList) => {
     if (!rawList || rawList.length === 0) return;
     const unique = [];
     for (const s of rawList) {
       const k = s.rawUrl || s.url;
-      if (!k || seenUrls.has(k) || deadUrls.has(k)) continue;
+      if (!k || seenUrls.has(k) || deadUrls.has(k) || isProbableHtmlPageUrl(k)) continue;
       seenUrls.add(k);
       unique.push(s);
-      if (rawFallbackCandidates.length < 8 && /^https?:\/\//i.test(k) && !/\.(html|php)(\?|$)/i.test(k)) {
+      if (rawFallbackCandidates.length < 10 && /^https?:\/\//i.test(k) && !isProbableHtmlPageUrl(k)) {
         const langMeta = detectStreamLanguages({ ...s, rawUrl: k });
         rawFallbackCandidates.push({
           ...s,
@@ -1357,8 +1378,8 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
           languages: s.languages?.length ? s.languages : langMeta.languages,
           isDualAudio: Boolean(s.isDualAudio || langMeta.isDualAudio),
           verified: false,
-          latencyMs: 2800,
-          speedLabel: 'Mirror',
+          latencyMs: null,
+          speedLabel: 'Unverified',
           ecosystem: detectStreamEcosystem(s.providerKey || ''),
           tier: tierMap.get(s.providerKey) || 'main',
         });
@@ -1409,19 +1430,42 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
     }
   };
 
+  const runTaskWithStatus = async (t, timeoutMs) => {
+    const t0 = Date.now();
+    emitProviderStatus(t.key, { name: t.name, ecosystem: detectStreamEcosystem(t.key), state: 'checking', count: 0 });
+    try {
+      const raw = await Promise.race([
+        t.run().catch(() => []),
+        new Promise((r) => setTimeout(() => r(null), timeoutMs)),
+      ]);
+      if (raw === null) {
+        emitProviderStatus(t.key, { state: 'failed', latencyMs: Date.now() - t0 });
+        return [];
+      }
+      const list = Array.isArray(raw) ? raw : [];
+      emitProviderStatus(t.key, {
+        state: list.length > 0 ? 'links' : 'empty',
+        count: list.length,
+        latencyMs: Date.now() - t0,
+      });
+      return list;
+    } catch {
+      emitProviderStatus(t.key, { state: 'failed', latencyMs: Date.now() - t0 });
+      return [];
+    }
+  };
+
   const runBounded = async (list, capMs) => {
     const deadline = Date.now() + capMs;
     // Keep concurrency gentle on 0.5-CPU Render free tier so JS VM tasks never starve the event loop!
-    const workerCount = Math.min(LOW_MEM_MODE ? 4 : 10, list.length);
+    const workerCount = Math.min(LOW_MEM_MODE ? 5 : 10, list.length);
     let idx = 0;
     const workers = Array.from({ length: workerCount }, async () => {
       while (idx < list.length && Date.now() < deadline) {
         const t = list[idx++];
-        const rem = Math.max(800, deadline - Date.now());
-        const raw = await Promise.race([
-          t.run().catch(() => []),
-          new Promise((r) => setTimeout(() => r([]), Math.min(rem, 5500))),
-        ]);
+        const rem = Math.max(1200, deadline - Date.now());
+        const perTaskTimeout = t.key.startsWith('sky:') ? Math.min(rem, 9500) : Math.min(rem, 6500);
+        const raw = await runTaskWithStatus(t, perTaskTimeout);
         processBatch(raw);
       }
     });
@@ -1434,21 +1478,12 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
   // Fast-Lane Sprint (t=0): launch empirically fastest Movy + MovieBlast + NetMirror + Castle TV
   // independently of bounded queue so a slow Stremio/VM plugin can NEVER delay first verified mirror!
   const fastLane = [];
-  if (enriched.tmdbId) {
-    for (const id of ['movy', 'movieblast']) {
-      const t = tasks.find((x) => x.key === `nuvio:${id}`);
-      if (t) {
-        fastLane.push(
-          t.run().then((raw) => processBatch(raw)).catch(() => {}),
-        );
-      }
-    }
-  }
-  for (const pkg of ['com.netmirror.skystream', 'com.igris.repo.castletv']) {
-    const t = tasks.find((x) => x.key === `sky:${pkg}`);
+  for (const key of ['nuvio:movy', 'nuvio:movieblast', 'sky:com.netmirror.skystream', 'sky:com.igris.repo.castletv']) {
+    const t = tasks.find((x) => x.key === key);
     if (t) {
+      const cap = key.startsWith('sky:') ? 11000 : 7000;
       fastLane.push(
-        t.run().then((raw) => processBatch(raw)).catch(() => {}),
+        runTaskWithStatus(t, cap).then((raw) => processBatch(raw)),
       );
     }
   }
@@ -1457,14 +1492,14 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
   if (fastLane.length > 0) {
     await Promise.race([
       Promise.allSettled(fastLane),
-      new Promise((r) => setTimeout(r, LOW_MEM_MODE ? 3800 : 2800)),
+      new Promise((r) => setTimeout(r, LOW_MEM_MODE ? 4500 : 3200)),
     ]);
   }
 
   // Remaining Wave 1 (skip keys already launched in Fast-Lane so we never double-hit!)
   const fastKeys = new Set(['nuvio:movy', 'nuvio:movieblast', 'sky:com.netmirror.skystream', 'sky:com.igris.repo.castletv']);
   const wave1Remaining = wave1.filter((t) => !fastKeys.has(t.key));
-  await runBounded(wave1Remaining, LOW_MEM_MODE ? 5500 : 4200);
+  await runBounded(wave1Remaining, LOW_MEM_MODE ? 8500 : 6500);
 
   // Run Wave 2/3 when needed (and wait for any in-flight Fast-Lane tasks if still 0 verified)
   if (accumulated.length === 0 && fastLane.length > 0) {

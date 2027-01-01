@@ -17,8 +17,8 @@ import {
 } from './storage.mjs';
 import { applyDohSettings, getDohStatus } from './dohResolver.mjs';
 import { invokeSkyPlugin, resolveRepoUrl } from './skyJsEngine.mjs';
-import { isAllowedPublicUrl, resolveMagicStreamUrl, srtToVtt, shiftVttTimestamps, getInlineM3u8 } from './proxy.mjs';
-import { ensureMediaIds, rankStreamsList, detectStreamLanguages, scoreTitleMatch, shouldCacheSearchSections, getSkySearchPriorityScore, planSearchExtensions, interleaveEcosystemTasks, detectStreamEcosystem } from './godSpeedEngine.mjs';
+import { isAllowedPublicUrl, isProbableHtmlPageUrl, resolveMagicStreamUrl, srtToVtt, shiftVttTimestamps, getInlineM3u8 } from './proxy.mjs';
+import { ensureMediaIds, rankStreamsList, detectStreamLanguages, scoreTitleMatch, shouldCacheSearchSections, getSkySearchPriorityScore, planSearchExtensions, interleaveEcosystemTasks, detectStreamEcosystem, sanitizeImdbId } from './godSpeedEngine.mjs';
 import { findFfmpegBins, inspectMediaStream } from './vlcEngine.mjs';
 import { handlePosterProxy } from './posterProxy.mjs';
 
@@ -288,6 +288,12 @@ async function run() {
     ['skystream', 'nuvio', 'stremio'],
     'Wave 1 must interleave 1 SkyStream : 1 Nuvio : 1 Stremio',
   );
+
+  // Verify HTML webpage URL rejection (ONE PIECE MoviesDrive bug) & IMDb ID sanitization (Cliff Booth #36408401 bug)
+  assert.equal(isProbableHtmlPageUrl('https://new8.moviesdrive.cyou/one-piece-2026-season-2-hindi-dd5-1-english-netflix-series-480p-720p-1080p-web-dl-x264-esubs-complete-web-series/'), true, 'Must reject MoviesDrive HTML webpage URL');
+  assert.equal(isProbableHtmlPageUrl('https://cdn.example.com/movie/index.m3u8?token=abc'), false, 'Must allow valid HLS stream URL');
+  assert.equal(sanitizeImdbId('#36408401'), '', 'Must strip malformed non-tt IMDb ID');
+  assert.equal(sanitizeImdbId('tt0903747'), 'tt0903747', 'Must preserve valid IMDb ID');
 
   console.log(
     `All AirBluem v3.9 tests passed! (ext: ${state.extensions.length}, nuvio: ${state.nuvioPlugins.length} across ${state.nuvioRepos.length} repos, addons: ${state.addons.length}, cs3Repos: ${CLOUDSTREAM_REPOS.length})`,

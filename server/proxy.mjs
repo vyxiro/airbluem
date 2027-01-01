@@ -619,10 +619,34 @@ function sendBufferEntry(res, entry, rangeHeader) {
   return true;
 }
 
+export function isProbableHtmlPageUrl(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  if (!s) return true;
+  if (s.startsWith('/api/')) return false;
+  if (/^magnet:/i.test(s)) return true;
+  if (/\.(m3u8|mp4|mkv|webm|mov|m4v|ts|mpd|avi)(\?|$|#)/i.test(s)) return false;
+  if (/\.(html?|php|aspx?|jsp)(\?|$|#)/i.test(s)) return true;
+  try {
+    const u = new URL(s);
+    const p = u.pathname || '/';
+    if (p === '/' || (p.length > 2 && p.endsWith('/') && !/\/hls\/?$/i.test(p))) return true;
+    if (/\/(?:movie|movies|series|show|shows|watch|episode|season|category|tag)\/[^/]+$/i.test(p) && !u.searchParams.has('token')) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export async function handleMediaProxy(req, res) {
   const targetUrl = String(req.query.url || '');
   if (!isAllowedPublicUrl(targetUrl)) {
     res.status(400).json({ error: 'Invalid or disallowed proxy URL' });
+    return;
+  }
+  if (isProbableHtmlPageUrl(targetUrl)) {
+    res.status(415).json({ error: 'Upstream URL is a webpage, not a playable video stream' });
     return;
   }
 
