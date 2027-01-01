@@ -11,12 +11,41 @@ const DEFAULT_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 const skyHttpPool = new Agent({
-  connections: 64,
+  connections: 36,
   pipelining: 1,
   keepAliveTimeout: 30_000,
   keepAliveMaxTimeout: 60_000,
-  connect: { timeout: 5000, lookup: airbluemDnsLookup },
+  connect: { timeout: 5000, family: 4, lookup: airbluemDnsLookup },
 });
+
+// Per-plugin concurrency limiter so one chatty plugin (e.g. NetMirror spawning 20+ api2.imdb3.shop calls)
+// can NEVER starve the shared socket pool or 0.5-CPU Render container!
+const pluginInflight = new Map();
+const pluginWaiters = new Map();
+const MAX_CONCURRENT_PER_PLUGIN = 5;
+
+async function withPluginSlot(source, fn) {
+  const cur = pluginInflight.get(source) || 0;
+  if (cur >= MAX_CONCURRENT_PER_PLUGIN) {
+    await new Promise((resolve) => {
+      const q = pluginWaiters.get(source) || [];
+      q.push(resolve);
+      pluginWaiters.set(source, q);
+    });
+  }
+  pluginInflight.set(source, (pluginInflight.get(source) || 0) + 1);
+  try {
+    return await fn();
+  } finally {
+    const next = Math.max(0, (pluginInflight.get(source) || 1) - 1);
+    pluginInflight.set(source, next);
+    const q = pluginWaiters.get(source);
+    if (q && q.length > 0) {
+      const wake = q.shift();
+      wake();
+    }
+  }
+}
 
 const skyCodeCache = new Map();
 const MAX_SKY_CODE_CACHE = 18;
@@ -74,6 +103,7 @@ async function safeHttpRequest(method, url, headers = {}, body = undefined, sour
   if (!isAllowedPublicUrl(url)) {
     throw new Error(`Blocked or invalid URL: ${url}`);
   }
+  return withPluginSlot(source, async () => {
   const reqHeaders = { 'User-Agent': DEFAULT_UA };
   if (headers && typeof headers === 'object') {
     for (const [k, v] of Object.entries(headers)) {
@@ -119,6 +149,7 @@ async function safeHttpRequest(method, url, headers = {}, body = undefined, sour
   } finally {
     clearTimeout(timer);
   }
+  });
 }
 
 function queryCheerio($, root, selector) {

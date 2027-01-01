@@ -22,12 +22,49 @@ const DEFAULT_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 export const httpPool = new Agent({
-  connections: 64,
+  connections: 48,
   pipelining: 1,
   keepAliveTimeout: 30_000,
   keepAliveMaxTimeout: 60_000,
-  connect: { timeout: 5000, lookup: airbluemDnsLookup },
+  connect: { timeout: 5000, family: 4, lookup: airbluemDnsLookup },
 });
+
+function normalizeHeadersInit(initHeaders) {
+  const out = { 'User-Agent': DEFAULT_UA };
+  if (!initHeaders) return out;
+  if (typeof initHeaders.forEach === 'function') {
+    initHeaders.forEach((v, k) => {
+      if (v != null && String(k).toLowerCase() !== 'host') out[String(k)] = String(v);
+    });
+    return out;
+  }
+  if (Array.isArray(initHeaders)) {
+    for (const pair of initHeaders) {
+      if (Array.isArray(pair) && pair.length >= 2 && String(pair[0]).toLowerCase() !== 'host') {
+        out[String(pair[0])] = String(pair[1]);
+      }
+    }
+    return out;
+  }
+  if (typeof initHeaders === 'object') {
+    for (const [k, v] of Object.entries(initHeaders)) {
+      if (v != null && k.toLowerCase() !== 'host') out[k] = String(v);
+    }
+  }
+  return out;
+}
+
+function makeMemoryStorage() {
+  const store = new Map();
+  return {
+    getItem: (k) => (store.has(String(k)) ? store.get(String(k)) : null),
+    setItem: (k, v) => { store.set(String(k), String(v)); },
+    removeItem: (k) => { store.delete(String(k)); },
+    clear: () => { store.clear(); },
+    key: (i) => Array.from(store.keys())[i] ?? null,
+    get length() { return store.size; },
+  };
+}
 
 const nuvioCodeCache = new Map();
 const MAX_NUVIO_CODE_CACHE = 24;
@@ -183,11 +220,17 @@ export async function runNuvioScraper({
   };
 
   const moduleObj = { exports: {} };
+  const memLocal = makeMemoryStorage();
+  const memSession = makeMemoryStorage();
   const sandbox = {
     globalThis: null,
     global: null,
     window: null,
     self: null,
+    __dirname: '/',
+    __filename: `/nuvio_${scraperId}.js`,
+    localStorage: memLocal,
+    sessionStorage: memSession,
     module: moduleObj,
     exports: moduleObj.exports,
     SCRAPER_ID: scraperId,
@@ -250,7 +293,10 @@ export async function runNuvioScraper({
       throw new Error(`Unsupported require("${mod}") in Nuvio sandbox`);
     },
     fetch: async (url, init = {}) => {
-      const target = String(url);
+      const target = typeof url === 'string' ? url : (url && typeof url === 'object' && url.url ? String(url.url) : String(url));
+      const reqMethod = init?.method || (url && typeof url === 'object' && url.method) || 'GET';
+      const reqHeadersInput = init?.headers || (url && typeof url === 'object' && url.headers) || null;
+      const reqBody = init?.body !== undefined ? init.body : (url && typeof url === 'object' ? url.body : undefined);
       if (target.startsWith('https://api.themoviedb.org/3/')) {
         const hasQueryKey = /[?&]api_key=[^&]+/.test(target) && !target.includes('api_key=&') && !target.endsWith('api_key=');
         if (!tmdbKey && !hasQueryKey) {
@@ -258,17 +304,17 @@ export async function runNuvioScraper({
         }
       }
       if (!isAllowedPublicUrl(target)) {
-        return { ok: false, status: 0, statusText: 'Blocked URL', url: target, headers: new Headers(), text: async () => '', json: async () => null };
+        return { ok: false, status: 0, statusText: 'Blocked URL', url: target, headers: new Headers(), text: async () => '', json: async () => null, clone: function () { return this; } };
       }
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), Math.min(timeoutMs, 6500));
       try {
-        const headers = { 'User-Agent': DEFAULT_UA, ...(init.headers || {}) };
+        const headers = normalizeHeadersInit(reqHeadersInput);
         const res = await undiciFetch(target, {
           dispatcher: httpPool,
-          method: init.method || 'GET',
+          method: reqMethod,
           headers,
-          body: init.body,
+          body: reqBody,
           redirect: 'follow',
           signal: ctrl.signal,
         });
@@ -306,18 +352,21 @@ export async function runNuvioScraper({
           text = matchedHref ? `<a href="${matchedHref}">${metaHint.title}</a>` : '';
         }
 
-        return {
+        const makeResObj = () => ({
           ok: res.ok,
           status: res.status,
           statusText: res.statusText,
           url: res.url,
           headers: res.headers,
+          bodyUsed: false,
           text: async () => text,
           json: async () => JSON.parse(text),
           arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength),
-        };
+          clone: () => makeResObj(),
+        });
+        return makeResObj();
       } catch (e) {
-        return { ok: false, status: 0, statusText: e.message, url: target, headers: new Headers(), text: async () => '', json: async () => null };
+        return { ok: false, status: 0, statusText: e.message, url: target, headers: new Headers(), text: async () => '', json: async () => null, clone: function () { return this; } };
       } finally {
         clearTimeout(timer);
       }

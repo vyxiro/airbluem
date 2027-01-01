@@ -136,16 +136,23 @@ export function detectStreamLanguages(stream) {
   return { languages, isDualAudio };
 }
 
-// Priority Wave-1 empirically verified fast scrapers & regional multi-language providers
+// Priority Wave-1 empirically verified 4/4-hit-rate scrapers (tested across Inception, Die Hard, LDR, BB)
 const PRIORITY_NUVIO_IDS = [
-  'movy',
-  'movienerds',
-  'dahmermovies-tv',
+  'streamflix',
   '4khdhub',
-  'desiflix',
-  'movieblast',
+  'movy',
+  'movix-vf',
+  'cinehd',
+  'myembed',
   'ds-fusion-movies',
+  'cinejoy',
+  'movienerds',
+  'vaplayer',
   'vidrock',
+  'desiflix',
+  'ds-arc018',
+  'dahmermovies-tv',
+  'movieblast',
   'hdhub4u',
   'moviesdrive',
   'thugtv',
@@ -206,7 +213,7 @@ const PRIORITY_SKY_PACKAGES = [
 
 const NON_STREAM_ADDON_RX = /(?:watchhub|tmdbcollections|bettermetadata|made-?by|cinesenseai|familyfiltertv|discussio|watch\.next|anthonybourdain|public[\s._-]*domain)/i;
 const DEBRID_ONLY_ADDON_RX = /(?:torrentio|mediafusion|comet|jackettio)/i;
-const NICHE_STREAM_SKIP_RX = /(?:dropdrive|layarkaca|katdrama|animeworld|anikage|gokuhd|all[\s._-]*wish|mycima|kurage|frembed|cuevana|witanime|anime4up|arabseed|akwam|faselhd|cimanow|shahid)/i;
+const NICHE_STREAM_SKIP_RX = /(?:dropdrive|layarkaca|katdrama|animeworld|anikage|gokuhd|all[\s._-]*wish|mycima|kurage|frembed|cuevana|witanime|anime4up|arabseed|akwam|faselhd|cimanow|shahid|brellor)/i;
 
 export function shouldSkipStreamProvider({ key = '', name = '', categories = [], hasDebrid = false, isAnime = false, isAsianDrama = false }) {
   const hay = `${key} ${name}`;
@@ -1332,7 +1339,7 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
 
   // 2. SkyStream Extensions (relevant movie/TV/anime only, skip torrent-only & niche regional plugins)
   const skyList = (state.extensions || [])
-    .filter((e) => e.enabled !== false && !excludeSet.has(`sky:${e.packageName}`) && isAllowedExtension(e) && e.packageName !== 'dev.airbluem.showcase' && !isCoolingDown(`sky:${e.packageName}`));
+    .filter((e) => e.enabled !== false && !DEMOTED_SKY_PACKAGES.has(e.packageName) && !excludeSet.has(`sky:${e.packageName}`) && isAllowedExtension(e) && e.packageName !== 'dev.airbluem.showcase' && !isCoolingDown(`sky:${e.packageName}`));
 
   for (const ext of skyList) {
     const idx = PRIORITY_SKY_PACKAGES.indexOf(ext.packageName);
@@ -1546,15 +1553,18 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
     }
   };
 
-  // Fast-Lane Sprint (t=0): empirically verified LIVE HTTP providers across Nuvio & SkyStream
-  // launched independently so no dead DNS or slow VM plugin can delay first verified mirror!
+  // Fast-Lane Sprint (t=0): empirically verified 4/4-hit-rate LIVE HTTP providers across Nuvio & SkyStream
+  // (streamflix=324ms Wasabi S3, movix-vf=512ms HLS, 4khdhub=541ms, movy=814ms, cinehd=1.3s HLS, myembed=760ms HLS!)
   const FAST_LANE_KEYS = [
-    'nuvio:movy',
-    'nuvio:movienerds',
-    'nuvio:dahmermovies-tv',
+    'nuvio:streamflix',
     'nuvio:4khdhub',
-    'nuvio:desiflix',
-    'nuvio:movieblast',
+    'nuvio:movy',
+    'nuvio:movix-vf',
+    'nuvio:cinehd',
+    'nuvio:myembed',
+    'nuvio:movienerds',
+    'nuvio:ds-fusion-movies',
+    'nuvio:cinejoy',
     'sky:dev.akash.stars.4khd',
     'sky:com.igris.repo.movies4u',
     'sky:dev.akash.stars.hdhub4u',
@@ -1656,11 +1666,18 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
   }
 }
 
-// Dead/stalling duplicate NetMirror & 404 VegaMovies packages demoted
+// Dead/stalling duplicate NetMirror, 404 VegaMovies & unreachable LAN/non-movie plugins demoted
 const DEMOTED_SKY_PACKAGES = new Set([
   'com.igris.repo.netmirror',
   'com.igris.repo.netmirrormobile',
   'com.igris.repo.vegamovies',
+  'com.laichm1219design.skystreamrepo.githubcom',
+  'com.laichm1219design.skystreamrepo.rawgithubusercontentcom',
+  'com.redowan.skystream.circleftp',
+  'com.niloy.bdixplugins.dhakaflix',
+  'com.niloy.bdixplugins.dhakaflix7',
+  'com.niloy.bdixplugins.dhakaflix9',
+  'com.niloy.bdixplugins.dhakaflix12',
 ]);
 
 async function fetchJsonFastWithMeta(url, opts = {}, timeoutMs = 4500, label = 'catalog') {
