@@ -1101,7 +1101,7 @@ app.get('/api/streams/live', requireHumanOnPublicCloud, async (req, res) => {
   req.on('close', () => ac.abort());
 
   try {
-    const { title = '', imdbId = '', tmdbId = '', type = 'movie', year, season, episode, description = '', qualityProfile = 'auto', language = '', cascade = '' } = req.query;
+    const { title = '', imdbId = '', tmdbId = '', type = 'movie', year, season, episode, description = '', qualityProfile = 'auto', language = '', cascade = '', excludeKeys = '' } = req.query;
     await runFastStreamsEngine(
       {
         title: String(title),
@@ -1114,6 +1114,7 @@ app.get('/api/streams/live', requireHumanOnPublicCloud, async (req, res) => {
         description: String(description),
         language: String(language || ''),
         cascade: String(cascade || ''),
+        excludeKeys: String(excludeKeys || ''),
         qualityProfile: String(qualityProfile || 'auto'),
         debridProvider: profile?.settings?.debridProvider || 'none',
         debridApiKey: profile?.settings?.debridApiKey || '',

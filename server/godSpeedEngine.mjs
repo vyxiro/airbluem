@@ -204,8 +204,20 @@ const PRIORITY_SKY_PACKAGES = [
   'com.cinehd.skystream',
 ];
 
-const NON_STREAM_ADDON_RX = /(?:watchhub|tmdbcollections|bettermetadata|made-?by|cinesenseai|familyfiltertv|discussio|watch\.next|anthonybourdain|publicdomain)/i;
+const NON_STREAM_ADDON_RX = /(?:watchhub|tmdbcollections|bettermetadata|made-?by|cinesenseai|familyfiltertv|discussio|watch\.next|anthonybourdain|public[\s._-]*domain)/i;
 const DEBRID_ONLY_ADDON_RX = /(?:torrentio|mediafusion|comet|jackettio)/i;
+const NICHE_STREAM_SKIP_RX = /(?:dropdrive|layarkaca|katdrama|animeworld|anikage|gokuhd|all[\s._-]*wish)/i;
+
+export function shouldSkipStreamProvider({ key = '', name = '', categories = [], hasDebrid = false, isAnime = false, isAsianDrama = false }) {
+  const hay = `${key} ${name}`;
+  if (NON_STREAM_ADDON_RX.test(hay)) return true;
+  if (!hasDebrid && DEBRID_ONLY_ADDON_RX.test(hay)) return true;
+  const cats = (categories || []).map((c) => String(c).toLowerCase());
+  const isAnimeOnly = cats.length > 0 && cats.every((c) => c.includes('anime'));
+  if (!isAnime && isAnimeOnly) return true;
+  if (!isAnime && !isAsianDrama && NICHE_STREAM_SKIP_RX.test(hay)) return true;
+  return false;
+}
 
 const NON_GLOBAL_REPOS = new Set([
   'Arabic Nuvio | الإضافات العربية الشاملة',
@@ -1190,6 +1202,15 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
   const episode = params.episode ? Number(params.episode) : undefined;
   const tmdbKey = params.tmdbKey || state.settings?.tmdbApiKey || '';
   const isDeepCascade = String(params.cascade || '').toLowerCase() === 'deep';
+  const excludeSet = new Set(
+    Array.isArray(params.excludeKeys)
+      ? params.excludeKeys.map((k) => String(k || '').trim()).filter(Boolean)
+      : String(params.excludeKeys || '')
+          .split(',')
+          .map((k) => k.trim())
+          .filter(Boolean),
+  );
+  const hasExcludeKeys = excludeSet.size > 0;
   const qualityProfile = ['tv_hq', 'data_saver', 'auto'].includes(params.qualityProfile)
     ? params.qualityProfile
     : state.settings?.qualityProfile || 'auto';
@@ -1200,12 +1221,13 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
 
   const cacheKey = `${buildStreamCacheKey({ ...enriched, season, episode })}:${qualityProfile}${debrid ? ':rd' : ''}`;
   const cached = streamResultCache.get(cacheKey);
-  if (cached && cached.length > 0 && !params._forceBgRefresh && !isDeepCascade) {
+  if (cached && cached.length > 0 && !params._forceBgRefresh && !isDeepCascade && !hasExcludeKeys) {
     const meta = streamResultMeta.get(cacheKey);
     const isFresh = meta && Date.now() - meta.at < STREAM_FRESH_TTL_MS;
     void prewarmStreamUrl(cached[0].url, cached[0].headers);
     onEvent({ type: 'meta', media: enriched });
     onEvent({ type: 'streams', streams: cached, cached: true, stale: !isFresh });
+    onEvent({ type: 'phase', phase: 'done', label: 'Instant cache', checkedCount: cached.length, totalAvailable: cached.length });
     onEvent({ type: 'done', total: cached.length, cached: true });
     // Stale-While-Revalidate: serve instant <50ms hit, refresh expiring tokens quietly in background!
     if (!isFresh && !activeStreamRaces.has(cacheKey)) {
@@ -1216,8 +1238,8 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
 
   onEvent({ type: 'meta', media: enriched });
 
-  // Coalesce concurrent requests/prewarms for the exact same title into ONE race!
-  const existingRace = activeStreamRaces.get(cacheKey);
+  // Coalesce concurrent identical requests/prewarms into ONE race (skip coalescing for additive excludeKeys deep scans!)
+  const existingRace = !hasExcludeKeys ? activeStreamRaces.get(cacheKey) : null;
   if (existingRace) {
     existingRace.listeners.add(onEvent);
     if (existingRace.latest.length > 0) {
@@ -1247,14 +1269,23 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
 
   // Gather ALL enabled Movie/TV/Anime providers sorted by God-Speed score
   const tasks = [];
+  const metaHay = `${enriched.title || ''} ${params.description || ''} ${enriched.originalLanguage || ''}`;
+  const looksLikeAnime =
+    enriched.type === 'anime' ||
+    /attack on titan|naruto|one piece|bleach|jujutsu|demon slayer|solo leveling|my hero|dragon ball|death note|hunter x hunter|chainsaw man|frieren|\banime\b/i.test(metaHay);
+  const looksLikeAsianDrama =
+    /\b(kdrama|k-drama|korean|dorama|cdrama|j-drama)\b/i.test(metaHay) ||
+    ['ko', 'zh', 'ja', 'th', 'id'].includes(String(enriched.originalLanguage || '').toLowerCase());
 
   // 1. Nuvio Scrapers (fast HTTP direct extractors)
   if (enriched.tmdbId) {
     const nuvioType = enriched.type === 'series' ? 'tv' : enriched.type === 'anime' ? 'tv' : 'movie';
     const eligibleNuvio = (state.nuvioPlugins || []).filter((p) => {
       if (p.enabled === false) return false;
+      if (excludeSet.has(`nuvio:${p.id}`)) return false;
       if (!isAllowedNuvioScraper(p)) return false;
       if (DEMOTED_NUVIO_IDS.has(p.id)) return false;
+      if (shouldSkipStreamProvider({ key: `nuvio:${p.id}`, name: p.name, hasDebrid: Boolean(debrid), isAnime: looksLikeAnime, isAsianDrama: looksLikeAsianDrama })) return false;
       if (isCoolingDown(`nuvio:${p.id}`)) return false;
       if (/^hans-(?:[3-9]|\d{2})$/.test(p.id)) return false;
       const inPriority = PRIORITY_NUVIO_IDS.includes(p.id);
@@ -1298,20 +1329,15 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
     }
   }
 
-  // 2. SkyStream Extensions (priority top 18 + anime filter if anime)
+  // 2. SkyStream Extensions (relevant movie/TV/anime only, skip torrent-only & niche regional plugins)
   const skyList = (state.extensions || [])
-    .filter((e) => e.enabled !== false && isAllowedExtension(e) && e.packageName !== 'dev.airbluem.showcase' && !isCoolingDown(`sky:${e.packageName}`));
+    .filter((e) => e.enabled !== false && !excludeSet.has(`sky:${e.packageName}`) && isAllowedExtension(e) && e.packageName !== 'dev.airbluem.showcase' && !isCoolingDown(`sky:${e.packageName}`));
 
   for (const ext of skyList) {
     const idx = PRIORITY_SKY_PACKAGES.indexOf(ext.packageName);
     const cats = (ext.categories || []).map((c) => String(c).toLowerCase());
     const isAnimeOnly = cats.length > 0 && cats.every((c) => c.includes('anime'));
-    const looksLikeAnime =
-      enriched.type === 'anime' ||
-      /attack on titan|naruto|one piece|bleach|jujutsu|demon slayer|solo leveling|my hero|dragon ball|death note|hunter x hunter|chainsaw man|frieren|anime/i.test(
-        `${enriched.title || ''} ${params.description || ''}`,
-      );
-    if (!looksLikeAnime && isAnimeOnly) continue;
+    if (shouldSkipStreamProvider({ key: `sky:${ext.packageName}`, name: ext.name, categories: ext.categories, hasDebrid: Boolean(debrid), isAnime: looksLikeAnime, isAsianDrama: looksLikeAsianDrama })) continue;
     if (enriched.type === 'anime' && !isAnimeOnly && idx === -1) continue;
 
     const priority = getProviderPriorityScore(`sky:${ext.packageName}`, idx === -1 ? 999 : idx);
@@ -1325,10 +1351,8 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
 
   // 3. Stremio HTTP-stream add-ons (skip metadata/catalog-only & non-Debrid torrent-only addons)
   const streamAddons = (state.addons || []).filter((a) => {
-    if (a.enabled === false || !isAllowedAddon(a)) return false;
-    const idAndName = `${a.id || ''} ${a.name || ''} ${a.manifestUrl || ''}`;
-    if (NON_STREAM_ADDON_RX.test(idAndName)) return false;
-    if (!debrid && DEBRID_ONLY_ADDON_RX.test(idAndName)) return false;
+    if (a.enabled === false || excludeSet.has(`stremio:${a.id}`) || !isAllowedAddon(a)) return false;
+    if (shouldSkipStreamProvider({ key: `stremio:${a.id}`, name: `${a.name || ''} ${a.manifestUrl || ''}`, hasDebrid: Boolean(debrid), isAnime: looksLikeAnime, isAsianDrama: looksLikeAsianDrama })) return false;
     return (a.resources || []).some((r) => (typeof r === 'string' ? r === 'stream' : r?.name === 'stream'));
   });
   for (const addon of streamAddons.slice(0, 6)) {
@@ -1343,9 +1367,9 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
   // Balanced 1:1:1 interleaving across SkyStream, Nuvio & Stremio so no single ecosystem dominates Wave 1!
   const orderedTasks = interleaveEcosystemTasks(tasks);
 
-  const wave1 = orderedTasks.slice(0, LOW_MEM_MODE ? 18 : 24);
-  const wave2 = orderedTasks.slice(LOW_MEM_MODE ? 18 : 24, LOW_MEM_MODE ? 36 : 45);
-  const wave3 = orderedTasks.slice(LOW_MEM_MODE ? 36 : 45, LOW_MEM_MODE ? 54 : 60);
+  const wave1 = orderedTasks.slice(0, LOW_MEM_MODE ? 16 : 24);
+  const wave2 = orderedTasks.slice(LOW_MEM_MODE ? 16 : 24, LOW_MEM_MODE ? 34 : 45);
+  const wave3 = orderedTasks.slice(LOW_MEM_MODE ? 34 : 45, LOW_MEM_MODE ? 52 : 64);
   const tierMap = new Map();
   for (const t of wave1) tierMap.set(t.key, 'main');
   for (const t of wave2) tierMap.set(t.key, 'cascade');
@@ -1354,20 +1378,51 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
   const seenUrls = new Set();
   const deadUrls = new Set();
   const rawFallbackCandidates = [];
+  const rawFallbackPerProvider = new Map();
   const pendingProbes = [];
   const providerStatusMap = new Map();
   let accumulated = [];
   let prewarmedTopUrl = '';
+  let emittedAliveFallback = false;
 
+  const emitPhase = (phase, label) => {
+    broadcast({
+      type: 'phase',
+      phase,
+      label,
+      checkedCount: providerStatusMap.size,
+      totalAvailable: orderedTasks.length,
+    });
+  };
+
+  const keyToBrand = new Map();
   const emitProviderStatus = (key, patch) => {
-    const prev = providerStatusMap.get(key) || {
+    const eco = detectStreamEcosystem(key);
+    let brandKey = keyToBrand.get(key);
+    let displayName = patch.name || '';
+    if (!brandKey) {
+      displayName = patch.name || key.split(':')[1] || key;
+      brandKey = `${eco}:${normBrandKey(displayName)}`;
+      keyToBrand.set(key, brandKey);
+    }
+    const prev = providerStatusMap.get(brandKey) || {
       key,
-      name: patch.name || key.split(':')[1] || key,
-      ecosystem: detectStreamEcosystem(key),
+      name: displayName || key.split(':')[1] || key,
+      ecosystem: eco,
       state: 'checking',
       count: 0,
     };
-    providerStatusMap.set(key, { ...prev, ...patch });
+    const nextName = prev.name || displayName || key.split(':')[1] || key;
+    // Never downgrade a chip that already found links!
+    const nextState = prev.state === 'links' && patch.state !== 'links' ? 'links' : (patch.state || prev.state);
+    const nextCount = Math.max(prev.count || 0, patch.count || 0);
+    providerStatusMap.set(brandKey, {
+      ...prev,
+      ...patch,
+      name: nextName,
+      state: nextState,
+      count: nextCount,
+    });
     broadcast({ type: 'provider_status', statuses: Array.from(providerStatusMap.values()) });
   };
 
@@ -1379,7 +1434,11 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
       if (!k || seenUrls.has(k) || deadUrls.has(k) || isProbableHtmlPageUrl(k)) continue;
       seenUrls.add(k);
       unique.push(s);
-      if (rawFallbackCandidates.length < 10 && /^https?:\/\//i.test(k) && !isProbableHtmlPageUrl(k)) {
+      const isCandidateUrl = /^https?:\/\//i.test(k) || String(k).startsWith('/api/proxy?url=');
+      const pk = s.providerKey || s.provider || 'unknown';
+      const perProv = rawFallbackPerProvider.get(pk) || 0;
+      if (rawFallbackCandidates.length < 24 && perProv < 4 && isCandidateUrl && !isProbableHtmlPageUrl(k)) {
+        rawFallbackPerProvider.set(pk, perProv + 1);
         const langMeta = detectStreamLanguages({ ...s, rawUrl: k });
         rawFallbackCandidates.push({
           ...s,
@@ -1500,13 +1559,16 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
     'sky:dev.akash.stars.hdhub4u',
   ];
   const fastLane = [];
-  for (const key of FAST_LANE_KEYS) {
-    const t = tasks.find((x) => x.key === key);
-    if (t) {
-      const cap = key.startsWith('sky:') ? 11000 : 7500;
-      fastLane.push(
-        runTaskWithStatus(t, cap).then((raw) => processBatch(raw)),
-      );
+  if (!hasExcludeKeys) {
+    emitPhase('fast', 'Checking fast primary servers…');
+    for (const key of FAST_LANE_KEYS) {
+      const t = tasks.find((x) => x.key === key);
+      if (t) {
+        const cap = key.startsWith('sky:') ? 11000 : 7500;
+        fastLane.push(
+          runTaskWithStatus(t, cap).then((raw) => processBatch(raw)),
+        );
+      }
     }
   }
 
@@ -1520,48 +1582,64 @@ export async function runFastStreamsEngine(params, onEvent = () => {}, signal = 
 
   // Remaining Wave 1 (skip keys already launched in Fast-Lane so we never double-hit!)
   const fastKeys = new Set(FAST_LANE_KEYS);
-  const wave1Remaining = wave1.filter((t) => !fastKeys.has(t.key));
-  await runBounded(wave1Remaining, LOW_MEM_MODE ? 7500 : 6000);
+  const wave1Remaining = hasExcludeKeys ? [] : wave1.filter((t) => !fastKeys.has(t.key));
+  if (wave1Remaining.length > 0) {
+    emitPhase('wave1', 'Checking primary repos…');
+    await runBounded(wave1Remaining, LOW_MEM_MODE ? 7000 : 5800);
+  }
 
-  // Run Wave 2/3 when needed (and wait for any in-flight Fast-Lane tasks if still 0 verified)
+  // Wait briefly for in-flight Fast-Lane tasks if still 0 verified
   if (accumulated.length === 0 && fastLane.length > 0) {
-    await Promise.race([Promise.allSettled(fastLane), new Promise((r) => setTimeout(r, 4500))]);
+    await Promise.race([Promise.allSettled(fastLane), new Promise((r) => setTimeout(r, 4200))]);
     if (pendingProbes.length > 0) {
       await Promise.race([Promise.allSettled(pendingProbes), new Promise((r) => setTimeout(r, 2600))]);
     }
   }
 
-  // Smart Cascade Wave 2: run whenever < 5 mirrors OR < 2 distinct ecosystems responded OR deep cascade requested
+  // Early rescue: if Wave 1 found real non-dead links that timed out during Range probe (e.g. Die Hard on Render),
+  // surface them honestly as 'Unverified' RIGHT NOW instead of blank skeletons while Wave 2 auto-cascades!
+  const getAliveFallbacks = () => rawFallbackCandidates.filter((c) => !deadUrls.has(c.rawUrl) && !deadUrls.has(c.url));
+  if (accumulated.length === 0 && getAliveFallbacks().length > 0 && !emittedAliveFallback) {
+    emittedAliveFallback = true;
+    const rescued = rankStreamsList(getAliveFallbacks().slice(0, 12), qualityProfile);
+    raceEntry.latest = rescued;
+    broadcast({ type: 'streams', streams: rescued });
+  }
+
+  // AUTO Smart Cascade Wave 2: runs automatically whenever < 3 verified mirrors OR < 2 ecosystems OR deep/exclude scan
   const distinctEcosystems = new Set(accumulated.map((s) => s.ecosystem || detectStreamEcosystem(s.providerKey || '')));
-  if ((isDeepCascade || accumulated.length < 5 || distinctEcosystems.size < 2) && wave2.length > 0) {
-    await runBounded(wave2, LOW_MEM_MODE ? 3400 : 3000);
+  if ((isDeepCascade || hasExcludeKeys || accumulated.length < 3 || distinctEcosystems.size < 2) && wave2.length > 0) {
+    emitPhase('wave2', 'Auto-scanning backup repos (Wave 2)…');
+    await runBounded(wave2, LOW_MEM_MODE ? 4200 : 3500);
   }
 
-  // Deep Cascade Wave 3: automatic backup sweep if 0-1 mirrors found, or explicit deep cascade
-  if ((isDeepCascade || accumulated.length <= 1) && wave3.length > 0) {
-    await runBounded(wave3, 3600);
+  // AUTO Deep Cascade Wave 3: runs automatically whenever 0 verified mirrors remain OR explicit deep/exclude scan
+  if ((isDeepCascade || hasExcludeKeys || accumulated.length === 0) && wave3.length > 0) {
+    emitPhase('wave3', 'Auto-scanning deep backup repos (Wave 3)…');
+    await runBounded(wave3, LOW_MEM_MODE ? 4500 : 3800);
   }
 
-  // Rescue unverified valid video/HLS candidates ONLY if NOT confirmed 4xx/HTML dead (e.g. drops spacemb.site CF 403!)
-  const aliveFallbacks = rawFallbackCandidates.filter((c) => !deadUrls.has(c.rawUrl) && !deadUrls.has(c.url));
+  // Final rescue: never lose alive non-HTML links whose Range probe merely timed out!
+  const aliveFallbacks = getAliveFallbacks();
   if (accumulated.length === 0 && aliveFallbacks.length > 0) {
-    accumulated = rankStreamsList(aliveFallbacks.slice(0, 6), qualityProfile);
+    accumulated = rankStreamsList(aliveFallbacks.slice(0, 12), qualityProfile);
     raceEntry.latest = accumulated;
     broadcast({ type: 'streams', streams: accumulated });
   }
 
-  if (accumulated.length > 0) {
+  if (accumulated.length > 0 && !hasExcludeKeys) {
     saveStreamCacheEntry(cacheKey, accumulated);
   }
+  emitPhase('done', accumulated.length > 0 ? 'All ready' : 'Scan complete');
   broadcast({ type: 'done', total: accumulated.length });
   return { media: enriched, streams: accumulated };
   })();
 
-  activeStreamRaces.set(cacheKey, raceEntry);
+  if (!hasExcludeKeys) activeStreamRaces.set(cacheKey, raceEntry);
   try {
     return await raceEntry.promise;
   } finally {
-    activeStreamRaces.delete(cacheKey);
+    if (!hasExcludeKeys) activeStreamRaces.delete(cacheKey);
     raceEntry.listeners.clear();
   }
 }

@@ -18,7 +18,7 @@ import {
 import { applyDohSettings, getDohStatus } from './dohResolver.mjs';
 import { invokeSkyPlugin, resolveRepoUrl } from './skyJsEngine.mjs';
 import { isAllowedPublicUrl, isProbableHtmlPageUrl, resolveMagicStreamUrl, srtToVtt, shiftVttTimestamps, getInlineM3u8 } from './proxy.mjs';
-import { ensureMediaIds, rankStreamsList, detectStreamLanguages, scoreTitleMatch, shouldCacheSearchSections, getSkySearchPriorityScore, planSearchExtensions, interleaveEcosystemTasks, detectStreamEcosystem, sanitizeImdbId } from './godSpeedEngine.mjs';
+import { ensureMediaIds, rankStreamsList, detectStreamLanguages, scoreTitleMatch, shouldCacheSearchSections, getSkySearchPriorityScore, planSearchExtensions, interleaveEcosystemTasks, detectStreamEcosystem, sanitizeImdbId, shouldSkipStreamProvider } from './godSpeedEngine.mjs';
 import { findFfmpegBins, inspectMediaStream } from './vlcEngine.mjs';
 import { handlePosterProxy } from './posterProxy.mjs';
 
@@ -294,6 +294,19 @@ async function run() {
   assert.equal(isProbableHtmlPageUrl('https://cdn.example.com/movie/index.m3u8?token=abc'), false, 'Must allow valid HLS stream URL');
   assert.equal(sanitizeImdbId('#36408401'), '', 'Must strip malformed non-tt IMDb ID');
   assert.equal(sanitizeImdbId('tt0903747'), 'tt0903747', 'Must preserve valid IMDb ID');
+
+  // Verify v6.4.0 leaking provider & niche/torrent filtering
+  assert.equal(shouldSkipStreamProvider({ key: 'stremio:pdc', name: 'Public Domain Cinema' }), true, 'Must skip Public Domain Cinema (with space)');
+  assert.equal(shouldSkipStreamProvider({ key: 'sky:com.arranoust.torrentio', name: 'Torrentio', hasDebrid: false }), true, 'Must skip SkyStream Torrentio without Debrid');
+  assert.equal(shouldSkipStreamProvider({ key: 'nuvio:torrentio', name: 'Torrentio', hasDebrid: false }), true, 'Must skip Nuvio Torrentio without Debrid');
+  assert.equal(shouldSkipStreamProvider({ key: 'stremio:com.stremio.torrentio.addon', name: 'Torrentio', hasDebrid: true }), false, 'Must keep Torrentio when Debrid IS configured');
+  assert.equal(shouldSkipStreamProvider({ key: 'sky:com.admin9526.dropdrive.dropdrive', name: 'DropDrive', isAnime: false }), true, 'Must skip DropDrive on general Hollywood titles');
+  assert.equal(shouldSkipStreamProvider({ key: 'sky:com.arranoust.layarkaca', name: 'LayarKaca', isAnime: false }), true, 'Must skip LayarKaca on general Hollywood titles');
+  assert.equal(shouldSkipStreamProvider({ key: 'sky:com.igris.repo.katdrama', name: 'Katdrama', isAnime: false, isAsianDrama: false }), true, 'Must skip KatDrama on non-Asian-drama titles');
+  assert.equal(shouldSkipStreamProvider({ key: 'sky:com.igris.repo.anikage', name: 'Anikage', categories: ['Anime'], isAnime: false }), true, 'Must skip AniKage on non-anime titles');
+  assert.equal(shouldSkipStreamProvider({ key: 'sky:com.igris.repo.anikage', name: 'Anikage', categories: ['Anime'], isAnime: true }), false, 'Must keep AniKage on anime titles');
+  assert.equal(shouldSkipStreamProvider({ key: 'nuvio:movy', name: 'Movy' }), false, 'Must keep verified Movy provider');
+  assert.equal(shouldSkipStreamProvider({ key: 'sky:dev.akash.stars.4khd', name: '4K HD' }), false, 'Must keep verified 4K HD SkyStream provider');
 
   console.log(
     `All AirBluem v3.9 tests passed! (ext: ${state.extensions.length}, nuvio: ${state.nuvioPlugins.length} across ${state.nuvioRepos.length} repos, addons: ${state.addons.length}, cs3Repos: ${CLOUDSTREAM_REPOS.length})`,

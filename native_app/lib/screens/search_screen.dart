@@ -5,6 +5,7 @@ import '../models.dart';
 import '../services/api_service.dart';
 import '../services/store_service.dart';
 import '../theme.dart';
+import '../tv/app_focus.dart';
 import '../widgets/poster_card.dart';
 import 'details_screen.dart';
 import 'player_screen.dart';
@@ -20,6 +21,11 @@ class SearchScreen extends StatefulWidget {
 class _SearchScreenState extends State<SearchScreen> {
   final _ctrl = TextEditingController();
   StreamSubscription<List<FeedSection>>? _searchSub;
+  StreamSubscription<List<StreamSource>>? _topStreamSub;
+  String _topMatchId = '';
+  List<StreamSource> _topStreams = [];
+  bool _topStreamsLoading = false;
+  String _topStreamsPhase = '';
   bool _loading = false;
   int? _year;
   String _lang = '';
@@ -32,9 +38,77 @@ class _SearchScreenState extends State<SearchScreen> {
 
   @override
   void dispose() {
+    _topStreamSub?.cancel();
     _searchSub?.cancel();
     _ctrl.dispose();
     super.dispose();
+  }
+
+  void _ensureTopStreamRace(MediaItem? match) {
+    final nextId = match?.id ?? '';
+    if (nextId == _topMatchId) return;
+    _topMatchId = nextId;
+    _topStreamSub?.cancel();
+    _topStreamSub = null;
+    if (match == null) {
+      if (_topStreams.isNotEmpty || _topStreamsLoading) {
+        setState(() {
+          _topStreams = [];
+          _topStreamsLoading = false;
+          _topStreamsPhase = '';
+        });
+      }
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _topMatchId != nextId) return;
+      setState(() {
+        _topStreams = [];
+        _topStreamsLoading = true;
+        _topStreamsPhase = 'Checking fast servers…';
+      });
+      _topStreamSub = AirBluemApi.streamRealServers(
+        item: match,
+        serverUrl: widget.store.settings.serverUrl,
+        qualityProfile: widget.store.settings.qualityProfile,
+        customAddons: widget.store.settings.customAddons,
+        debridProvider: widget.store.settings.debridProvider,
+        debridApiKey: widget.store.settings.debridApiKey,
+        onPhase: (_, label) {
+          if (mounted && _topMatchId == nextId && label.isNotEmpty) {
+            setState(() => _topStreamsPhase = label);
+          }
+        },
+      ).listen(
+        (list) {
+          if (!mounted || _topMatchId != nextId) return;
+          setState(() => _topStreams = list);
+        },
+        onDone: () {
+          if (mounted && _topMatchId == nextId) setState(() => _topStreamsLoading = false);
+        },
+        onError: (_) {
+          if (mounted && _topMatchId == nextId) setState(() => _topStreamsLoading = false);
+        },
+      );
+    });
+  }
+
+  void _playTopStream(MediaItem item, StreamSource preferred) {
+    final ordered = [
+      preferred,
+      ..._topStreams.where((s) => s.url != preferred.url),
+    ];
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => NativePlayerScreen(
+          item: item,
+          streams: ordered,
+          initialStreamIdx: 0,
+          store: widget.store,
+        ),
+      ),
+    );
   }
 
   Future<void> _runSearch({String mode = 'default'}) async {
@@ -110,6 +184,16 @@ class _SearchScreenState extends State<SearchScreen> {
       return true;
     }).toList();
     final topMatch = visibleSections.isNotEmpty && visibleSections.first.items.isNotEmpty ? visibleSections.first.items.first : null;
+    _ensureTopStreamRace(topMatch);
+    final topPills = <StreamSource>[];
+    final seenProv = <String>{};
+    for (final s in _topStreams) {
+      final k = s.provider.toLowerCase();
+      if (seenProv.add(k)) {
+        topPills.add(s);
+        if (topPills.length >= 6) break;
+      }
+    }
 
     return Scaffold(
       backgroundColor: AirBluemTheme.bg,
@@ -276,50 +360,129 @@ class _SearchScreenState extends State<SearchScreen> {
                           child: LinearProgressIndicator(minHeight: 2, color: AirBluemTheme.primary, backgroundColor: AirBluemTheme.surface2),
                         ),
                       if (topMatch != null) ...[
-                        GestureDetector(
-                          onTap: () => _openDetails(topMatch),
-                          child: Container(
-                            margin: const EdgeInsets.only(bottom: 14),
-                            decoration: AirBluemTheme.glassCard(radius: 16, borderColor: AirBluemTheme.primary.withValues(alpha: 0.45)),
-                            padding: const EdgeInsets.all(12),
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 12),
+                          decoration: AirBluemTheme.glassCard(radius: 16, borderColor: AirBluemTheme.primary.withValues(alpha: 0.45)),
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              GestureDetector(
+                                onTap: () => _openDetails(topMatch),
+                                child: Row(
+                                  children: [
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(10),
+                                      child: SizedBox(
+                                        width: 68,
+                                        height: 98,
+                                        child: topMatch.posterUrl.isNotEmpty
+                                            ? CachedNetworkImage(imageUrl: topMatch.posterUrl, fit: BoxFit.cover, memCacheWidth: 200, errorWidget: (_, __, ___) => ResilientPoster(item: topMatch))
+                                            : ResilientPoster(item: topMatch),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 14),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          const Text('TOP MATCH · FAST PLAY', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AirBluemTheme.primary, letterSpacing: 0.6)),
+                                          const SizedBox(height: 4),
+                                          Text(topMatch.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: Colors.white)),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            [
+                                              topMatch.type.toUpperCase(),
+                                              if (topMatch.year != null) '${topMatch.year}',
+                                              if (topMatch.score != null) '★ ${topMatch.score!.toStringAsFixed(1)}',
+                                            ].join(' · '),
+                                            style: const TextStyle(fontSize: 12, color: AirBluemTheme.textMuted),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    IconButton(
+                                      icon: const Icon(Icons.play_circle_fill_rounded, color: AirBluemTheme.primary, size: 38),
+                                      onPressed: () => topPills.isNotEmpty ? _playTopStream(topMatch, topPills.first) : _openDetails(topMatch),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  for (var i = 0; i < topPills.length; i++)
+                                    AirBluemFocusable(
+                                      borderRadius: BorderRadius.circular(99),
+                                      onTap: () => _playTopStream(topMatch, topPills[i]),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(99),
+                                          color: Colors.white.withValues(alpha: 0.06),
+                                          border: Border.all(
+                                            color: i == 0
+                                                ? AirBluemTheme.success.withValues(alpha: 0.65)
+                                                : topPills[i].ecosystem == 'skystream'
+                                                    ? const Color(0xFF38BDF8).withValues(alpha: 0.55)
+                                                    : AirBluemTheme.borderStrong,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          '${i == 0 ? '⚡ ' : ''}${topPills[i].provider}${topPills[i].ecosystem == 'skystream' ? ' SKY' : ''} · ${topPills[i].quality}${topPills[i].latencyMs != null ? ' · ${topPills[i].latencyMs}ms' : ''}',
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: i == 0 ? AirBluemTheme.success : Colors.white,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  if (_topStreamsLoading)
+                                    Text(
+                                      topPills.isNotEmpty ? 'Scanning backup repos…' : _topStreamsPhase,
+                                      style: const TextStyle(fontSize: 10.5, color: AirBluemTheme.textMuted),
+                                    )
+                                  else if (topPills.isEmpty)
+                                    const Text(
+                                      'No direct HTTP server found — tap card to inspect',
+                                      style: TextStyle(fontSize: 10.5, color: AirBluemTheme.textMuted),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      // Found-On Individual Provider Availability Summary
+                      if (visibleSections.length > 1)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
                             child: Row(
                               children: [
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(10),
-                                  child: SizedBox(
-                                    width: 68,
-                                    height: 98,
-                                    child: topMatch.posterUrl.isNotEmpty
-                                        ? CachedNetworkImage(imageUrl: topMatch.posterUrl, fit: BoxFit.cover, memCacheWidth: 200, errorWidget: (_, __, ___) => ResilientPoster(item: topMatch))
-                                        : ResilientPoster(item: topMatch),
+                                const Text('FOUND ON: ', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AirBluemTheme.textMuted)),
+                                for (final sec in visibleSections)
+                                  Container(
+                                    margin: const EdgeInsets.only(right: 6),
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(99),
+                                      color: Colors.white.withValues(alpha: 0.05),
+                                      border: Border.all(color: AirBluemTheme.borderStrong),
+                                    ),
+                                    child: Text(
+                                      '${sec.title} (${sec.items.length})',
+                                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Colors.white70),
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      const Text('TOP MATCH · FAST PLAY', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AirBluemTheme.primary, letterSpacing: 0.6)),
-                                      const SizedBox(height: 4),
-                                      Text(topMatch.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: Colors.white)),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        [
-                                          topMatch.type.toUpperCase(),
-                                          if (topMatch.year != null) '${topMatch.year}',
-                                          if (topMatch.score != null) '★ ${topMatch.score!.toStringAsFixed(1)}',
-                                        ].join(' · '),
-                                        style: const TextStyle(fontSize: 12, color: AirBluemTheme.textMuted),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const Icon(Icons.play_circle_fill_rounded, color: AirBluemTheme.primary, size: 36),
                               ],
                             ),
                           ),
                         ),
-                      ],
                       // Live Multi-Provider Shelves (IMDb, Castle TV, NetMirror, HDHub4u, MoviesDrive, AniList, etc.)
                       if (visibleSections.isEmpty)
                         Padding(

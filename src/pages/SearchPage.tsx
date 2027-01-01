@@ -11,7 +11,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { filterAndRankWithWasm } from '../lib/wasmEngine';
 import { hapticTap } from '../lib/nativeBridge';
-import type { MediaItem } from '../types';
+import type { MediaItem, StreamSource } from '../types';
 import { MediaRow } from '../components/MediaRow';
 
 interface SearchSectionView {
@@ -129,8 +129,12 @@ export function SearchPage() {
   const [searchMode, setSearchMode] = useState<'default' | 'all'>('default');
   const [searchStats, setSearchStats] = useState<{ searched: number; total: number; responded: number; wave?: number; mode?: string; done?: boolean } | null>(null);
   const [sections, setSections] = useState<SearchSectionView[]>(initial?.sections || []);
+  const [topStreams, setTopStreams] = useState<StreamSource[]>([]);
+  const [topStreamsPhase, setTopStreamsPhase] = useState<string>('');
+  const [topStreamsLoading, setTopStreamsLoading] = useState(false);
   const [history, setHistory] = useState<string[]>(() => loadSearchHistory());
   const closeRef = useRef<(() => void) | null>(null);
+  const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const lastRanQueryRef = useRef<string>(initial?.submitted || '');
   const latestQueryRef = useRef<string>(initial?.query || '');
   latestQueryRef.current = query;
@@ -274,17 +278,30 @@ export function SearchPage() {
     navigate(`/details/${encodeURIComponent(item.id)}`, { state: { item } });
   };
 
-  const fastPlayItem = (item: MediaItem) => {
+  const fastPlayItem = (item: MediaItem, preferredStream?: StreamSource, allStreams?: StreamSource[]) => {
     hapticTap('medium');
     if (submitted || query.trim()) recordHistory(submitted || query);
     persistLastSearch({ query: submitted || query, submitted: submitted || query, typeFilter, sections });
+    const historyEntry = state?.history.find((h) => h.id === item.id);
+    if (preferredStream && allStreams && allStreams.length > 0) {
+      const ordered = [preferredStream, ...allStreams.filter((s) => (s.rawUrl || s.url) !== (preferredStream.rawUrl || preferredStream.url))];
+      navigate('/watch', {
+        state: {
+          item,
+          stream: preferredStream,
+          allStreams: ordered,
+          autoStart: false,
+          resumeSec: historyEntry?.positionSec || 0,
+        },
+      });
+      return;
+    }
     godSpeedApi.prewarm({
       title: item.title,
       imdbId: item.imdbId,
       tmdbId: item.tmdbId,
       type: item.type,
     });
-    const historyEntry = state?.history.find((h) => h.id === item.id);
     navigate('/watch', {
       state: {
         item,
@@ -309,20 +326,64 @@ export function SearchPage() {
 
   const topMatch = filteredSections[0]?.items[0] || null;
 
-  // Automatically pre-warm #1 search match in RAM so Fast Play launches in ~0ms!
+  // Live inline server race for #1 Fast Play match: populates tappable server pills AND warms RAM cache!
   useEffect(() => {
+    setTopStreams([]);
+    setTopStreamsPhase('');
+    setTopStreamsLoading(false);
     if (!topMatch?.title) return;
+    let cancelled = false;
+    let unsub: (() => void) | null = null;
     const t = window.setTimeout(() => {
-      godSpeedApi.prewarm({
-        title: topMatch.title,
-        imdbId: topMatch.imdbId,
-        tmdbId: topMatch.tmdbId,
-        type: topMatch.type,
-      });
-    }, 220);
-    return () => window.clearTimeout(t);
+      if (cancelled) return;
+      setTopStreamsLoading(true);
+      setTopStreamsPhase('Checking fast servers…');
+      unsub = godSpeedApi.subscribeLiveStreams(
+        {
+          title: topMatch.title,
+          imdbId: topMatch.imdbId && /^tt\d{5,12}$/i.test(topMatch.imdbId) ? topMatch.imdbId : undefined,
+          tmdbId: topMatch.tmdbId,
+          type: topMatch.type === 'series' || topMatch.type === 'anime' ? topMatch.type : 'movie',
+          description: topMatch.description,
+          qualityProfile: state?.settings.qualityProfile || 'auto',
+        },
+        {
+          onPhase: (ph) => {
+            if (!cancelled && ph.label) setTopStreamsPhase(ph.label);
+          },
+          onStreams: (streams) => {
+            if (cancelled) return;
+            setTopStreams(streams);
+          },
+          onDone: () => {
+            if (!cancelled) setTopStreamsLoading(false);
+          },
+          onError: () => {
+            if (!cancelled) setTopStreamsLoading(false);
+          },
+        },
+      );
+    }, 280);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+      unsub?.();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [topMatch?.id]);
+  }, [topMatch?.id, topMatch?.imdbId, topMatch?.tmdbId]);
+
+  const topProviderPills = (() => {
+    const out: StreamSource[] = [];
+    const seen = new Set<string>();
+    for (const s of topStreams) {
+      const prov = (s.provider || s.source || 'Mirror').replace(/^(Nuvio|Stremio)\s*·\s*/i, '').trim().toLowerCase();
+      if (seen.has(prov)) continue;
+      seen.add(prov);
+      out.push(s);
+      if (out.length >= 6) break;
+    }
+    return out;
+  })();
 
   return (
     <div className="page-pad">
@@ -624,7 +685,7 @@ export function SearchPage() {
                     fontWeight: 700,
                     boxShadow: '0 8px 26px rgba(255,107,157,0.42)',
                   }}
-                  onClick={() => fastPlayItem(topMatch)}
+                  onClick={() => fastPlayItem(topMatch, topStreams[0], topStreams)}
                 >
                   <Play size={15} fill="currentColor" /> Fast Play
                 </button>
@@ -645,9 +706,73 @@ export function SearchPage() {
                   {isBookmarked(topMatch.id) ? <BookmarkCheck size={16} color="var(--primary)" /> : <Bookmark size={16} />}
                 </button>
               </div>
+              {/* Inline Live Servers inside Fast Play Preview Card */}
+              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 12 }}>
+                {topProviderPills.map((s, idx) => {
+                  const provLabel = (s.provider || s.source || 'Mirror').replace(/^(Nuvio|Stremio)\s*·\s*/i, '').trim();
+                  const isSky = s.ecosystem === 'skystream';
+                  return (
+                    <button
+                      key={`${s.providerKey || provLabel}_${idx}`}
+                      type="button"
+                      className="pill-btn ghost tv-focusable"
+                      style={{
+                        padding: '4px 10px',
+                        fontSize: 11,
+                        borderColor: idx === 0 ? 'rgba(52,211,153,0.65)' : isSky ? 'rgba(56,189,248,0.5)' : 'rgba(255,255,255,0.18)',
+                        color: idx === 0 ? '#6ee7b7' : isSky ? '#7dd3fc' : 'var(--text)',
+                        gap: 5,
+                      }}
+                      onClick={() => fastPlayItem(topMatch, s, topStreams)}
+                    >
+                      {idx === 0 && <Zap size={10} fill="currentColor" />}
+                      <span>{provLabel}</span>
+                      {isSky && <span style={{ fontSize: 9.5, opacity: 0.85 }}>SKY</span>}
+                      {s.quality && <span style={{ opacity: 0.78 }}>· {s.quality}</span>}
+                      {s.latencyMs ? <span style={{ opacity: 0.7 }}>· {s.latencyMs}ms</span> : null}
+                    </button>
+                  );
+                })}
+                {topStreamsLoading && (
+                  <span style={{ fontSize: 11, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <Loader2 size={11} className="spin" style={{ color: 'var(--primary)' }} />
+                    {topProviderPills.length > 0 ? 'Scanning backup repos…' : topStreamsPhase || 'Checking servers…'}
+                  </span>
+                )}
+                {!topStreamsLoading && topProviderPills.length === 0 && (
+                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    No direct HTTP server found yet — tap Details to inspect repos
+                  </span>
+                )}
+              </div>
             </div>
           </div>
         </section>
+      )}
+
+      {/* Found-On Individual Provider Jump Strip (shows which SkyStream/catalog providers carry this search) */}
+      {filteredSections.length > 1 && (
+        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
+          <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', marginRight: 4 }}>
+            Found On:
+          </span>
+          {filteredSections.map((sec) => (
+            <button
+              key={`jump_${sec.source}`}
+              type="button"
+              className="pill-btn ghost tv-focusable"
+              style={{
+                padding: '4px 10px',
+                fontSize: 11,
+                borderColor: sec.kind === 'extension' ? 'rgba(56,189,248,0.45)' : 'rgba(255,107,157,0.35)',
+                color: sec.kind === 'extension' ? '#7dd3fc' : 'var(--text-soft)',
+              }}
+              onClick={() => rowRefs.current[sec.source]?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            >
+              {sec.source} ({sec.items.length})
+            </button>
+          ))}
+        </div>
       )}
 
       {submitted && (searchStats || sections.length > 0) && (
@@ -686,14 +811,20 @@ export function SearchPage() {
       )}
 
       {filteredSections.map((sec) => (
-        <MediaRow
+        <div
           key={sec.source}
-          title={sec.source}
-          badge={sec.badge}
-          items={sec.items}
-          onSelect={openDetails}
-          onQuickPlay={fastPlayItem}
-        />
+          ref={(el) => {
+            rowRefs.current[sec.source] = el;
+          }}
+        >
+          <MediaRow
+            title={sec.source}
+            badge={sec.kind === 'extension' ? `${sec.badge ? `${sec.badge} · ` : ''}SKY` : sec.badge}
+            items={sec.items}
+            onSelect={openDetails}
+            onQuickPlay={fastPlayItem}
+          />
+        </div>
       ))}
     </div>
   );

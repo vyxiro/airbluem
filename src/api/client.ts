@@ -647,11 +647,13 @@ export const godSpeedApi = {
       description?: string;
       qualityProfile?: QualityProfile;
       cascade?: 'default' | 'deep';
+      excludeKeys?: string[];
     },
     handlers: {
       onMeta?: (media: { tmdbId?: string; imdbId?: string; title?: string }) => void;
       onStreams: (streams: StreamSource[], cached?: boolean) => void;
       onProviderStatus?: (statuses: Array<{ key: string; name: string; ecosystem: string; state: string; count: number; latencyMs?: number }>) => void;
+      onPhase?: (phase: { phase: string; label: string; checkedCount?: number; totalAvailable?: number }) => void;
       onDone?: (total: number) => void;
       onError?: () => void;
     },
@@ -665,6 +667,7 @@ export const godSpeedApi = {
     if (params.description) sp.set('description', params.description.slice(0, 200));
     if (params.qualityProfile) sp.set('qualityProfile', params.qualityProfile);
     if (params.cascade === 'deep') sp.set('cascade', 'deep');
+    if (params.excludeKeys?.length) sp.set('excludeKeys', params.excludeKeys.join(','));
 
     let cancelled = false;
     let receivedAny = false;
@@ -774,6 +777,14 @@ export const godSpeedApi = {
       try {
         const d = JSON.parse((ev as MessageEvent).data);
         if (Array.isArray(d.statuses)) handlers.onProviderStatus?.(d.statuses);
+      } catch {
+        // ignore
+      }
+    });
+    es.addEventListener('phase', (ev) => {
+      try {
+        const d = JSON.parse((ev as MessageEvent).data);
+        if (d?.phase) handlers.onPhase?.(d);
       } catch {
         // ignore
       }

@@ -34,6 +34,9 @@ class _DetailsScreenState extends State<DetailsScreen> {
   String _audioFilter = 'all';
   List<StreamSource> _streams = [];
   List<Map<String, dynamic>> _providerStatuses = [];
+  final Set<String> _checkedKeys = <String>{};
+  String _streamPhaseLabel = 'Checking fast servers…';
+  bool _showAllChips = false;
   List<MediaItem> _similar = [];
   int _selectedSeason = 1;
   EpisodeItem? _selectedEpisode;
@@ -101,15 +104,25 @@ class _DetailsScreenState extends State<DetailsScreen> {
   Future<void> _startStreamRace({EpisodeItem? episode, bool forceRefresh = false, bool playOnFirst = false, String cascade = 'default'}) async {
     await _streamSub?.cancel();
     if (!mounted) return;
+    final isAdditiveDeep = cascade == 'deep' && episode == null && _streams.isNotEmpty;
     setState(() {
       _loadingServers = true;
       if (playOnFirst) _loadingEpisodeId = episode?.id;
-      if (episode != null || forceRefresh) _streams = [];
+      if (!isAdditiveDeep && (episode != null || forceRefresh)) {
+        _streams = [];
+        _providerStatuses = [];
+        _checkedKeys.clear();
+        _showAllChips = false;
+      }
+      _streamPhaseLabel = isAdditiveDeep ? 'Scanning additional unchecked repos…' : 'Checking fast servers…';
     });
 
     var launched = false;
     final completer = Completer<void>();
     final directExtStreams = <StreamSource>[];
+    if (isAdditiveDeep) {
+      directExtStreams.addAll(_streams);
+    }
 
     // For direct extension search hits (Castle TV / NetMirror), also resolve their own load()/loadStreams() in parallel!
     if (_item.sourceOrigin == 'extension' && _item.packageName != null && _item.extUrl != null && episode == null) {
@@ -146,8 +159,33 @@ class _DetailsScreenState extends State<DetailsScreen> {
       debridApiKey: widget.store.settings.debridApiKey,
       forceRefresh: forceRefresh,
       cascade: cascade,
+      excludeKeys: isAdditiveDeep ? _checkedKeys.toList() : const [],
+      onPhase: (_, label) {
+        if (mounted && label.isNotEmpty) setState(() => _streamPhaseLabel = label);
+      },
       onProviderStatus: (statuses) {
-        if (mounted) setState(() => _providerStatuses = statuses);
+        if (!mounted) return;
+        for (final st in statuses) {
+          final k = (st['key'] ?? '').toString();
+          if (k.isNotEmpty && st['state'] != 'checking') _checkedKeys.add(k);
+        }
+        setState(() {
+          if (!isAdditiveDeep || _providerStatuses.isEmpty) {
+            _providerStatuses = statuses;
+          } else {
+            final map = <String, Map<String, dynamic>>{
+              for (final p in _providerStatuses) '${p['ecosystem']}:${(p['name'] ?? '').toString().toLowerCase()}': p,
+            };
+            for (final st in statuses) {
+              final bk = '${st['ecosystem']}:${(st['name'] ?? '').toString().toLowerCase()}';
+              final old = map[bk];
+              if (old == null || old['state'] != 'links' || st['state'] == 'links') {
+                map[bk] = st;
+              }
+            }
+            _providerStatuses = map.values.toList();
+          }
+        });
       },
     ).listen(
       (list) {
@@ -373,13 +411,17 @@ class _DetailsScreenState extends State<DetailsScreen> {
                           ),
                         ),
                       ),
-                      Text(
-                        _loadingServers
-                            ? 'Checking real servers…'
-                            : filtered.isNotEmpty
-                                ? '${filtered.length} verified · ${filtered.first.quality}${filtered.first.latencyMs != null ? ' · ${filtered.first.latencyMs}ms' : ''}'
-                                : 'No verified server yet',
-                        style: const TextStyle(fontSize: 12, color: AirBluemTheme.textMuted),
+                      Flexible(
+                        child: Text(
+                          _loadingServers
+                              ? (filtered.isNotEmpty ? '${filtered.length} ready · $_streamPhaseLabel' : _streamPhaseLabel)
+                              : filtered.isNotEmpty
+                                  ? '${filtered.length} verified · ${filtered.first.quality}${filtered.first.latencyMs != null ? ' · ${filtered.first.latencyMs}ms' : ''}'
+                                  : 'No direct HTTP server found after deep scan',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12, color: AirBluemTheme.textMuted),
+                        ),
                       ),
                     ],
                   ),
@@ -402,39 +444,60 @@ class _DetailsScreenState extends State<DetailsScreen> {
                   if (_showServers) ...[
                     const SizedBox(height: 14),
                     if (_providerStatuses.isNotEmpty) ...[
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          for (final st in _providerStatuses)
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(99),
-                                color: Colors.white.withValues(alpha: 0.05),
-                                border: Border.all(
-                                  color: st['state'] == 'links'
-                                      ? AirBluemTheme.success.withValues(alpha: 0.6)
-                                      : st['state'] == 'checking'
-                                          ? AirBluemTheme.primary.withValues(alpha: 0.5)
-                                          : AirBluemTheme.border,
+                      Builder(builder: (_) {
+                        final liveChips = _providerStatuses.where((st) => st['state'] == 'links' || st['state'] == 'checking').toList();
+                        final extraCount = _providerStatuses.length - liveChips.length;
+                        final visibleChips = _showAllChips ? _providerStatuses : liveChips.take(6).toList();
+                        return Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final st in visibleChips)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(99),
+                                  color: Colors.white.withValues(alpha: 0.05),
+                                  border: Border.all(
+                                    color: st['state'] == 'links'
+                                        ? AirBluemTheme.success.withValues(alpha: 0.6)
+                                        : st['state'] == 'checking'
+                                            ? AirBluemTheme.primary.withValues(alpha: 0.5)
+                                            : AirBluemTheme.border,
+                                  ),
+                                ),
+                                child: Text(
+                                  '${st['state'] == 'links' ? '✓' : st['state'] == 'checking' ? '⏳' : st['state'] == 'empty' ? '○' : '✕'} ${st['name']}${(st['count'] is num && (st['count'] as num) > 0) ? ' (${st['count']})' : ''}',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: st['state'] == 'links'
+                                        ? AirBluemTheme.success
+                                        : st['state'] == 'checking'
+                                            ? AirBluemTheme.primary
+                                            : AirBluemTheme.textMuted,
+                                  ),
                                 ),
                               ),
-                              child: Text(
-                                '${st['state'] == 'links' ? '✓' : st['state'] == 'checking' ? '⏳' : st['state'] == 'empty' ? '○' : '✕'} ${st['name']}${(st['count'] is num && (st['count'] as num) > 0) ? ' (${st['count']})' : ''}',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: st['state'] == 'links'
-                                      ? AirBluemTheme.success
-                                      : st['state'] == 'checking'
-                                          ? AirBluemTheme.primary
-                                          : AirBluemTheme.textMuted,
+                            if (extraCount > 0)
+                              GestureDetector(
+                                onTap: () => setState(() => _showAllChips = !_showAllChips),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(99),
+                                    color: Colors.white.withValues(alpha: 0.07),
+                                    border: Border.all(color: AirBluemTheme.borderStrong),
+                                  ),
+                                  child: Text(
+                                    _showAllChips ? 'Show less' : '+$extraCount checked',
+                                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Colors.white70),
+                                  ),
                                 ),
                               ),
-                            ),
-                        ],
-                      ),
+                          ],
+                        );
+                      }),
                       const SizedBox(height: 10),
                     ],
                     Row(
@@ -456,7 +519,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                                 children: [
                                   Icon(Icons.travel_explore_rounded, size: 15, color: AirBluemTheme.primary),
                                   SizedBox(width: 6),
-                                  Text('Check More Repos', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white)),
+                                  Text('Scan Deeper', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white)),
                                 ],
                               ),
                             ),

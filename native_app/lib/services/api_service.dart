@@ -697,7 +697,9 @@ class AirBluemApi {
     String debridApiKey = '',
     bool forceRefresh = false,
     String cascade = 'default',
+    List<String> excludeKeys = const [],
     void Function(List<Map<String, dynamic>> statuses)? onProviderStatus,
+    void Function(String phase, String label)? onPhase,
   }) {
     final controller = StreamController<List<StreamSource>>();
     http.Client? activeSseClient;
@@ -807,6 +809,7 @@ class AirBluemApi {
             if (item.languageName != null && item.languageName!.isNotEmpty) 'language': item.languageName!,
             'qualityProfile': qualityProfile,
             if (cascade == 'deep') 'cascade': 'deep',
+            if (excludeKeys.isNotEmpty) 'excludeKeys': excludeKeys.join(','),
           };
           final uri = Uri.parse('$base/api/streams/live').replace(queryParameters: qp);
           final req = http.Request('GET', uri);
@@ -835,6 +838,15 @@ class AirBluemApi {
                     if (list is List && onProviderStatus != null) {
                       onProviderStatus(list.whereType<Map<String, dynamic>>().toList());
                     }
+                  } catch (_) {}
+                  return;
+                }
+                if (currentEvent == 'phase') {
+                  try {
+                    final j = jsonDecode(raw) as Map<String, dynamic>;
+                    final ph = (j['phase'] ?? '').toString();
+                    final lb = (j['label'] ?? '').toString();
+                    if (ph.isNotEmpty && onPhase != null) onPhase(ph, lb);
                   } catch (_) {}
                   return;
                 }

@@ -99,7 +99,12 @@ export function DetailsPage() {
   const enrichedForKeyRef = useRef<string>('');
   const lastRecLangRef = useRef<string>('');
   const [resolvingSources, setResolvingSources] = useState(false);
+  const [streamPhaseLabel, setStreamPhaseLabel] = useState('Checking fast servers…');
   const [providerStatuses, setProviderStatuses] = useState<Array<{ key: string; name: string; ecosystem: string; state: string; count: number; latencyMs?: number }>>([]);
+  const [showAllChips, setShowAllChips] = useState(false);
+  const checkedKeysRef = useRef<Set<string>>(new Set());
+  const existingStreamsRef = useRef<StreamSource[]>([]);
+  const lastMediaRaceKeyRef = useRef<string>('');
   const [selectedLanguage, setSelectedLanguage] = useState<string>('all');
   const [showServers, setShowServers] = useState(false);
   const [trailerUrl, setTrailerUrl] = useState<string | null>(null);
@@ -116,6 +121,11 @@ export function DetailsPage() {
     setSources([]);
     setRankedStreams([]);
     setSourceCascade('');
+    setShowAllChips(false);
+    setStreamPhaseLabel('Checking fast servers…');
+    checkedKeysRef.current = new Set();
+    existingStreamsRef.current = [];
+    lastMediaRaceKeyRef.current = '';
     setEnrichedInfo({});
     setFailedCastImgs({});
     enrichedForKeyRef.current = '';
@@ -396,10 +406,24 @@ export function DetailsPage() {
     const ep = selectedEpisode;
 
     setResolvingSources(true);
-    let directStreams: StreamSource[] = [];
+    const mediaRaceKey = `${item.id}|${ep?.url || ''}`;
+    const isAdditiveDeep = sourceCascade === 'deep' && lastMediaRaceKeyRef.current === mediaRaceKey;
+    if (!isAdditiveDeep) {
+      lastMediaRaceKeyRef.current = mediaRaceKey;
+      checkedKeysRef.current = new Set();
+      existingStreamsRef.current = [];
+      setProviderStatuses([]);
+      setStreamPhaseLabel('Checking fast servers…');
+    } else {
+      setStreamPhaseLabel('Scanning additional unchecked repos…');
+    }
+
+    let directStreams: StreamSource[] = isAdditiveDeep ? [...existingStreamsRef.current] : [];
     let latestRaceStreams: StreamSource[] = [];
-    if (isEpisodic && ep?.streams?.length) directStreams = ep.streams;
-    else if (item.streams?.length) directStreams = item.streams;
+    if (!isAdditiveDeep) {
+      if (isEpisodic && ep?.streams?.length) directStreams = ep.streams;
+      else if (item.streams?.length) directStreams = item.streams;
+    }
 
     const buildSourceCards = (list: StreamSource[]): ProviderSourceCard[] => {
       // Group cleanly by Provider + Primary Language so multi-language providers expose each language directly
@@ -448,21 +472,25 @@ export function DetailsPage() {
       const merged = [...directStreams, ...allStreams]
         .filter((s) => s && !isHtmlUrl(s.rawUrl || s.url))
         .map((s) => enrichStreamLanguages(s, item.title));
-      const byUrl = new Set<string>();
-      const deduped: StreamSource[] = [];
+      // Prefer verified streams ahead of unverified fallback links when deduping by URL
+      const byUrl = new Map<string, StreamSource>();
       for (const s of merged) {
         const k = s.rawUrl || s.url;
-        if (!k || byUrl.has(k)) continue;
-        byUrl.add(k);
-        deduped.push(s);
+        if (!k) continue;
+        const prev = byUrl.get(k);
+        if (!prev || (!prev.verified && s.verified)) byUrl.set(k, s);
       }
+      const deduped = Array.from(byUrl.values()).sort((a, b) => (b.verified ? 1 : 0) - (a.verified ? 1 : 0) || (a.latencyMs ?? 9999) - (b.latencyMs ?? 9999));
+      existingStreamsRef.current = deduped;
       setRankedStreams(deduped);
       setSources(buildSourceCards(deduped));
     };
 
     if (directStreams.length > 0) {
       rebuildCards([]);
-      godSpeedApi.prewarm({ url: directStreams[0].url, headers: directStreams[0].headers });
+      if (!isAdditiveDeep) {
+        godSpeedApi.prewarm({ url: directStreams[0].url, headers: directStreams[0].headers });
+      }
     } else {
       setRankedStreams([]);
       setSources([]);
@@ -470,7 +498,7 @@ export function DetailsPage() {
 
     // If opened directly from an extension item, also pull loadStreams directly in parallel
     const streamTarget = (isEpisodic ? ep?.url : undefined) || item.streamTargetUrl || item.url;
-    if (item.sourceOrigin === 'extension' && item.extensionPackage && streamTarget) {
+    if (!isAdditiveDeep && item.sourceOrigin === 'extension' && item.extensionPackage && streamTarget) {
       void extensionsApi
         .run<StreamSource[]>(item.extensionPackage, 'loadStreams', [streamTarget])
         .then((res) => {
@@ -482,7 +510,7 @@ export function DetailsPage() {
         .catch(() => {});
     }
 
-    setProviderStatuses([]);
+    const excludeKeys = isAdditiveDeep ? Array.from(checkedKeysRef.current) : undefined;
     const unsub = godSpeedApi.subscribeLiveStreams(
       {
         title: item.title,
@@ -494,10 +522,27 @@ export function DetailsPage() {
         description: item.description,
         qualityProfile: state?.settings.qualityProfile || 'auto',
         cascade: sourceCascade || undefined,
+        excludeKeys,
       },
       {
+        onPhase: (ph) => {
+          if (!cancelled && ph.label) setStreamPhaseLabel(ph.label);
+        },
         onProviderStatus: (statuses) => {
-          if (!cancelled) setProviderStatuses(statuses);
+          if (cancelled) return;
+          for (const st of statuses) {
+            if (st.key && st.state !== 'checking') checkedKeysRef.current.add(st.key);
+          }
+          setProviderStatuses((prev) => {
+            if (!isAdditiveDeep || prev.length === 0) return statuses;
+            const byKey = new Map(prev.map((p) => [`${p.ecosystem}:${p.name.toLowerCase()}`, p]));
+            for (const st of statuses) {
+              const bk = `${st.ecosystem}:${st.name.toLowerCase()}`;
+              const old = byKey.get(bk);
+              if (!old || old.state !== 'links' || st.state === 'links') byKey.set(bk, st);
+            }
+            return Array.from(byKey.values());
+          });
         },
         onStreams: (streams) => {
           rebuildCards(streams);
@@ -511,10 +556,10 @@ export function DetailsPage() {
       },
     );
 
-    // Safety stop after full Wave 1+2+3 budget so UI never falsely flashes "No verified server yet" at 6.5s!
+    // Safety stop after full Wave 1+2+3 auto-cascade budget so UI never falsely flashes "No verified server yet" early!
     const safetyTimer = window.setTimeout(() => {
       if (!cancelled) setResolvingSources(false);
-    }, 22000);
+    }, 28000);
 
     return () => {
       cancelled = true;
@@ -828,11 +873,11 @@ export function DetailsPage() {
             <span style={{ fontSize: 12, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
               {resolvingSources
                 ? filteredSources.length > 0
-                  ? `${filteredSources.length} verified · checking faster…`
-                  : 'Checking real servers…'
+                  ? `${filteredSources.length} ready · ${streamPhaseLabel}`
+                  : streamPhaseLabel
                 : rankedStreams[0]
-                  ? `${filteredSources.length} verified${rankedStreams[0].quality ? ` · ${rankedStreams[0].quality}` : ''}${rankedStreams[0].latencyMs ? ` · ${rankedStreams[0].latencyMs}ms` : ''}`
-                  : 'No verified server yet'}
+                  ? `${filteredSources.length} ${rankedStreams[0].verified ? 'verified' : 'found'}${rankedStreams[0].quality ? ` · ${rankedStreams[0].quality}` : ''}${rankedStreams[0].latencyMs ? ` · ${rankedStreams[0].latencyMs}ms` : ''}`
+                  : 'No direct HTTP server found after deep scan'}
             </span>
           </div>
 
@@ -861,34 +906,49 @@ export function DetailsPage() {
           {/* Zero-Clutter Collapsible Servers Strip (hidden by default for clean NetMirror hero) */}
           {showServers && (
           <section aria-label="Sources">
-            {providerStatuses.length > 0 && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
-                {providerStatuses.map((st) => (
-                  <span
-                    key={st.key}
-                    className="badge outline"
-                    style={{
-                      fontSize: 10.5,
-                      borderColor:
-                        st.state === 'links'
-                          ? 'rgba(52,211,153,0.55)'
-                          : st.state === 'checking'
-                            ? 'rgba(255,107,157,0.45)'
-                            : 'rgba(255,255,255,0.14)',
-                      color:
-                        st.state === 'links'
-                          ? '#6ee7b7'
-                          : st.state === 'checking'
-                            ? '#ffb3cd'
-                            : 'var(--text-muted)',
-                    }}
-                  >
-                    {st.state === 'links' ? '✓' : st.state === 'checking' ? '⏳' : st.state === 'empty' ? '○' : '✕'} {st.name}
-                    {st.count > 0 ? ` (${st.count})` : ''}
-                  </span>
-                ))}
-              </div>
-            )}
+            {providerStatuses.length > 0 && (() => {
+              const liveChips = providerStatuses.filter((st) => st.state === 'links' || st.state === 'checking');
+              const extraCount = providerStatuses.length - liveChips.length;
+              const visibleChips = showAllChips ? providerStatuses : liveChips.slice(0, 6);
+              return (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+                  {visibleChips.map((st) => (
+                    <span
+                      key={st.key}
+                      className="badge outline"
+                      style={{
+                        fontSize: 10.5,
+                        borderColor:
+                          st.state === 'links'
+                            ? 'rgba(52,211,153,0.55)'
+                            : st.state === 'checking'
+                              ? 'rgba(255,107,157,0.45)'
+                              : 'rgba(255,255,255,0.14)',
+                        color:
+                          st.state === 'links'
+                            ? '#6ee7b7'
+                            : st.state === 'checking'
+                              ? '#ffb3cd'
+                              : 'var(--text-muted)',
+                      }}
+                    >
+                      {st.state === 'links' ? '✓' : st.state === 'checking' ? '⏳' : st.state === 'empty' ? '○' : '✕'} {st.name}
+                      {st.count > 0 ? ` (${st.count})` : ''}
+                    </span>
+                  ))}
+                  {extraCount > 0 && (
+                    <button
+                      type="button"
+                      className="badge outline"
+                      style={{ fontSize: 10.5, cursor: 'pointer', background: 'rgba(255,255,255,0.04)', color: 'var(--text-soft)' }}
+                      onClick={() => setShowAllChips((v) => !v)}
+                    >
+                      {showAllChips ? 'Show less' : `+${extraCount} checked`}
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
               {!resolvingSources && (
                 <button
@@ -900,12 +960,12 @@ export function DetailsPage() {
                     setSourceRetryNonce((n) => n + 1);
                   }}
                 >
-                  <RefreshCw size={12} /> Check More Repos
+                  <RefreshCw size={12} /> Scan Deeper
                 </button>
               )}
               {!resolvingSources && (
                 <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  Direct HTTP servers only · Torrentio/MediaFusion/Comet need a Debrid key in Settings
+                  Auto-scanned Wave 1–3 · Direct HTTP only (Torrentio/MediaFusion need Debrid)
                 </span>
               )}
             </div>
